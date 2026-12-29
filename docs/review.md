@@ -28,9 +28,9 @@ An external creator can change a page after review. It can display misleading co
 ## Data and limits
 
 - The server stores submissions, cover images, approvals, reports, public comments and anonymous game state in `.data/arcade.sqlite` by default. Keep the whole data directory private. Back up SQLite consistently, including any active write-ahead log.
-- An HTTP-only browser cookie supports anonymous votes, saves and comment ownership. Clearing it can break access to those actions. Browser-based controls are vulnerable to people using multiple devices or clearing data.
+- Votes and saves belong to an anonymous browser cookie. A separate HTTP-only session identifies the author of new games and comments. Codes and session tokens are stored as digests.
 - The browser stores recent games, personal scores, generated bookmarks, sound preference and submission receipts. Anyone with a receipt can check the corresponding submission.
-- A generated nickname belongs to one browser and game. Posting limits and the text filter discourage spam. Keep personal information out of public comments.
+- Older comments keep their original aliases. New ones display the signed-in username. Authors can remove their own comments after signing in on another device.
 - When exposing a copy beyond localhost, configure the exact `PUBLIC_ORIGIN`, use HTTPS and keep review access private. Without a configured `ADMIN_KEY`, review is disabled for non-local servers. Keep secrets outside the working tree. Only enable `TRUST_PROXY` if your own reverse proxy removes untrusted forwarding headers and the application cannot be reached around it.
 
 [Back to Slop](../README.md)

@@ -10,3 +10,8 @@ test-results/
 *.sqlite*
 __pycache__/
 .DS_Store
+
+# The hosted game collection is stored separately.
+/festival/
+/public/games/fest-*/
+/public/games/festival/

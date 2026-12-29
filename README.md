@@ -4,7 +4,9 @@
 
 **A free, swipeable arcade. Every swipe lands you in a game you can play.**
 
-Steer through traffic, stack a burger or clear a miniature golf course. Slop runs in your browser on your phone or computer. There are 108 original games, Slop Mix creates fresh challenges on your device, and AI designs new games in the background. No sign-up or install.
+Steer through traffic, stack a burger or clear a miniature golf course. Slop is a free, swipeable arcade for phones and browsers. Play without an account or an install. The live feed starts with **1,108 games**, then adds AI designs and fresh Slop Mix challenges.
+
+This repository includes the app and [eight starter games](docs/games.md). The live arcade loads the other 1,100 from separate storage, so a fork starts small and has its own library.
 
 **[Play Slop](https://slop.tradingstack.co.uk/)**　·　[Try Slop Mix](https://slop.tradingstack.co.uk/mix)　·　[Play the first AI game](https://slop.tradingstack.co.uk/g/ai-021a2f6e144715d449f61e12)　·　[Submit yours](https://slop.tradingstack.co.uk/submit)　·　[Read the build chat](docs/build-chat.md)　·　[Get the prompt JSON](https://raw.githubusercontent.com/milandeepbassi/slop/main/docs/prompts.json)
 
@@ -55,7 +57,7 @@ Open [127.0.0.1:8787](http://127.0.0.1:8787). Your instance starts with fresh da
 | Bring back the controls | Tap the title during play | Use the panel beside the game |
 | Challenge a friend | Tap the button after a round | Click the button after a round |
 
-In Velvet Break, drag anywhere on the pool table to aim and release to shoot. Swipe above or below the rails to change games. **Challenge a friend** shares the score from that round. The regular share button offers your personal best.
+On the live site, in Velvet Break, drag anywhere on the pool table to aim and release to shoot. Swipe above or below the rails to change games. **Challenge a friend** shares the score from that round. The regular share button offers your personal best.
 
 ## How the feed keeps going
 
@@ -65,7 +67,7 @@ In Velvet Break, drag anywhere on the pool table to aim and release to shoot. Sw
 
 **[Slop AI](docs/generation.md)** is live on the public arcade. Try its first game, [Candy Panda Hunt](https://slop.tradingstack.co.uk/g/ai-021a2f6e144715d449f61e12). Shoot cherries, survive for 12 seconds, then collect eight stars.
 
-The model designs stages, hazards and goals in the background. The server checks each design against a fixed set of rules and saves it as data. Slop plays it with built-in controls, artwork and sounds. The same game is then available to everyone by link. Swiping never calls a model. On your own server this feature starts switched off.
+The model designs stages, hazards and goals in the background. You can also type a prompt like “Make me a space shooter where I’m a bunny blasting stars, dodging meteors and fighting a giant bat at the end.” Studio adapts your idea to the available characters and controls. The server checks each design against a fixed set of rules and saves it as data. Slop plays it with built-in controls, artwork and sounds. The same game is then available to everyone by link. Swiping never calls a model. On your own server this feature starts switched off.
 
 The AI counter shows how many games have been created and how much of the arcade’s budget remains. Open it for today’s and this month’s totals. Generation stops if the next request could exceed either allowance. Slop Mix and the original games are always available.
 
@@ -73,8 +75,10 @@ The AI counter shows how many games have been created and how much of the arcade
 
 ## Community and review
 
+Claim a username to comment, submit a game or request one from AI. Save the random sign-in code when it appears. A password manager works well. There’s no email reset. Your username appears on your comments and games. You can replace a lost code while still signed in.
+
 - **Vote** with either thumb. Tap again to clear it. Your upvotes appear under **You → Upvoted**. Bookmarks have their own tab.
-- **Comment** with a generated nickname. Write up to 280 characters, delete your own comments or flag a comment for review.
+- **Comment** with your claimed @username. Write up to 280 characters, delete your own comments or flag a comment for review.
 - **Submit** a free portrait game by HTTPS link. Try it in the player, send it for review and keep the private receipt.
 - **Report** from **••• → Report game**. A first report hides a community game, AI game or comment pending review. Reports on originals and Slop Mix go to the queue.
 
@@ -89,7 +93,7 @@ npm run test:e2e
 npm run tour
 ```
 
-The checks cover catalog integrity, generated levels, navigation, voting, comments, reporting and the submission lifecycle. The tour opens all 108 games and 24 seeded examples in Chromium, swipes away and back, performs a real input and tests pause and restart. Set `BROWS=webkit` to run the same tour in WebKit.
+The checks cover catalog integrity, generated levels, navigation, voting, comments, reporting and the submission lifecycle. The tour opens all eight starter games and 24 seeded examples in Chromium, swipes away and back, performs a real input and tests pause and restart. Set `BROWS=webkit` to run the same tour in WebKit.
 
 ## Forks and credit
 

@@ -3,6 +3,19 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {schema,example,validateDesign,describeDesign,brief} from '../server/gen/design.mjs'
 
+test('successive briefs rotate the hero, world, controls, ability and first objective',()=>{
+  for(let seed=0;seed<96;seed++){
+    const prev=example(seed),text=brief(seed,prev)
+    assert.ok(!text.includes(' / '+prev.hero+' / '))
+    assert.ok(!text.includes('Build a '+prev.world+' at'))
+    assert.ok(!text.includes('with pilot '+prev.pilot+' ('))
+    assert.ok(!text.includes('Give it '+prev.ability+' every'))
+    assert.ok(!text.includes('Open with '+prev.stages[0].goal+','))
+    assert.ok(text.length<900)
+    assert.deepEqual(example(seed),prev)
+  }
+})
+
 test('Studio accepts only strict, bounded JSON data',()=>{
   assert.ok(Buffer.byteLength(JSON.stringify(schema))<5500)
   const check=spec=>{

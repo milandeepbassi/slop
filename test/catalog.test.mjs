@@ -7,7 +7,7 @@ import catalog from '../public/catalog.json' with {type:'json'}
 import gestures from '../quality/gestures.json' with {type:'json'}
 
 test('every bundled game has a unique identity, offline scene, cover, share card and test input',()=>{
-  assert.ok(catalog.length>=108)
+  assert.deepEqual(catalog.slice(0,8).map(g=>g.id),['rush','stack','ice','bloom','drift','desk','nova','putt'])
   for(const field of ['id','url','art','title']) assert.equal(new Set(catalog.map(g=>g[field])).size,catalog.length)
   for(const game of catalog) {
     fields(game)

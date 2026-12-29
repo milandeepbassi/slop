@@ -6,7 +6,7 @@ Use **Submit game** to send a free web game for review. You can also [contribute
 
 1. Use the direct HTTPS URL of a page you have permission to share. Make it playable in portrait on touch screens from 320 to 510 pixels wide. Avoid a landing page or login.
 2. Open **Submit game**, paste the URL and select **Preview game**. Make the first move in the preview. If it fails to load, check the page's embedding policy and the console on your own test device.
-3. Add a title, creator credit, category, a short description and an instruction for the first move. You can attach a portrait image. Confirm that you have permission to share the game.
+3. Claim a username or sign in for your creator credit. Add a title, category, a short description and an instruction for the first move. You can attach a portrait image. Confirm that you have permission to share the game.
 4. Save your private receipt. **You → Submissions** can check its status or show a review note. A submitted game stays private until approval.
 
 The player allows scripts in an opaque-origin iframe. Use assets that work in this environment and avoid relying on cookies, storage, pop-ups or navigation. Allow the intended Slop origin in your game's framing policy. The server does not import your source or take ownership of the game.

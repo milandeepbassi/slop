@@ -4,10 +4,12 @@ import { Dialog, ErrorNote, Spinner } from './ui.jsx'
 import { copyText, post, read, write } from './api.js'
 import { FRAME_ATTRS, toFrame } from './Player.jsx'
 import { storeReceipt } from './Library.jsx'
+import { useProfile } from './Profile.jsx'
 import CoverInput from './CoverInput.jsx'
 
-const empty = {title:'',creator:'',description:'',controls:'',category:'',url:''}
-const labels = ['Arcade','Action','Racing','Puzzle','Sports','Strategy','Simulation','Other']
+// A saved draft or old review receipt must never pick the next creator.
+const empty = {title:'',description:'',controls:'',category:'',url:''}
+const labels = ["Action","Adventure","Arcade","Comedy","Cooking","Cozy","Creative","Horror","Mystery","Physics","Platformer","Puzzle","RPG","Racing","Shooter","Simulation","Space","Sports","Stealth","Strategy","Survival","Water","Other"]
 
 function Preview({url, reload, onReady}) {
   const frame = useRef(null)
@@ -85,6 +87,7 @@ function Compatibility() {
 }
 
 export default function Submit({close,status,draft}) {
+  const {profile,ensureProfile,refreshProfile} = useProfile()
   const [stage, setStage] = useState('url')
   const [form, setForm] = useState(() => {
     const source = draft || read('draft',{})
@@ -135,13 +138,26 @@ export default function Submit({close,status,draft}) {
     setBusy(true)
     setError('')
     try {
-      const result = await post('/submissions',{...form,url:validated,rights:permission,coverData})
+      const creator = await ensureProfile()
+      if (!creator) return
+      const result = await post('/submissions',{...form,creator:'@'+creator.username,url:validated,rights:permission,coverData})
       setStored(storeReceipt(result.receipt,result.submission))
       write('draft',null)
       setSuccess(result)
       step('done')
-    } catch (e) { setError(e.message) }
+    } catch (e) {
+      if (e.status===401) await refreshProfile().catch(()=>{})
+      setError(e.message)
+    }
     finally {setBusy(false)}
+  }
+  async function claim() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try { await ensureProfile() }
+    catch (e) { setError(e.message) }
+    finally { setBusy(false) }
   }
   const back = stage === 'details' ? () => step('preview') : stage === 'preview' ? () => step('url') : null
   const title = { url:'Submit a game', preview:'Try it in portrait',details:'Game details',done:'Sent for review' }[stage]
@@ -170,13 +186,17 @@ export default function Submit({close,status,draft}) {
         <div className="form-pair">
           <label className="field"><span>Game title</span><input value={form.title} name="title" onChange={patch} placeholder="Rocket Lunch" required maxLength={60}/></label>
           <label className="field"><span>Category</span>
-            <select name="category" value={form.category} onChange={patch} required>
+            <select name="category" value={form.category} onChange={patch} required style={{padding:'0 8px'}}>
               <option value="" disabled>Choose</option>
               {[...new Set([...labels,form.category])].filter(Boolean).map(c => <option key={c}>{c}</option>)}
             </select>
           </label>
         </div>
-        <label className="field"><span>Creator name</span><input value={form.creator} name="creator" onChange={patch} placeholder="Name or handle shown in the feed" required maxLength={40}/></label>
+        {profile ? <p className="body-copy">Made by <strong>@{profile.username}</strong></p> :
+          <div className="field">
+            <span>Your username will appear on the game.</span>
+            <button type="button" className="secondary" disabled={busy} onClick={claim}>Claim a username or sign in <ArrowRight size={16}/></button>
+          </div>}
         <label className="field"><span>What’s the game?</span><textarea value={form.description} name="description" onChange={patch} placeholder="Deliver a pizza to the moon before it gets cold." rows={2} required maxLength={280}/></label>
         <label className="field"><span>How to play</span><input value={form.controls} name="controls" onChange={patch} placeholder="Hold to fly, release to fall." required maxLength={120}/></label>
         <CoverInput value={coverData} change={setCoverData} onBusy={setProcessing}/>

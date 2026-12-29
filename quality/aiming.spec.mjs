@@ -1,8 +1,10 @@
+import catalog from '../public/catalog.json' with {type:'json'}
 import {test,expect} from '@playwright/test'
 import {createArcade} from '../server/index.mjs'
 test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
 
 test('Velvet Break owns the whole drag even when aiming straight up or down',async({page,browserName})=>{
+  test.skip(!catalog.some(g=>g.id==='pool'),'Only for builds which include the pool table')
   const app=createArcade({port:0,dataDir:':memory:'})
   const root='http://127.0.0.1:'+(await app.listen()).port
   const errors=[]

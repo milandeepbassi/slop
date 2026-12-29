@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
-import { api, post, read, sessionId, write } from './api.js'
+import { api, loadCatalog, post, read, sessionId, write } from './api.js'
 import { routeFrom } from './model.js'
 import { mixGame, newMix, parseMix, canMix } from '../mix/index.mjs'
 import { useFeed } from './useFeed.js'
@@ -11,7 +11,7 @@ import GameDialogs from './GameDialogs.jsx'
 import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
 import Submit from './Submit.jsx'
-import {GenerationDialog, useGeneration} from './Generation.jsx'
+import {GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
 
 const initial = routeFrom(location.pathname, location.search)
 if(initial.mix && canMix) {
@@ -33,6 +33,9 @@ export default function App() {
   selected.current=current
   const [page, setPage] = useState(initialPage)
   const [modal, setModal] = useState(initial.modal)
+  const [readyGame,setReadyGame] = useState(null)
+  const promptVisible=useRef(false)
+  promptVisible.current=modal==='prompt'
   const [shareScore, setShareScore] = useState(null)
   const [target, setTarget] = useState(initial.target)
   const [muted, setMuted] = useState(() => read('muted',true) !== false)
@@ -67,7 +70,7 @@ export default function App() {
     const batch = ++epoch.current
     const revisions = new Map(updated.current)
     try {
-      const result = await api('/games')
+      const result = await loadCatalog()
       if (!Array.isArray(result.games)) throw new Error('Couldn’t load this feed.')
       // Older generated games leave the recent feed but keep their permalinks.
       const id=selected.current
@@ -102,7 +105,11 @@ export default function App() {
       return null
     } finally { if (!silent) setLoading(false) }
   },[notify])
-  const budget=useGeneration(load)
+  const generation=useGeneration(load)
+  const {budget}=generation
+  useEffect(()=>{
+    if(generation.error && !promptVisible.current)notify(generation.error,AlertTriangle)
+  },[generation.error,notify])
   const unavailable = useCallback((id,message) => {
     epoch.current++
     setGames(items => items.filter(item=>item.id!==id))
@@ -114,10 +121,13 @@ export default function App() {
     const update = () => {
       if (!document.hidden && Date.now() - lastLoaded.current > 30000) load(true)
     }
+    const profileChanged = () => load(true)
+    window.addEventListener('slop:profile',profileChanged)
     document.addEventListener('visibilitychange',update)
     window.addEventListener('online',update)
     return () => {
       clearTimeout(noticeTimer.current)
+      window.removeEventListener('slop:profile',profileChanged)
       document.removeEventListener('visibilitychange',update)
       window.removeEventListener('online',update)
     }
@@ -146,6 +156,7 @@ export default function App() {
 
   const move = useCallback(id => {
     if (!id) return
+    setReadyGame(ready=>ready?.id===id ? null : ready)
     setCurrent(id)
     setModal(null)
     setTarget(0)
@@ -154,6 +165,20 @@ export default function App() {
     if (location.pathname === '/' || location.pathname.startsWith('/g/')) history.replaceState({},'',link('feed',id))
     else history.pushState({},'',link('feed',id))
   },[])
+  async function generate(idea) {
+    const entry=await generation.requestGame(idea)
+    if(!entry)return
+    // A catalog request started before publication may still be in flight.
+    epoch.current++
+    setGames(old=>{
+      const next=old.filter(g=>g.id!==entry.id)
+      const firstAI=next.findIndex(g=>g.source==='ai')
+      next.splice(firstAI<0?next.length:firstAI,0,entry)
+      return next
+    })
+    if(promptVisible.current)move(entry.id)
+    else setReadyGame(entry)
+  }
   function navigate(next, mode) {
     setModal(null)
     setNotice(null)
@@ -220,6 +245,7 @@ export default function App() {
     setShareScore(name === 'share' && Number.isSafeInteger(run) && run > 0 ? run : null)
     setModal(name)
   }
+  const prompt=budget?.prompts || generation.creating ? ()=>open('prompt') : null
   const NoticeIcon = notice?.icon
   return <>
     <TopBar page={page} change={navigate} submit={() => submit()}/>
@@ -229,12 +255,15 @@ export default function App() {
       {game && <Feed games={feed} {...{game,move,muted,changeSound,recordPlay,score,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
-      {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify}} initialMode={libraryMode}/>}
+      {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt}} checkingBudget={budget===undefined} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
-    {modal === 'budget' && <GenerationDialog {...{budget,move}} close={closeModal}/>}
-    {game && modal && !['submit','comments','budget'].includes(modal) && <GameDialogs key={modal} {...{game,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
+    {modal === 'budget' && <GenerationDialog {...{budget,move,prompt}} close={closeModal}/>}
+    {modal === 'prompt' && <PromptDialog {...{generation,generate}} close={closeModal}/>}
+    {game && modal && !['submit','comments','budget','prompt'].includes(modal) && <GameDialogs key={modal} {...{game,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
+    {readyGame && !modal && !notice && games.some(g=>g.id===readyGame.id) &&
+      <GameReady game={readyGame} play={move} dismiss={()=>setReadyGame(null)}/>}
     {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
   </>
 }

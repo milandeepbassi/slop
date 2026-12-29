@@ -28,6 +28,14 @@
 !mix/vault.mjs
 
 !server/api.mjs
+!server/accounts.mjs
+!server/profiles.mjs
+!server/profiles.sql
+!server/gen/poster-response.mjs
+!server/gen/poster.mjs
+!server/gen/vector.mjs
+!server/gen/illustrations.mjs
+!server/gen/player-idea.mjs
 !server/community.mjs
 !server/cover.mjs
 !server/index.mjs

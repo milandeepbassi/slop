@@ -1,5 +1,5 @@
 // Server only. One reservation funds one stateless text request. No SDK,
-// retries, files, tools, custom endpoints, player prompts or conversation IDs.
+// retries, files, tools, custom endpoints or conversation IDs.
 // Prices are USD per million tokens, equivalently microdollars per token.
 // https://developers.openai.com/api/docs/models/gpt-6.3-astra
 // https://platform.claude.com/docs/en/about-claude/pricing

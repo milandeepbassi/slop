@@ -173,7 +173,7 @@ export function createBudget(db, { monthlyMicros = 250_000_000, cooldownMs = 60_
     // The store supplies parameterized INSERT ... SELECT statements and the
     // title/ID conflict predicate. Only this transaction can turn a live
     // lease into an approved game, its moderation record and a settled cost.
-    async publish(id, actualMicros, publication) {
+    async publish(id, actualMicros, publication, username = null) {
       validateId(id);
       integer(actualMicros, 'actualMicros');
       if (publication.id !== id) throw new TypeError('Mismatched generation job.');
@@ -186,13 +186,15 @@ export function createBudget(db, { monthlyMicros = 250_000_000, cooldownMs = 60_
       // A duplicate is an ordinary paid failure. Settling it first closes
       // the guard for both inserts and the success counter. Any SQL error
       // aborts the entire batch, leaving the original hold intact.
-      const [, duplicate, , , success] = await db.batch([
+      const rows = await db.batch([
         expiry,
         settlement(id, span, false, actualMicros, publication.conflict),
         insert(publication.game),
         insert(publication.review),
+        ...(username ? [insert(['INSERT INTO game_owners(game_id,username) SELECT ?,?',id,username])] : []),
         settlement(id, span, true, actualMicros),
       ]);
+      const duplicate=rows[1],success=rows.at(-1);
       if (duplicate.results[0]?.job_id === id) return { ok: true, published: false };
       if (success.results[0]?.job_id === id) return { ok: true, published: true };
       return { ok: false };

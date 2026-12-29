@@ -38,3 +38,48 @@
   .gen-period strong{font-size:21px}
 }
 @media(max-width:340px){.deck-header .generation svg{display:none}}
+
+.prompt-sheet .prompt-body {gap:15px}
+.prompt-sheet .prompt-field {gap:9px}
+.prompt-field em {font-variant-numeric:tabular-nums}
+.prompt-sheet .prompt-field textarea {resize:none;font-size:16px;line-height:1.45;padding:14px;border-radius:14px}
+.prompt-sheet .prompt-field textarea::placeholder {color:#ababb6}
+.prompt-field .text-link {align-self:flex-start;gap:6px;color:var(--accent);font-weight:600}
+.prompt-field .prompt-clear {color:var(--soft)}
+.prompt-sheet .subtle {margin:0}
+.prompt-sheet .subtle strong {color:var(--soft);font-weight:600}
+.prompt-sheet .primary {width:100%;min-height:48px;font-size:15px}
+.prompt-sheet .prompt-progress {text-align:center;align-items:center;gap:13px;padding-top:26px}
+.prompt-progress .spinner {width:32px;height:32px;margin-bottom:5px;color:var(--accent)}
+.prompt-progress h3 {font-size:22px}
+.prompt-progress p {max-width:33ch}
+.prompt-progress button {margin-top:10px;width:100%}
+.game-ready {
+  position:fixed;z-index:89;left:0;right:0;bottom:calc(var(--foot) + 16px);margin:auto;
+  width:min(390px,calc(100% - 24px));display:flex;align-items:center;gap:10px;
+  background:#202125;border:1px solid #ffffff21;border-radius:18px;box-shadow:0 6px 30px #0007;
+  padding:10px 8px 10px 10px;color:var(--ink);font-size:14px;letter-spacing:-.02em
+}
+.game-ready .cover {width:36px;height:48px;flex:none;border-radius:9px}
+.game-ready>div {min-width:0;flex:1}
+.game-ready strong {display:block;font-weight:675}
+.game-ready small {display:block;margin-bottom:4px;color:var(--soft);font-size:12px}
+.game-ready .primary {min-height:39px;padding:0 14px;gap:5px}
+.game-ready .small-icon {background:none;color:var(--soft)}
+@media(max-width:760px) {
+  .prompt-sheet[open] {
+    max-height:calc(var(--prompt-height,100dvh) - 12px - env(safe-area-inset-top,0px));
+    margin-bottom:var(--prompt-bottom,0px)
+  }
+}
+@media(max-width:390px) {
+  .game-ready {gap:7px}
+}
+@media(max-width:339px) {
+  .prompt-sheet .prompt-field textarea {min-height:146px}
+  .game-ready .cover {display:none}
+}
+@media(max-height:435px) {
+  .prompt-sheet .prompt-body {gap:9px}
+  .prompt-sheet .prompt-field textarea {min-height:0;height:92px}
+}

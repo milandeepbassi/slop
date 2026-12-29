@@ -1,0 +1,47 @@
+import {profileStore} from './profiles.mjs'
+import {ApiError,invalid} from './validation.mjs'
+
+const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
+export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:12}
+const who=p=>p?{username:p.username}:null
+
+// A profile session is independent of the anonymous visitor cookie. In
+// particular, presenting a guest cookie never proves a creator's identity.
+export function accountSession(db,headers,secure) {
+  const profiles=profileStore(db)
+  const cookie=headers||''
+  let active
+  const current=()=>active??=profiles.current(cookie)
+  const requireProfile=async()=>{
+    const profile=await current()
+    if(!profile)throw new ApiError(401,'PROFILE_REQUIRED','Claim a username or sign in first.')
+    return profile
+  }
+  async function route(method,path,body,limit,setCookie) {
+    const match=profilePath.exec(path)
+    if(!match)return null
+    const action=match[1]
+    if(!action && method==='GET')return [{profile:who(await current())},200]
+    if(!action||method!=='POST')throw new ApiError(405,'METHOD_NOT_ALLOWED','Method not allowed.')
+    await limit(action)
+    const json=await body()
+    const allowed=action==='claim'?['username']:action==='login'?['username','code']:[]
+    if(Object.keys(json).some(key=>!allowed.includes(key)))throw invalid('Unexpected profile field.')
+    const result=action==='claim'? await profiles.claim(json.username,cookie,secure)
+      :action==='login'? await profiles.login(json.username,json.code,cookie,secure)
+      :action==='rotate'? await profiles.rotate(cookie,secure)
+      :await profiles.logout(cookie,secure)
+    setCookie(result.cookie)
+    return [{profile:who(result.profile),...(result.code?{code:result.code}:{})},action==='claim'?201:200]
+  }
+  return {route,current,requireProfile}
+}
+
+export async function requestGame(context,studio,store,body,consume,browser) {
+  const profile=await context.requireProfile()
+  const input=await body()
+  if(Object.keys(input).length!==1||typeof input.prompt!=='string')throw invalid('Describe one game idea.')
+  await consume('prompt')
+  const id=await studio.prompt(input.prompt,profile)
+  return {id,game:await store.getGame(id,browser()),budget:await studio.status()}
+}

@@ -1,0 +1,172 @@
+import {test as base,expect} from '@playwright/test'
+import {createArcade} from '../server/index.mjs'
+import {example,describeDesign} from '../server/gen/design.mjs'
+
+const recipe=example(2),meta=describeDesign(recipe)
+const profile={username:'testplayer'}
+const game={...meta,id:'ai-1234567890abcdef12345678',source:'ai',owner:profile.username,creator:'@testplayer',
+  url:'/games/studio/index.html',art:'/games/studio/cover'+meta.cover+'.webp',createdAt:'2026-11-30T00:00:00Z',
+  vote:0,liked:false,saved:false,likeCount:0,dislikeCount:0,playCount:0,commentCount:0}
+const older={...game,id:'ai-000000000000000000000000',createdAt:'2026-06-01T00:00:00Z'}
+const other={...game,id:'ai-111111111111111111111111',owner:'someoneelse',creator:'@someoneelse'}
+const button=(page,name)=>page.getByRole('button',{name,exact:true})
+
+// Exercise the actual app, catalog and player with a local recipe. The paid
+// request is intercepted and only resolves once the test releases it.
+const test=base.extend({
+  studio:async({page},use)=>{
+    const app=createArcade({port:0,dataDir:':memory:'})
+    const home='http://127.0.0.1:'+(await app.listen()).port
+    const budget={visible:true,prompts:true,state:'ready',totalGames:2,
+      day:{games:1,limitMicros:8050000,remainingMicros:7900000},
+      month:{games:2,limitMicros:250000000,remainingMicros:249950000}}
+    const studio={home,budget,requests:[],profile,fail:null,done:false,catalogReads:0}
+    const gate=new Promise(resolve=>{studio.release=resolve})
+    const errors=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    await page.route('**/api/**',async route=>{
+      const req=route.request(),path=new URL(req.url()).pathname
+      const send=(json,status=200)=>route.fulfill({json,status})
+      if(path==='/api/profile')return send({profile:studio.profile})
+      if(path==='/api/profile/claim'){
+        studio.profile=profile
+        return send({profile,code:'demo-only-sample-test'},201)
+      }
+      if(path==='/api/generation'){
+        if(req.method()==='GET')return send(budget)
+        studio.requests.push(req.postDataJSON())
+        if(studio.fail)return send({error:studio.fail},studio.failStatus || 429)
+        await gate
+        studio.done=true
+        budget.totalGames++
+        budget.month.remainingMicros-=100000
+        return send({id:game.id,game,budget},201)
+      }
+      if(path==='/api/games/'+game.id+'/recipe')return send({recipe})
+      if(path==='/api/games/'+game.id+'/play')return send({game})
+      if(path==='/api/games')studio.catalogReads++
+      if(path==='/api/games' && studio.done){
+        const response=await route.fetch(),json=await response.json()
+        json.games.push(older,other,game)
+        return route.fulfill({response,json})
+      }
+      return route.continue()
+    })
+    try{
+      await use(studio)
+      expect(errors).toEqual([])
+    }finally{
+      studio.release()
+      await app.close()
+    }
+  }
+})
+
+test('Explore lets players edit an example and publish once after claiming a username',async({page,studio})=>{
+  studio.profile=null
+  await page.goto(studio.home+'/explore')
+  await expect(button(page,'Play Slop Mix')).toBeVisible()
+  await button(page,'Generate a game').click()
+  const idea=page.getByLabel('Describe your game')
+  const submit=button(page,'Generate')
+  await expect(idea).toHaveAttribute('maxlength','240')
+  await expect(idea).toHaveAttribute('placeholder',/bunny.*meteors.*bat/)
+  await expect(submit).toBeDisabled()
+  await button(page,'Use example').click()
+  await expect(idea).toHaveValue(/bunny.*meteors.*bat/)
+  const prompt=(await idea.inputValue()).replace('bunny','tiger')
+  await idea.fill(prompt)
+  await submit.click()
+  const claim=page.locator('dialog.profile-sheet[open]')
+  await button(claim,'Close').click()
+  await expect(idea).toHaveValue(prompt)
+  expect(studio.requests).toEqual([])
+  await submit.evaluate(b=>{b.click();b.click()})
+  await claim.getByLabel('Username',{exact:true}).fill(profile.username)
+  await button(claim,'Claim username').click()
+  expect(studio.requests).toEqual([])
+  const before=studio.catalogReads
+  await button(claim,'I saved my code').click()
+  await expect(button(page,'Keep browsing')).toBeVisible()
+  await expect.poll(()=>studio.catalogReads).toBeGreaterThan(before)
+  await expect.poll(()=>studio.requests).toEqual([{prompt}])
+  studio.release()
+  await expect(page).toHaveURL(studio.home+'/g/'+game.id)
+  await expect(page.locator('.slide.live iframe:not(.waiting)')).toBeVisible()
+  await expect(page.getByRole('button',{name:/AI game budget/})).toHaveAccessibleName(/\$249\.85 left this month · 3 generated/)
+  expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,history.state]))).not.toContain(prompt)
+  await button(page,'Your profile').click()
+  await button(page,'My games').click()
+  await expect(page.locator('.tile')).toHaveCount(2)
+  await expect(page.locator('.tile').first()).toHaveAttribute('data-game',game.id)
+  expect(studio.requests).toEqual([{prompt}])
+})
+
+test.describe('Touch prompt',()=>{
+  test.use({viewport:{width:320,height:568},isMobile:true,hasTouch:true})
+  test('shows a recoverable limit, keeps browsing and offers Play without taking over',async({page,studio})=>{
+    studio.fail='Please wait a moment before generating another game.'
+    await page.goto(studio.home+'/')
+    await page.getByRole('button',{name:/AI game budget/}).tap()
+    await button(page,'Generate a game').tap()
+    const prompt='Dodge ghosts in a haunted maze'
+    const idea=page.getByLabel('Describe your game')
+    await idea.fill(prompt)
+    await button(page,'Generate').tap()
+    await expect(page.getByRole('alert')).toHaveText(studio.fail)
+    await expect(idea).toHaveValue(prompt)
+    expect(studio.requests).toEqual([{prompt}])
+    studio.fail=null
+    await button(page,'Generate').tap()
+    await button(page,'Keep browsing').tap()
+    await button(page,'Explore').tap()
+    await button(page,'Generate a game').tap()
+    await button(page,'Keep browsing').tap()
+    studio.release()
+    const ready=page.locator('.game-ready')
+    await expect(ready).toContainText(game.title)
+    await expect(page).toHaveURL(studio.home+'/explore')
+    await button(ready,'Play').tap()
+    await expect(page).toHaveURL(studio.home+'/g/'+game.id)
+    await expect(ready).toHaveCount(0)
+    expect(studio.requests).toEqual([{prompt},{prompt}])
+  })
+})
+
+test('daily stop leaves local Mix available and never submits a prompt',async({page,studio})=>{
+  studio.budget.state='day'
+  await page.goto(studio.home+'/explore')
+  await expect(button(page,'Play Slop Mix')).toBeVisible()
+  await button(page,'Generate a game').click()
+  await button(page,'Use example').click()
+  await expect(page.getByRole('alert')).toContainText('midnight UTC')
+  await expect(button(page,'Generate')).toBeDisabled()
+  await button(page,'Close').click()
+  await button(page,'Play Slop Mix').click()
+  await expect(page).toHaveURL(/\/g\/mix-/)
+  expect(studio.requests).toEqual([])
+})
+
+test('an expired session preserves the draft and never automatically retries',async({page,studio})=>{
+  await page.goto(studio.home+'/explore')
+  await expect(button(page,'Play Slop Mix')).toBeVisible()
+  await button(page,'Generate a game').click()
+  await expect(page.locator('#prompt-privacy')).toContainText('@testplayer')
+  studio.profile=null
+  studio.fail='Sign in to create a game.'
+  studio.failStatus=401
+  const idea=page.getByLabel('Describe your game')
+  const prompt='Jump over moon craters'
+  await idea.fill('   ')
+  await expect(button(page,'Generate')).toBeDisabled()
+  await idea.fill(prompt)
+  await button(page,'Generate').click()
+  await expect(page.getByRole('alert')).toHaveText(studio.fail)
+  await expect(page.locator('#prompt-privacy')).not.toContainText('@testplayer')
+  await expect(idea).toHaveValue(prompt)
+  await button(page,'Generate').click()
+  await expect(page.locator('dialog.profile-sheet[open]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(idea).toHaveValue(prompt)
+  expect(studio.requests).toEqual([{prompt}])
+})

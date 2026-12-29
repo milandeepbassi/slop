@@ -126,7 +126,8 @@ export function generatedMetadata(row) {
     id: row.id, title: row.title, creator: 'Slop AI', source: 'ai', category: row.category,
     description: row.description, controls: row.controls, color: row.color, createdAt: row.created_at,
     url: studio, cover, input: match[2], action,
-    art: `/games/studio/cover${cover}.webp`, shareArt: `/games/studio/share${cover}.jpg`,
+    art: `/api/games/${row.id}/poster.svg`, shareArt: `/api/games/${row.id}/share.svg`,
+    ...(row.verified_owner && { owner: row.verified_owner, creator: '@' + row.verified_owner }),
   };
 }
 

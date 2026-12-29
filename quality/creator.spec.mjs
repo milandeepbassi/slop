@@ -46,7 +46,12 @@ const test = base.extend({
 })
 const button = (page,name) => page.getByRole('button',{name,exact:true})
 const pop = page => page.getByRole('dialog')
-async function start(page,home,bridge=false) {
+const username = 'sky_arcade'
+async function start(page,home,{bridge=false,guest=false}={}) {
+  if (!guest) {
+    const claim = await page.request.post(home+'/api/profile/claim',{headers:{Origin:home},data:{username}})
+    expect(claim.ok()).toBe(true)
+  }
   await page.goto(home)
   await button(page,'Submit game').click()
   const input = page.getByPlaceholder('https://yourgame.com/play')
@@ -63,8 +68,12 @@ async function start(page,home,bridge=false) {
   await expect(tap).toHaveText('1')
   await button(page,'Yes, it plays').click()
   await pop(page).getByLabel('Game title').fill('High Jump')
+  for(const category of ['Adventure','Horror','Shooter']){
+    await expect(pop(page).getByRole('option',{name:category,exact:true})).toHaveCount(1)
+  }
   await pop(page).getByLabel('Category').selectOption('Arcade')
-  await pop(page).getByLabel('Creator name').fill('Test studio')
+  await expect(pop(page).locator('input[name="creator"]')).toHaveCount(0)
+  if (!guest) await expect(pop(page).getByText('@'+username,{exact:true})).toBeVisible()
   await pop(page).getByLabel('What’s the game?').fill('Jump over the clouds.')
   await pop(page).getByLabel('How to play').fill('Tap to jump.')
   await expect(button(page,'Submit for review')).toBeDisabled()
@@ -76,6 +85,7 @@ async function submit(page) {
   const response = await submitted
   const body = await response.json()
   expect(response.status(),body.error).toBe(201)
+  expect(body.submission.creator).toBe('@'+username)
   await expect(pop(page).getByText('Sent for review')).toBeVisible()
   await expect(pop(page).locator('.private-code')).toHaveText(body.receipt)
   await button(page,'View submissions').click()
@@ -88,6 +98,19 @@ async function review(page,app,id,status,note) {
     headers:{Authorization:'Bearer '+app.key},data:{status,note}
   })
   expect(response.ok()).toBeTruthy()
+}
+async function swipeToPreview(page,x,y,endX,endY) {
+  // A direct link gets a different next game on each visit.
+  const next = page.locator('.slide.live + .slide')
+  await expect(next).toHaveAttribute('data-game',/\S+/)
+  const nextId = await next.getAttribute('data-game')
+  expect(nextId).not.toBe(await page.locator('.slide.live').getAttribute('data-game'))
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(endX,endY,{steps:16})
+  await page.mouse.up()
+  await expect(page.locator('.slide.live')).toHaveAttribute('data-game',nextId)
+  await expect(page.locator('.remote iframe')).toHaveCount(0)
 }
 
 test('a real submission is private, previewed by a moderator, approved, played, then hidden',async({app,page,context})=>{
@@ -127,6 +150,8 @@ test('a real submission is private, previewed by a moderator, approved, played, 
   await f.getByText('Jump').click()
   await expect(f.locator('button')).toHaveText('1')
   const result = await (await page.request.get(publicUrl)).json()
+  expect(result.game.creator).toBe('@'+username)
+  expect(result.game.owner).toBe(username)
   expect(result.game.art).toBe('/api/games/' + submission.id + '/cover')
   await expect.poll(async () => (await (await page.request.get(publicUrl)).json()).game.playCount).toBe(1)
   expect((await page.request.get(publicUrl+'/cover')).headers()['content-type']).toContain('image/jpeg')
@@ -140,6 +165,30 @@ test('a real submission is private, previewed by a moderator, approved, played, 
 
 test.describe('creator on a phone',()=>{
   test.use({viewport:{width:375,height:760},isMobile:true,hasTouch:true})
+  test('guests can preview, keep a draft when cancelling sign-in and claim its credit',async({app,page})=>{
+    const attempts=[]
+    page.on('request',r=>{if(r.method()==='POST' && r.url()===app.home+'/api/submissions') attempts.push(r)})
+    await start(page,app.home,{guest:true})
+    await expect(button(page,'Claim a username or sign in')).toBeVisible()
+    await pop(page).getByRole('checkbox').check()
+    await button(page,'Submit for review').click()
+    const auth = page.locator('dialog.profile-sheet[open]')
+    await expect(auth).toBeVisible()
+    await button(auth,'Close').click()
+    await expect(auth).toHaveCount(0)
+    await expect(pop(page).getByLabel('Game title')).toHaveValue('High Jump')
+    await expect(pop(page).getByLabel('How to play')).toHaveValue('Tap to jump.')
+    await expect(pop(page).getByRole('checkbox')).toBeChecked()
+    expect(attempts).toHaveLength(0)
+    await button(page,'Claim a username or sign in').click()
+    await auth.getByLabel('Username',{exact:true}).fill(username)
+    await button(auth,'Claim username').click()
+    await button(auth,'I saved my code').click()
+    await expect(pop(page).getByText('@'+username,{exact:true})).toBeVisible()
+    expect(attempts).toHaveLength(0)
+    await submit(page)
+    expect(attempts).toHaveLength(1)
+  })
   test('creator can see a rejection, revise the game and follow a new receipt',async({app,page})=>{
     await start(page,app.home)
     const {submission} = await submit(page)
@@ -165,14 +214,10 @@ test.describe('creator on a phone',()=>{
     await button(page,'Play game').click()
     await expect(page.frameLocator('.slide.live iframe').locator('button')).toBeVisible()
     await expect(page.getByRole('button',{name:'Game not loading?'})).toBeVisible()
-    await page.mouse.move(169,678)
-    await page.mouse.down()
-    await page.mouse.move(165,329,{steps:16})
-    await page.mouse.up()
-    await expect(page.locator('.slide.live')).toHaveAttribute('data-game','rush')
+    await swipeToPreview(page,169,678,165,329)
   })
   test('a page that opts into the helper can send its first play and swipe from inside its own frame',async({app,page})=>{
-    await start(page,app.home,true)
+    await start(page,app.home,{bridge:true})
     const {submission} = await submit(page)
     await review(page,app,submission.id,'approved')
     await page.goto(app.home+'/g/'+submission.id)
@@ -181,11 +226,6 @@ test.describe('creator on a phone',()=>{
     const f = page.frameLocator('.slide.live iframe')
     await f.getByText('Jump').click()
     await expect(f.locator('button')).toHaveText('1')
-    await page.mouse.move(137,454)
-    await page.mouse.down()
-    await page.mouse.move(137,180,{steps:15})
-    await page.mouse.up()
-    await expect(page.locator('.slide.live')).toHaveAttribute('data-game','rush')
-    await expect(page.locator('.remote iframe')).toHaveCount(0)
+    await swipeToPreview(page,137,454,137,180)
   })
 })

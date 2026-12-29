@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useRef, useState} from 'react'
 import { ArrowUp, Flag, MessageCircle, RotateCw, Trash2 } from 'lucide-react'
 import { api, post } from './api.js'
 import { Avatar, Cover, Dialog, ErrorNote, Spinner } from './ui.jsx'
+import { useProfile } from './Profile.jsx'
 
 const colors = ['#77e1da','#fcbb7d','#b5a1ff','#91cafe','#def176','#ffacbf']
 const colorFor = name => colors[Array.from(name).reduce((h,c)=>(h*31+c.codePointAt(0))>>>0,0)%colors.length]
@@ -15,6 +16,7 @@ function age(iso) {
 }
 
 export default function Comments({game,hydrated,close,onComments}) {
+  const {profile,ensureProfile,refreshProfile}=useProfile()
   const [items,setItems]=useState(null)
   const [cursor,setCursor]=useState(null)
   const [draft,setDraft]=useState('')
@@ -25,6 +27,7 @@ export default function Comments({game,hydrated,close,onComments}) {
   const box=useRef()
   const list=useRef()
   const request=useRef(0)
+  const viewer=useRef(profile?.username)
   const base='/games/'+game.id+'/comments'
   const remaining=280-Array.from(draft).length
   const load=useCallback(async (cursor=null,quiet=false)=>{
@@ -50,6 +53,12 @@ export default function Comments({game,hydrated,close,onComments}) {
     return ()=>{request.current++}
   },[load])
   useEffect(()=>{
+    if(working || viewer.current===profile?.username) return
+    viewer.current=profile?.username
+    setConfirm('')
+    load(null,true)
+  },[profile?.username,working,load])
+  useEffect(()=>{
     if(working||confirm||!items||items.length>20) return
     const refresh=()=>{if(!document.hidden && list.current?.scrollTop===0) load(null,true)}
     const timer=setInterval(refresh,30000)
@@ -65,13 +74,19 @@ export default function Comments({game,hydrated,close,onComments}) {
   },[])
   async function send(e) {
     e.preventDefault()
-    if(working || remaining<0 || !draft.trim()) return
-    request.current++
+    if(working || !items || remaining<0 || !draft.trim()) return
+    const n=++request.current
     setWorking('send')
     setError('')
     setNotice('')
     setConfirm('')
     try {
+      const account=await ensureProfile()
+      if(n!==request.current) return
+      if(!account) {
+        box.current?.focus({preventScroll:true})
+        return
+      }
       const result=await post(base,{text:draft.trim()})
       setItems(old=>[result.comment,...(old||[]).filter(c=>c.id!==result.comment.id)])
       onComments(game.id,result.commentCount)
@@ -79,7 +94,10 @@ export default function Comments({game,hydrated,close,onComments}) {
       box.current?.blur()
       if(list.current) list.current.scrollTop=0
       setNotice('Comment posted')
-    }catch(e){setError(e.message)}
+    }catch(e){
+      if(e.status===401) await refreshProfile().catch(()=>{})
+      setError(e.message)
+    }
     finally{setWorking('')}
   }
   async function moderate(item) {
@@ -144,7 +162,11 @@ export default function Comments({game,hydrated,close,onComments}) {
           {working==='send'?<Spinner/>:<ArrowUp size={21}/>}
         </button>
       </div>
-      <div className="compose-hint"><span>Public with a nickname. No links or contact info.</span>
+      <div className="compose-hint">
+        {profile ? <span>Public as @{profile.username}. No links or contact details.</span> :
+          <button className="text-link" type="button" disabled={!!working} onClick={()=>ensureProfile().catch(e=>setError(e.message))}>
+            Claim a username or sign in to post
+          </button>}
         <span className={remaining<0?'warning':''}>{remaining}</span></div>
     </form>
   </Dialog>

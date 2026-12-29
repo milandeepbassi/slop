@@ -76,10 +76,81 @@ test('votes recover from a failed write and a rapid change',async({page,local})=
   await count(page,'Downvote',1)
 })
 
+test('comment drafts survive a cancelled claim and post once after confirmation',async({page,local})=>{
+  await page.goto(local.home+'/g/rush')
+  await ready(page)
+  await button(page,'Comments').click()
+  await expect(page.getByText('First one here')).toBeVisible()
+  const prompt=page.locator('dialog.profile-sheet[open]')
+  const draft=page.getByLabel('Add a comment')
+  const text='Follow the coast for that last stretch.'
+  const sent=[]
+  page.on('request',r=>{
+    if(r.method()==='POST' && r.url().endsWith('/rush/comments')) sent.push(r.postDataJSON())
+  })
+  await draft.fill(text)
+  await button(page,'Post comment').click()
+  await expect(prompt).toBeVisible()
+  await button(prompt,'Close').click()
+  await expect(prompt).toHaveCount(0)
+  await expect(draft).toHaveValue(text)
+  expect(sent).toEqual([])
+  await button(page,'Post comment').click()
+  await prompt.getByLabel('Username',{exact:true}).fill('driftroad')
+  await button(prompt,'Claim username').click()
+  await expect(button(prompt,'I saved my code')).toBeVisible()
+  expect(sent).toEqual([])
+  await button(prompt,'I saved my code').click()
+  await expect(page.getByText(text,{exact:true})).toBeVisible()
+  await expect(page.getByText('@driftroad',{exact:true})).toBeVisible()
+  await expect(button(page,'Delete comment')).toBeVisible()
+  await expect(draft).toHaveValue('')
+  expect(sent).toEqual([{text}])
+})
+
+test('an expired session keeps the draft until the player signs in and retries',async({page,local})=>{
+  const username='redlane'
+  const headers={Origin:local.home}
+  const claim=await page.request.post(local.home+'/api/profile/claim',{headers,data:{username}})
+  expect(claim.ok()).toBeTruthy()
+  const {code}=await claim.json()
+  await page.goto(local.home+'/g/rush')
+  await ready(page)
+  await button(page,'Comments').click()
+  await expect(page.getByText('First one here')).toBeVisible()
+  await expect(page.getByText('Public as @'+username+'.',{exact:false})).toBeVisible()
+  const draft=page.getByLabel('Add a comment')
+  const text='Watch the corner before the tunnel.'
+  await draft.fill(text)
+  const logout=await page.request.post(local.home+'/api/profile/logout',{headers,data:{}})
+  expect(logout.ok()).toBeTruthy()
+  await button(page,'Post comment').click()
+  await expect(page.getByRole('alert')).toContainText('sign in')
+  await expect(draft).toHaveValue(text)
+  await expect(page.locator('dialog.profile-sheet[open]')).toHaveCount(0)
+  await button(page,'Claim a username or sign in to post').click()
+  const prompt=page.locator('dialog.profile-sheet[open]')
+  await button(prompt,'Sign in').click()
+  await prompt.getByLabel('Username',{exact:true}).fill(username)
+  await prompt.getByLabel('Sign-in code',{exact:true}).fill(code)
+  await button(prompt,'Sign in').click()
+  await expect(prompt).toHaveCount(0)
+  await expect(draft).toHaveValue(text)
+  await expect(page.locator('.comment')).toHaveCount(0)
+  await button(page,'Post comment').click()
+  await expect(page.locator('.comment')).toHaveCount(1)
+  await expect(page.locator('.comment .byline b')).toHaveText('@'+username)
+  await expect(page.locator('.comment p')).toHaveText(text)
+})
+
 for(const id of ['rush','mix-vault-00000011']) {
   test('comments, report and owner review on '+id,async({page,browser,local})=>{
     const url=local.home+'/g/'+id
     const text='Try a quick tap just before the turn 🎮'
+    const claim=await page.request.post(local.home+'/api/profile/claim',{
+      headers:{Origin:local.home},data:{username:'lastturn'}
+    })
+    expect(claim.ok()).toBeTruthy()
     await page.goto(url)
     await ready(page)
     await button(page,'Comments').click()
@@ -94,6 +165,7 @@ for(const id of ['rush','mix-vault-00000011']) {
     await input.fill(text)
     await button(page,'Post comment').click()
     await expect(page.getByText(text)).toBeVisible()
+    await expect(page.getByText('@lastturn',{exact:true})).toBeVisible()
     await expect(button(page,'Delete comment')).toBeVisible()
     await expect(button(page,'Report comment')).toHaveCount(0)
     await button(page,'Close').click()
@@ -105,6 +177,8 @@ for(const id of ['rush','mix-vault-00000011']) {
       await count(second,'Comments',1)
       await button(second,'Comments').tap()
       await expect(second.getByText(text)).toBeVisible()
+      await expect(second.getByText('@lastturn',{exact:true})).toBeVisible()
+      await expect(button(second,'Claim a username or sign in to post')).toBeVisible()
       await button(second,'Report comment').tap()
       await button(second,'Send report').tap()
       await expect(second.getByText('Report sent for review')).toBeVisible()

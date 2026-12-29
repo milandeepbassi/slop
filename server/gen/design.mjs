@@ -153,8 +153,23 @@ export function example(seed=0) {
     charge:2+choose(3),scoring:sample(p.scoring),sound:sample(p.sound),lives:3+choose(4),stages
   })
 }
-export function brief(seed=0) {
+export function brief(seed=0,previous=null) {
   const d=example(seed), first=d.stages[0],last=d.stages.at(-1)
+  if(previous) {
+    // Choose from local vocabulary before making the single model request.
+    // Keep the previous design and its title out of the request.
+    const prior=validateDesign(previous)
+    const choose=generator(seedNumber(seed)^0xf32ca19)
+    for(const key of ['hero','world','pilot','ability']) {
+      if(d[key]!==prior[key])continue
+      const choices=schema.properties[key].enum.filter(value=>value!==prior[key])
+      d[key]=choices[choose(choices.length)]
+    }
+    if(first.goal===prior.stages[0].goal) {
+      const choices=act.properties.goal.enum.filter(value=>value!==first.goal && value!==d.stages[1].goal && value!==last.goal)
+      first.goal=choices[choose(choices.length)]
+    }
+  }
   return 'Design a fresh, winnable portrait arcade game. Use the title tokens '+d.word+' / '+d.hero+' / '+d.event+
     ' with pilot '+d.pilot+' ('+gestures[d.pilot][0]+') and '+d.physics+' physics. Build a '+d.world+
     ' at '+d.light+' with '+d.weather+'. Give it '+d.ability+' every 2–4 catches. Create '+d.stages.length+

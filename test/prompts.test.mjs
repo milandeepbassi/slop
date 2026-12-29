@@ -1,0 +1,168 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createArcade} from '../server/index.mjs'
+import {openStore} from '../server/store.mjs'
+import {profileStore} from '../server/profiles.mjs'
+import {studioFor} from '../server/gen/studio.mjs'
+import {example,schema} from '../server/gen/design.mjs'
+import {playerBrief} from '../server/gen/player-idea.mjs'
+
+const idea='A bunny in space dodging meteors with a giant bat as the final boss'
+const january=Date.UTC(2028,0,1,12)
+function simulation() {
+  const sim={
+    clock:january,runs:0,max:25_000,cost:15_000,objects:new Map(),schedule:false,
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'3.10'},
+    now:()=>sim.clock,
+    assets:{
+      async put(key,body){sim.objects.set(key,new TextEncoder().encode(body))},
+      async get(key){return sim.objects.get(key)}
+    },
+    makeProvider:()=>({prepare:input=>({
+      maxMicros:sim.max,
+      async run(){
+        sim.runs++
+        sim.last=input
+        return {data:await sim.design(),costMicros:sim.cost}
+      }
+    })}),
+    design:()=>example(sim.runs)
+  }
+  return sim
+}
+async function fixture(t) {
+  const sim=simulation()
+  const store=openStore(':memory:',[])
+  t.after(()=>store.close())
+  const db=store.generationDb
+  const users=profileStore(db,{now:sim.now})
+  const {profile,code}=await users.claim('space_fox')
+  const studio=studioFor({...sim,store})
+  return {sim,store,db,studio,users,profile,code,submit:()=>studio.prompt(idea,profile)}
+}
+
+test('only authenticated POST can turn the quoted idea into a credited public game',async t=>{
+  const sim=simulation()
+  const app=createArcade({port:0,dataDir:':memory:',generation:sim})
+  t.after(()=>app.close())
+  const home='http://127.0.0.1:'+(await app.listen()).port
+  let cookie=''
+  async function request(path,body,status=200){
+    const res=await fetch(home+'/api/'+path,{
+      method:body?'POST':'GET',headers:{origin:home,cookie,'content-type':'application/json'},
+      body:body && JSON.stringify(body)
+    })
+    assert.equal(res.status,status)
+    assert.match(res.headers.get('cache-control'),/no-store/)
+    if(path==='profile/claim')cookie=res.headers.get('set-cookie').split(';')[0]
+    return res.json()
+  }
+  assert.equal((await request('generation?prompt=ignored')).prompts,true)
+  await request('generation',{prompt:idea},401)
+  const {code}=await request('profile/claim',{username:'space_fox'},201)
+  await request('generation',{prompt:idea,username:'impostor'},400)
+  await request('generation',{prompt:'Do not send '+code},400)
+  assert.equal(sim.runs,0)
+  const result=await request('generation',{prompt:idea},201)
+  const {id,game,budget}=result
+  assert.match(id,/^ai-[0-9a-f]{24}$/)
+  assert.equal(game.id,id)
+  assert.equal(game.creator,'@space_fox')
+  assert.equal(game.owner,'space_fox')
+  assert.equal(budget.totalGames,1)
+  assert.equal(budget.day.remainingMicros,100_000-sim.cost)
+  assert.deepEqual(await request('games/'+id+'/recipe'),{recipe:example(1)})
+  assert.equal(sim.runs,1)
+  assert.equal(sim.last.schema,schema)
+  assert.ok(sim.last.brief.includes(JSON.stringify(idea)))
+  for(const secret of ['space_fox',code,cookie])assert.ok(!sim.last.brief.includes(secret))
+  const stored=new TextDecoder().decode([...sim.objects.values()][0])
+  assert.deepEqual(JSON.parse(stored),{v:1,id,design:example(1)})
+  assert.ok(!JSON.stringify(result).includes(idea))
+  await request('generation',{prompt:idea},429)
+  assert.equal(sim.runs,1)
+})
+
+test('invalid, invisible or sensitive ideas never reach a provider or reserve budget',async t=>{
+  const {sim,studio,profile,code,db}=await fixture(t)
+  for(const input of [null,[],42,'','   ','\u200b','bad\u0000','x'.repeat(241),
+    code,code.replaceAll('-',' ').toLowerCase(),code.replaceAll('-',''),code.replaceAll('-','\u200b'),code.replaceAll('-',' - '),
+    '<script>hello</script>','https://example.test','sk-'+ 'a'.repeat(32)]){
+    await assert.rejects(studio.prompt(input,profile),{status:400})
+  }
+  await assert.rejects(studio.prompt(idea,null),{status:401})
+  await assert.rejects(studio.prompt(idea,{...profile,key:'wrong'}),{status:401})
+  assert.equal(sim.runs,0)
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM generation_budget').first('n'),0)
+  for(const value of ['飛'.repeat(240),'🎮'.repeat(120),'a','space "shooter" with \\ lasers']){
+    const brief=playerBrief(value,0)
+    assert.ok(Buffer.byteLength(brief)<=1500)
+    assert.equal(JSON.parse(brief.split('\n')[1]),value)
+  }
+})
+
+test('self-hosting requires opt-in',async t=>{
+  const {sim,store,profile}=await fixture(t)
+  for(const env of [{SLOP_AI_ENABLED:'1'},{SLOP_AI_ENABLED:'0',SLOP_AI_PROMPTS:'1'},
+    {...sim.env,SLOP_MONTHLY_USD:'0'},{...sim.env,SLOP_AI_PROMPTS:'0'}]){
+    const studio=studioFor({...sim,store,env})
+    assert.ok(!(await studio.status()).prompts)
+    await assert.rejects(studio.prompt(idea,profile),{status:503})
+  }
+  assert.equal(sim.runs,0)
+})
+
+test('manual and scheduled jobs share one hold and a hard daily and monthly stop',async t=>{
+  const {sim,studio,submit}=await fixture(t)
+  assert.equal((await studio.tick()).state,'published')
+  await assert.rejects(submit(),{code:'COOLDOWN'})
+  sim.clock+=2000
+  const entered=Promise.withResolvers(),gate=Promise.withResolvers()
+  sim.design=async()=>{entered.resolve();await gate.promise;return example(2)}
+  const active=submit()
+  await Promise.race([entered.promise,active])
+  try{
+    await assert.rejects(submit(),{status:429,code:'BUSY'})
+    assert.equal((await studio.tick()).state,'waiting')
+    assert.equal((await studio.status()).day.heldMicros,sim.max)
+  }finally{gate.resolve()}
+  await active
+  sim.clock+=2000
+  assert.equal((await studio.tick()).state,'waiting')
+  sim.max=80_000
+  await assert.rejects(submit(),{status:429,code:'DAY_LIMIT'})
+  sim.max=3_100_000
+  await assert.rejects(submit(),{status:429,code:'MONTH_LIMIT'})
+  sim.clock=Date.UTC(2028,0,1,23,59)
+  await assert.rejects(submit(),{status:429,code:'ROLLOVER'})
+  assert.equal(sim.runs,2)
+})
+
+test('the rolling hourly allowance follows the creator and counts only successes',async t=>{
+  const {sim,submit,studio,users,db}=await fixture(t)
+  sim.design=()=>({...example(1),untrusted:idea})
+  await assert.rejects(submit(),{status:503})
+  assert.equal(sim.objects.size,0)
+  sim.design=()=>example(sim.runs)
+  for(let i=0;i<3;i++){sim.clock+=2000;await submit()}
+  sim.clock+=2000
+  await assert.rejects(submit(),{status:429,code:'PLAYER_LIMIT'})
+  assert.equal(sim.runs,4)
+  await studio.prompt(idea,(await users.claim('moon_frog')).profile)
+  sim.clock=january+3600_000+2000
+  await submit()
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM game_owners').first('n'),5)
+  assert.equal((await studio.status()).totalGames,5)
+})
+
+test('failed ownership insertion rolls back the public game and retains its hold',async t=>{
+  const {db,sim,store,studio,submit}=await fixture(t)
+  await db.prepare("CREATE TRIGGER refuse_owner BEFORE INSERT ON game_owners BEGIN SELECT RAISE(ABORT,'fixture'); END").run()
+  await assert.rejects(submit(),{status:503,code:'UNCONFIRMED'})
+  assert.deepEqual(store.games(),[])
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM reviews').first('n'),0)
+  const status=await studio.status()
+  assert.equal(status.day.heldMicros,sim.max)
+  assert.equal(status.totalGames,0)
+  assert.equal(sim.runs,1)
+})

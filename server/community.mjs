@@ -16,6 +16,13 @@ const staleComment = () => new ApiError(409, 'STALE_REVIEW', 'This comment chang
 const randomId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString('hex');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const identity = (gameId, browser) => hash('comment:' + gameId + ':' + browser);
+const accountIdentity = (gameId, profile) => hash('profile-comment:' + gameId + ':' + profile.key);
+// Keep old browser-owned comments manageable after a player claims a name.
+// New comments belong only to the account, including on a shared computer.
+function viewerKeys(id, browser, profile) {
+  const legacy = identity(id, browser);
+  return [profile ? accountIdentity(id, profile) : legacy, legacy];
+}
 
 export function reactions(totals, state) {
   const vote = state?.liked ? 1 : state?.disliked ? -1 : 0;
@@ -26,8 +33,8 @@ export function reactions(totals, state) {
   };
 }
 
-// One alias per game and browser. No contact, public identifier, avatar URL
-// or author name comes from the submitted comment.
+// Preserve the old alias format for internal fixtures. Public writes use
+// the account attached to the session and never accept a supplied name.
 const adjectives = 'Amber Aqua Arctic Bold Bright Calm Clever Cloudy Coral Cosmic Daring Dusky Emerald Frosty Gentle Golden Happy Jolly Lucky Lunar Merry Mint Misty Neon Noble Red Silver Solar Starry Sunny Swift Velvet'.split(' ');
 const animals = 'Badger Bat Bear Bee Bird Cat Crab Deer Dolphin Duck Falcon Finch Fox Frog Gecko Hare Hawk Koala Lynx Moth Otter Owl Panda Penguin Puffin Rabbit Raven Ray Seal Tiger Turtle Whale'.split(' ');
 function alias(key) {
@@ -46,6 +53,9 @@ function commentText(value) {
   const link = /(?:https?|javascript|mailto|data|tel|sms|file|ftp)\s*:|\/\/|www\s*\.|[\p{L}\p{N}_-]+(?:\.|\[\.\])[\p{L}]{2,}(?=\b|[^\p{L}]|$)/iu;
   const contact = /\b(?:whatsapp|telegram|signal|discord)\s*[:@]|\w+@\w+|(?:^|\s)\+?\d(?:[- .()]*\d){8,}(?=\s|$)/iu;
   const scam = /\b(?:seed phrase|recovery phrase|free (?:crypto|bitcoin|gift cards?)|connect (?:your )?wallet|send (?:me )?your password)\b/iu;
+  if (/\b(?:[0-9A-HJKMNP-TV-Z]{5}[- ]?){5}[0-9A-HJKMNP-TV-Z]{5}\b/iu.test(normalized)) {
+    throw invalid('Keep your sign-in code private. Remove it before posting.');
+  }
   if (markup.test(normalized) || link.test(normalized) || contact.test(normalized) || scam.test(normalized)) {
     throw invalid('Keep comments about the game. Leave out links, contact details and promotions.');
   }
@@ -69,28 +79,33 @@ function cursorFrom(url) {
   throw invalid('Invalid comment cursor.');
 }
 
-export async function commentRequest(method, path, url, browser, readBody, charge, store) {
+export async function commentRequest(method, path, url, browser, readBody, charge, store, profile = null) {
   const route = commentsPath.exec(path);
   if (!route) return;
   const [, id, commentId, report] = route;
   if (method === 'GET' && !commentId) {
     await charge('readComments');
-    return [await store.comments(id, browser(), cursorFrom(url)), 200];
+    return [await store.comments(id, browser(), cursorFrom(url), profile), 200];
   }
   if (method === 'POST' && !commentId) {
     await charge('postComment');
-    const content = commentText((await readBody()).text);
+    if (!profile?.key || !profile.username) {
+      throw new ApiError(401, 'PROFILE_REQUIRED', 'Claim a username or sign in to comment.');
+    }
+    const body = await readBody();
+    if (Object.keys(body).some(field => field !== 'text')) throw invalid('Send only the comment text.');
+    const content = commentText(body.text);
     await charge('writeComments');
-    return [await store.postComment(id, browser(), content), 201];
+    return [await store.postComment(id, null, content, profile), 201];
   }
   if (method === 'POST' && report) {
     await readBody();
     await charge('flagComment');
-    return [await store.reportComment(id, commentId, browser()), 200];
+    return [await store.reportComment(id, commentId, browser(), profile), 200];
   }
   if (method === 'DELETE' && commentId && !report) {
     await charge('deleteComment');
-    return [await store.deleteComment(id, commentId, browser()), 200];
+    return [await store.deleteComment(id, commentId, browser(), profile), 200];
   }
 }
 
@@ -113,15 +128,15 @@ export function commentStore(batch, qualify) {
     return { lookup, adjust, visible: `EXISTS (${query})`, args };
   }
   return {
-    async comments(id, browser, cursor) {
+    async comments(id, browser, cursor, profile = null) {
       const { lookup, visible, args } = context(id);
       const older = cursor ? 'AND (created_at,id) < (?,?)' : '';
       const [totals, rows] = await batch([
         lookup,
-        [`SELECT ${publicFields}, owner_key=? AS mine FROM game_comments
+        [`SELECT ${publicFields}, owner_key IN (?,?) AS mine FROM game_comments
           WHERE game_id=? AND reported_at IS NULL ${older} AND ${visible}
           ORDER BY created_at DESC,id DESC LIMIT ?`,
-        identity(id, browser), id, ...(cursor || []), ...args, pageSize + 1],
+        ...viewerKeys(id, browser, profile), id, ...(cursor || []), ...args, pageSize + 1],
       ]);
       return {
         comments: rows.slice(0, pageSize).map(publicComment),
@@ -130,10 +145,11 @@ export function commentStore(batch, qualify) {
       };
     },
 
-    async postComment(id, browser, content) {
+    async postComment(id, browser, content, profile = null) {
       const { lookup, adjust } = context(id);
       const [source, ...sourceArgs] = lookup;
-      const owner = identity(id, browser);
+      const owner = profile ? accountIdentity(id, profile) : identity(id, browser);
+      const author = profile ? '@' + profile.username : alias(owner);
       const body = hash(content.normalize('NFKC').toLowerCase().replace(/\p{Cf}/gu, ''));
       const key = randomId();
       const time = Date.now();
@@ -143,7 +159,7 @@ export function commentStore(batch, qualify) {
           SELECT ?, ?, g.title, ?, ?, ?, ?, ? FROM (${source}) AS g WHERE NOT EXISTS (
             SELECT 1 FROM game_comments WHERE owner_key=? AND body_key=? AND created_at>=?
           ) RETURNING ${publicFields}, 1 AS mine`,
-        key, id, owner, alias(owner), content, body, new Date(time).toISOString(), ...sourceArgs, owner, body, recent],
+        key, id, owner, author, content, body, new Date(time).toISOString(), ...sourceArgs, owner, body, recent],
         adjust(1, ['EXISTS (SELECT 1 FROM game_comments WHERE id=?)', key]),
         lookup,
       ]);
@@ -152,21 +168,22 @@ export function commentStore(batch, qualify) {
       return { comment: publicComment(inserted[0]), commentCount };
     },
 
-    async reportComment(id, key, browser) {
+    async reportComment(id, key, browser, profile = null) {
       const { lookup, adjust, visible, args } = context(id);
-      const reporter = identity(id, browser);
+      const keys = viewerKeys(id, browser, profile);
       const token = randomId();
-      const previous = 'EXISTS (SELECT 1 FROM comment_reports WHERE comment_id=? AND reporter_key=?)';
+      const previous = 'EXISTS (SELECT 1 FROM comment_reports WHERE comment_id=? AND reporter_key IN (?,?))';
       // The temporary token links the hide, reporter history and decrement.
       // A retried request cannot hide a restored comment a second time.
       const [before, , , , totals] = await batch([
-        [`SELECT owner_key=? AS mine, reported_at, ${previous} AS repeated
-          FROM game_comments WHERE id=? AND game_id=?`, reporter, key, reporter, key, id],
+        [`SELECT owner_key IN (?,?) AS mine, reported_at, ${previous} AS repeated
+          FROM game_comments WHERE id=? AND game_id=?`, ...keys, key, ...keys, key, id],
         [`UPDATE game_comments SET reported_at=?, report_token=? WHERE id=? AND game_id=?
-          AND owner_key<>? AND reported_at IS NULL AND NOT ${previous} AND ${visible}`,
-        new Date().toISOString(), token, key, id, reporter, key, reporter, ...args],
+          AND owner_key NOT IN (?,?) AND reported_at IS NULL AND NOT ${previous} AND ${visible}`,
+        new Date().toISOString(), token, key, id, ...keys, key, ...keys, ...args],
         [`INSERT INTO comment_reports(comment_id,reporter_key)
-          SELECT id,? FROM game_comments WHERE id=? AND report_token=?`, reporter, key, token],
+          SELECT id,? FROM game_comments WHERE id=? AND report_token=? UNION
+          SELECT id,? FROM game_comments WHERE id=? AND report_token=?`, keys[0], key, token, keys[1], key, token],
         adjust(-1, ['EXISTS (SELECT 1 FROM game_comments WHERE id=? AND report_token=?)', key, token]),
         lookup,
       ]);
@@ -177,14 +194,14 @@ export function commentStore(batch, qualify) {
       return { ok: true, commentCount };
     },
 
-    async deleteComment(id, key, browser) {
+    async deleteComment(id, key, browser, profile = null) {
       const { lookup, adjust, visible, args } = context(id);
-      const owner = identity(id, browser);
+      const keys = viewerKeys(id, browser, profile);
       const [before, , , totals] = await batch([
-        ['SELECT owner_key=? AS mine, reported_at FROM game_comments WHERE id=? AND game_id=?', owner, key, id],
-        adjust(-1, [`EXISTS (SELECT 1 FROM game_comments WHERE id=? AND game_id=? AND owner_key=?
-          AND reported_at IS NULL) AND ${visible}`, key, id, owner, ...args]),
-        [`DELETE FROM game_comments WHERE id=? AND game_id=? AND owner_key=? AND ${visible}`, key, id, owner, ...args],
+        ['SELECT owner_key IN (?,?) AS mine, reported_at FROM game_comments WHERE id=? AND game_id=?', ...keys, key, id],
+        adjust(-1, [`EXISTS (SELECT 1 FROM game_comments WHERE id=? AND game_id=? AND owner_key IN (?,?)
+          AND reported_at IS NULL) AND ${visible}`, key, id, ...keys, ...args]),
+        [`DELETE FROM game_comments WHERE id=? AND game_id=? AND owner_key IN (?,?) AND ${visible}`, key, id, ...keys, ...args],
         lookup,
       ]);
       const commentCount = count(totals);

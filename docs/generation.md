@@ -4,6 +4,12 @@ Slop Mix makes seeded games locally. Studio can also request new game designs in
 
 The server sends its own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three stages. The bundled player runs validated JSON designs. Slop rejects code, URLs and unknown fields.
 
+## Player prompts
+
+Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to three requested games per rolling hour.
+
+Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the validated game design and the creator’s username. Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
+
 ## Try it without a key
 
 From the project root, run the tests with mock provider replies and in-memory SQLite. The second command previews a sample game's title and controls without publishing it.

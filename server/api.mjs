@@ -1,7 +1,9 @@
 import { timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
+import { accountHourly, accountSession, requestGame } from './accounts.mjs';
 import { maxCoverField, parseCover } from './cover.mjs';
 import { matchesETag } from './static.mjs';
+import { posterPath, posterResponse } from './gen/poster-response.mjs';
 import { digest, randomToken } from './store.mjs';
 import { commentHours, commentMinutes, commentRequest, commentReviewPath } from './community.mjs';
 import { ApiError, communityReportLimit, invalid, decision, gameURL, report, stateChanges, submission, token } from './validation.mjs';
@@ -92,7 +94,7 @@ function browserHash(req, res, secure) {
   return digest(browser);
 }
 
-export function createAPI(store, { adminKey, trustProxy, studio }) {
+export function createAPI(store, { adminKey, trustProxy, studio, edition }) {
   const consume = rateLimiter();
   const secret = adminKey && Buffer.from(digest(adminKey), 'hex');
 
@@ -101,7 +103,8 @@ export function createAPI(store, { adminKey, trustProxy, studio }) {
     const headers = req.headers;
     const read = method === 'GET' || method === 'HEAD';
     const publicCover = read && /^\/api\/games\/([\w-]{1,80})\/cover$/.exec(path);
-    if (!publicCover && ((headers.origin && headers.origin !== origin.origin) ||
+    const poster = read && posterPath.exec(path);
+    if (!publicCover && !poster && ((headers.origin && headers.origin !== origin.origin) ||
         (headers['sec-fetch-site'] && !['same-origin', 'none'].includes(headers['sec-fetch-site'])))) {
       throw new ApiError(403, 'CROSS_ORIGIN', 'This API only accepts same-origin requests.');
     }
@@ -113,6 +116,19 @@ export function createAPI(store, { adminKey, trustProxy, studio }) {
     const ip = forwarded && isIP(forwarded) ? forwarded : req.socket.remoteAddress;
     consume(ip, 'all', 600);
     if (publicCover) return sendCover(req, res, store.cover(publicCover[1]));
+    if (poster) {
+      const image = await posterResponse(studio, poster, method, headers['if-none-match']);
+      return res.writeHead(image.status, image.headers).end(image.body);
+    }
+    const browser = () => browserHash(req, res, origin.protocol === 'https:');
+    const profile=accountSession(store.generationDb,headers.cookie,origin.protocol==='https:');
+    const profileLimit=action=>consume(ip,action,accountHourly[action],60*MINUTE);
+    if(path.startsWith('/api/profile')){
+      const data=await profile.route(method,path,()=>jsonBody(req),profileLimit,cookie=>res.setHeader('Set-Cookie',cookie));
+      if(data)return sendJSON(res,...data);
+    }
+    if(method==='POST' && path==='/api/generation')
+      return sendJSON(res,await requestGame(profile,studio,store,()=>jsonBody(req),profileLimit,browser),201);
     if (method === 'GET' && path === '/api/generation') return sendJSON(res,await studio.status());
     const recipe = method === 'GET' && /^\/api\/games\/(ai-[0-9a-f]{24})\/recipe$/.exec(path);
     if (recipe) return sendJSON(res,await studio.recipe(recipe[1]));
@@ -148,11 +164,12 @@ export function createAPI(store, { adminKey, trustProxy, studio }) {
     }
     if (method === 'POST' && path === '/api/submissions') {
       const body = await jsonBody(req, true);
-      const input = submission(body, origin.hostname);
+      const {username}=await profile.requireProfile();
+      const input = submission({...body,creator:'@'+username}, origin.hostname);
       if (body.coverData != null) consume(ip, 'cover', 36, 60 * MINUTE);
       const cover = parseCover(body.coverData);
       consume(ip, 'submit', 12, 60 * MINUTE);
-      return sendJSON(res, store.submit(input, cover), 201);
+      return sendJSON(res, store.submit(input, cover,username), 201);
     }
     if (method === 'POST' && path === '/api/submissions/status') {
       consume(ip, 'status', 100);
@@ -160,16 +177,16 @@ export function createAPI(store, { adminKey, trustProxy, studio }) {
       return sendJSON(res, { submission: store.status(receipt) });
     }
 
-    const browser = () => browserHash(req, res, origin.protocol === 'https:');
     if (method === 'GET' && path === '/api/games') {
-      return sendJSON(res, { games: store.games(browser()) });
+      const compact = !!edition && new URL(req.url,origin).searchParams.get('compact') === '1';
+      return sendJSON(res, { games: store.games(browser(), compact,(await profile.current())?.username), ...(compact && {edition}) });
     }
     if (path.includes('/comments')) {
       const charge = group => group in commentMinutes
         ? consume(ip, group, commentMinutes[group])
         : consume(ip, group, commentHours[group], 60 * MINUTE);
       const result = await commentRequest(method, path, new URL(req.url, origin), browser,
-        () => jsonBody(req), charge, store);
+        () => jsonBody(req), charge, store,await profile.current());
       if (result) return sendJSON(res, ...result);
     }
     const match = /^\/api\/games\/([\w-]{1,80})(?:\/(state|play|report))?$/.exec(path);

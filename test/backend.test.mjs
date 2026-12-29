@@ -14,11 +14,12 @@ const seed = {
   url: '/games/jump/index.html', art: '/games/jump/art.png', custom: { loop: true },
 };
 const entry = {
-  title: 'Drift', creator: 'Breeze', controls: 'Drag to turn', category: 'Racing',
+  title: 'Drift', controls: 'Drag to turn', category: 'Racing',
   url: 'https://play.example.com/a?portrait=1#level', description: 'Get to the finish.',
   contact: 'creator@example.invalid', rights: true,
 };
 const sessionId = 'anonymous-session-for-test';
+const claim = username => ({ method: 'POST', body: { username }, expected: 201 });
 const status = receipt => ({ method: 'POST', body: { receipt } });
 const submit = (game = entry) => ({ method: 'POST', body: game, expected: 201 });
 const play = id => ({ method: 'POST', body: { sessionId: id || sessionId } });
@@ -50,8 +51,9 @@ async function fixture(t, { distOnly = false, ...config } = {}) {
     base = `http://${address}:${port}`;
   }
   function browser() {
-    let cookie = '';
+    const cookies = new Map();
     return async (path, { method = 'GET', headers = {}, body, expected = 200, raw } = {}) => {
+      const cookie = [...cookies.values()].join('; ');
       const res = await fetch(base + path, {
         method, headers: {
           ...(cookie && { cookie }), ...(body !== undefined && { 'content-type': 'application/json' }),
@@ -60,9 +62,13 @@ async function fixture(t, { distOnly = false, ...config } = {}) {
         body: raw ?? JSON.stringify(body),
       });
       const data = await res.json();
-      const setCookie = res.headers.get('set-cookie');
-      if (setCookie) cookie = setCookie.split(';')[0];
-      assert.equal(res.status, expected, `${method} ${path}: ${JSON.stringify(data)}`);
+      for (const header of res.headers.getSetCookie()) {
+        const pair = header.split(';')[0];
+        const name = pair.slice(0, pair.indexOf('='));
+        if (/;\s*Max-Age=0\b/i.test(header)) cookies.delete(name);
+        else cookies.set(name, pair);
+      }
+      assert.equal(res.status, expected, `${method} ${path} returned ${res.status}: ${data.error ?? 'unexpected success'}`);
       if (expected >= 400) {
         assert.equal(typeof data.error, 'string');
         assert.equal(typeof data.code, 'string');
@@ -70,13 +76,19 @@ async function fixture(t, { distOnly = false, ...config } = {}) {
       return data;
     };
   }
+  async function member(username = 'game_maker') {
+    const client = browser();
+    const { profile } = await client('/api/profile/claim', claim(username));
+    assert.deepEqual(profile, { username });
+    return client;
+  }
   t.after(async () => {
     await app?.close();
     rmSync(root, { recursive: true, force: true });
   });
   await start();
   return {
-    root, put, browser, close: () => app.close(), start,
+    root, put, browser, member, close: () => app.close(), start,
     key: app.temporaryKey, fetch: (path, init) => fetch(base + path, init),
   };
 }
@@ -229,19 +241,38 @@ test('one play per game, browser and session survives concurrent requests and re
   assert.equal((await a(path, play())).game.playCount, 3);
 });
 
+test('guests can play and read threads but cannot submit games or comment under a supplied name', async t => {
+  const f = await fixture(t);
+  const guest = f.browser();
+  const path = '/api/games/jump';
+  assert.equal((await guest(path + '/play', play())).game.playCount, 1);
+  const forged = { ...entry, creator: '@sky_driver', owner: 'sky_driver' };
+  const result = await guest('/api/submissions', { ...submit(forged), expected: 401 });
+  assert.equal(result.code, 'PROFILE_REQUIRED');
+  for (const body of [{ text: 'Nice!' }, { text: 'Nice!', author: '@sky_driver' }]) {
+    const response = await guest(path + '/comments', { method: 'POST', body, expected: 401 });
+    assert.equal(response.code, 'PROFILE_REQUIRED');
+  }
+  assert.deepEqual(await guest(path + '/comments'), { comments: [], nextCursor: null, commentCount: 0 });
+  assert.deepEqual((await guest('/api/admin/queue', queue)).submissions, []);
+});
+
 test('submission, receipt, private review, approval, report, removal and republication', async t => {
   const f = await fixture(t);
-  const creator = f.browser(), viewer = f.browser(), moderator = f.browser();
+  const creator = await f.member('sky_driver'), viewer = f.browser(), moderator = f.browser();
   const { receipt, submission } = await creator('/api/submissions', submit({
-    ...entry, contact: '  ' + entry.contact + ' ', status: 'approved', likeCount: 500,
+    ...entry, creator: '@other_player', owner: 'other_player',
+    contact: '  ' + entry.contact + ' ', status: 'approved', likeCount: 500,
   }));
   const check = '/api/submissions/status';
   const inbox = '/api/admin/queue';
   const edit = '/api/admin/submissions/' + submission.id;
   const path = '/api/games/' + submission.id;
   assert.equal(submission.status, 'pending');
+  assert.equal(submission.creator, '@sky_driver');
   assert.equal(submission.contact, undefined);
   assert.deepEqual((await creator(check, status(receipt))).submission, submission);
+  assert.deepEqual((await viewer(check, status(receipt))).submission, submission);
   await viewer(check, { ...status('not-a-valid-receipt'), expected: 404 });
   await viewer(path, { expected: 404 });
   assert.equal((await viewer('/api/games')).games.length, 1);
@@ -263,6 +294,8 @@ test('submission, receipt, private review, approval, report, removal and republi
   const publicFeed = await viewer('/api/games');
   assert.equal(publicFeed.games[0].id, submission.id);
   assert.equal(publicFeed.games[0].source, 'community');
+  assert.equal(publicFeed.games[0].creator, '@sky_driver');
+  assert.equal(publicFeed.games[0].owner, 'sky_driver');
   assert.equal(publicFeed.games[0].likeCount, 0);
   assert.equal(publicFeed.games[0].url, entry.url);
   for (const privateValue of [entry.contact, 'First review.', receipt]) {
@@ -311,6 +344,7 @@ test('submission, receipt, private review, approval, report, removal and republi
   assert.deepEqual(await viewer(path + '/report', changedReason), { ok: true });
   assert.deepEqual((await moderator(inbox, queue)).reports, []);
   assert.equal((await viewer(path)).game.liked, true);
+  assert.equal((await viewer(path)).game.owner, 'sky_driver');
   assert.deepEqual((await creator(check, status(receipt))).submission, restored);
   assert.deepEqual(await creator(path + '/report', report), { ok: true, quarantined: true });
   await moderator(resolve, { ...queue, method: 'POST' });
@@ -320,7 +354,7 @@ test('submission, receipt, private review, approval, report, removal and republi
 
 test('per-address community limit survives cookie changes and leaves seed reporting available', async t => {
   const f = await fixture(t);
-  const owner = f.browser();
+  const owner = await f.member();
   const report = { method: 'POST', body: { reason: 'Unexpected external prompt' } };
   for (let i = 0; i < 4; i++) {
     const { submission } = await owner('/api/submissions', submit({ ...entry, url: 'https://play.example.com/' + i }));
@@ -342,7 +376,7 @@ test('per-address community limit survives cookie changes and leaves seed report
 
 test('duplicate URLs are normalized, a rejection allows revision and reapproval stays unique', async t => {
   const f = await fixture(t);
-  const api = f.browser();
+  const api = await f.member();
   const first = await api('/api/submissions', submit());
   const sameURL = { ...entry, url: 'HTTPS://PLAY.EXAMPLE.com:443/a?portrait=1#level' };
   const duplicate = await api('/api/submissions', { ...submit(sameURL), expected: 409 });
@@ -357,7 +391,7 @@ test('duplicate URLs are normalized, a rejection allows revision and reapproval 
 
 test('an approval publishes to the top while a private note edit keeps feed order across upgrades', async t => {
   const f = await fixture(t);
-  const api = f.browser();
+  const api = await f.member();
   const { submission: a } = await api('/api/submissions', submit());
   const { submission: b } = await api('/api/submissions', submit({ ...entry, url: 'https://play.example.com/b' }));
   const path = '/api/admin/submissions/';
@@ -378,7 +412,7 @@ test('an approval publishes to the top while a private note edit keeps feed orde
 
 test('a preview only normalizes public HTTPS URLs. Submissions apply the same checks', async t => {
   const f = await fixture(t);
-  const api = f.browser();
+  const api = f.browser(), writer = await f.member();
   const urlPath = '/api/validate-url';
   const blocked = [
     'https://localhost/', 'https://127.0.0.1', 'https://[::1]', 'http://demo.example.com/',
@@ -394,7 +428,7 @@ test('a preview only normalizes public HTTPS URLs. Submissions apply the same ch
   for (const url of blocked) {
     const result = await api(urlPath, { method: 'POST', body: { url }, expected: 400 });
     assert.equal(result.code, 'INVALID_INPUT');
-    await api('/api/submissions', { ...submit({ ...entry, url }), expected: 400 });
+    await writer('/api/submissions', { ...submit({ ...entry, url }), expected: 400 });
   }
   const valid = await api(urlPath, { method: 'POST', body: { url: ' https://PLAY.Example.com:443 ' } });
   assert.deepEqual(valid, { url: 'https://play.example.com/' });
@@ -402,7 +436,7 @@ test('a preview only normalizes public HTTPS URLs. Submissions apply the same ch
 
 test('reject malformed bodies, wrong types, oversized fields and cross-origin calls', async t => {
   const f = await fixture(t);
-  const api = f.browser();
+  const api = await f.member();
   const path = '/api/submissions';
   await api(path, { method: 'POST', raw: 'anything', expected: 415 });
   for (const raw of ['{', '[]', 'null', 'true', '0']) {
@@ -410,7 +444,7 @@ test('reject malformed bodies, wrong types, oversized fields and cross-origin ca
   }
   await api(path, { ...submit({ ...entry, extra: 'x'.repeat(18000) }), expected: 413 });
   for (const bad of [
-    { title: '' }, { creator: ' ' }, { category: 9 }, { controls: false }, { contact: {} },
+    { title: '' }, { title: 'x'.repeat(61) }, { category: 9 }, { controls: false }, { contact: {} },
     { description: 'x'.repeat(281) }, { rights: 1 }, { rights: false }, { title: 'a\u0000b' },
   ]) await api(path, { ...submit({ ...entry, ...bad }), expected: 400 });
   for (const patch of [{}, { liked: 1 }, { saved: null }]) {
@@ -425,7 +459,7 @@ test('reject malformed bodies, wrong types, oversized fields and cross-origin ca
 
 test('submission quota is separate from creator receipt checks', async t => {
   const f = await fixture(t);
-  const api = f.browser();
+  const api = await f.member();
   let receipt;
   for (let i = 0; i < 12; i++) {
     const result = await api('/api/submissions', submit({ ...entry, url: 'https://play.example.com/' + i }));
@@ -457,6 +491,13 @@ test('pinned external origin protects the app domain and sets Secure on cookies'
   await api('/api/games', { headers: { origin: 'https://other.example.com' }, expected: 403 });
   const feed = await f.fetch('/api/games', { headers: { origin } });
   assert.match(feed.headers.get('set-cookie'), /; Secure/);
+  const account = await f.fetch('/api/profile/claim', {
+    method: 'POST', headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'secure_player' }),
+  });
+  assert.equal(account.status, 201);
+  const profileCookie = account.headers.getSetCookie().find(value => value.startsWith('slop_profile='));
+  assert.ok(profileCookie?.includes('; Secure') && profileCookie.includes('; HttpOnly'));
   assert.throws(() => createArcade({ root: f.root, dataDir: 'public/data' }), /DATA_DIR/);
   assert.throws(() => createArcade({ root: f.root, publicOrigin: origin, adminKey: 'short' }), /ADMIN_KEY/);
   assert.throws(() => createArcade({ root: f.root, publicOrigin: origin + '/bad' }), /PUBLIC_ORIGIN/);
@@ -490,7 +531,7 @@ const shell = marker => `<!doctype html><html><head>
 
 test('portrait covers are private in review, stored as BLOBs, and revoked on hiding', async t => {
   const f = await fixture(t);
-  const api = f.browser();
+  const api = await f.member();
   const secret = 'PRIVATE-METADATA';
   const coverData = coverURL(jpeg(180, 320, secret + 'x'.repeat(18000)));
   const { submission, receipt } = await api('/api/submissions', submit({ ...entry, coverData }));
@@ -545,7 +586,7 @@ test('portrait covers are private in review, stored as BLOBs, and revoked on hid
 
 test('invalid cover types, payloads, dimensions, truncated scans and excess bytes are rejected', async t => {
   const f = await fixture(t);
-  const api = f.browser();
+  const api = await f.member();
   const good = jpeg();
   const invalid = [
     {}, '', 'https://play.example.com/picture.jpg', 'data:image/svg+xml;base64,PHN2Zy8+',
@@ -612,7 +653,7 @@ test('home and challenge links render complete social tags with per-representati
 
 test('share metadata escapes creator text and never discloses pending or hidden submissions', async t => {
   const f = await fixture(t);
-  const api = f.browser();
+  const api = await f.member();
   f.put('dist/index.html', shell(true));
   const { submission, receipt } = await api('/api/submissions', submit({
     ...entry, title: 'A </title><script>bad()</script> $&',
@@ -650,8 +691,8 @@ const moderateText = { ...flagText, ...queue };
 
 test('upvotes and downvotes replace each other on seeds, approved submissions and generated rounds', async t => {
   const f = await fixture(t);
-  const a = f.browser(), b = f.browser();
-  const { submission } = await a('/api/submissions', submit());
+  const a = f.browser(), b = f.browser(), creator = await f.member();
+  const { submission } = await creator('/api/submissions', submit());
   const approval = '/api/admin/submissions/' + submission.id;
   const pending = '/api/games/' + submission.id;
   await a(pending + '/state', { ...state({ vote: -1 }), expected: 404 });
@@ -710,6 +751,9 @@ test('local schema upgrade preserves legacy upvotes, saves and counters', async 
       DROP TABLE game_comments;
       DROP TABLE mix_states;
       DROP TABLE mix_totals;
+      DROP TABLE game_owners;
+      DROP TABLE profile_sessions;
+      DROP TABLE profiles;
       PRAGMA user_version=4;`);
   } finally {
     db.close();
@@ -719,18 +763,24 @@ test('local schema upgrade preserves legacy upvotes, saves and counters', async 
   assert.deepEqual([game.vote, game.likeCount, game.dislikeCount, game.commentCount, game.playCount, game.saved],
     [1, 1, 0, 0, 1, true]);
   assert.equal((await a(path + '/state', state({ vote: -1 }))).game.likeCount, 0);
+  await a('/api/profile/claim', claim('returning_player'));
   assert.equal((await a(path + '/comments', postText('First after upgrade'))).commentCount, 1);
+  const afterClaim = (await a(path)).game;
+  assert.deepEqual([afterClaim.vote, afterClaim.saved], [-1, true]);
+  await a('/api/profile/logout', { method: 'POST', body: {} });
+  await a(path + '/comments', { ...postText('Signed out'), expected: 401 });
+  const afterLogout = (await a(path)).game;
+  assert.deepEqual([afterLogout.vote, afterLogout.saved, afterLogout.commentCount], [-1, true, 1]);
 });
 
-test('comments stay game-scoped, private to anonymous aliases, durable and independently moderated', async t => {
+test('comments use the claimed username across games, persist and are independently moderated', async t => {
   const f = await fixture(t);
-  const author = f.browser(), other = f.browser(), third = f.browser(), owner = f.browser();
+  const author = await f.member('high_jump'), other = f.browser(), third = f.browser(), owner = f.browser();
   const { submission } = await author('/api/submissions', submit());
   const reviewPath = '/api/admin/submissions/' + submission.id;
   const submittedPath = '/api/games/' + submission.id + '/comments';
   await author(submittedPath, { ...postText('Too early'), expected: 404 });
   await author(reviewPath, review('approved'));
-  const aliases = new Set();
   for (const id of [seed.id, submission.id, 'mix-glide-cafebabe']) {
     const path = '/api/games/' + id;
     const thread = path + '/comments';
@@ -741,8 +791,7 @@ test('comments stay game-scoped, private to anonymous aliases, durable and indep
     assert.equal(comment.text, 'Last jump! <3');
     assert.equal(comment.mine, true);
     assert.match(comment.id, /^[a-f0-9]{24}$/);
-    assert.match(comment.author, /^[A-Za-z]+ [A-Za-z]+ \d{3}$/);
-    aliases.add(comment.author);
+    assert.equal(comment.author, '@high_jump');
     assert.equal((await author(thread, { ...postText('last JUMP!    <3'), expected: 409 })).code, 'DUPLICATE_COMMENT');
     const visible = await other(thread);
     assert.deepEqual(visible.comments, [{ ...comment, mine: false }]);
@@ -759,6 +808,7 @@ test('comments stay game-scoped, private to anonymous aliases, durable and indep
     assert.equal(q.comments.length, 1);
     assert.equal(q.comments[0].gameId, id);
     assert.equal(q.comments[0].text, comment.text);
+    assert.equal(q.comments[0].author, '@high_jump');
     assert.equal(q.reports.length, 0);
     assert.deepEqual(Object.keys(q.comments[0]).sort(), ['author', 'createdAt', 'gameId', 'id', 'reportedAt', 'text', 'title']);
     await owner(admin + '/restore', moderateText);
@@ -775,12 +825,12 @@ test('comments stay game-scoped, private to anonymous aliases, durable and indep
       assert.deepEqual(await author(thread + '/' + next.comment.id, removeText), { ok: true, commentCount: 0 });
     }
   }
-  assert.ok(aliases.size > 1);
   assert.equal((await author('/api/games')).games[0].commentCount, 1);
   await f.close();
   await f.start();
   const retained = (await author(submittedPath)).comments[0];
   assert.equal(retained.mine, true);
+  assert.equal(retained.author, '@high_jump');
   await owner(reviewPath, review('hidden'));
   await author(submittedPath, { expected: 404 });
   await author(submittedPath, { ...postText('Unlisted'), expected: 404 });
@@ -790,14 +840,14 @@ test('comments stay game-scoped, private to anonymous aliases, durable and indep
 
 test('comment validation, malformed cursors and separate write limits', async t => {
   const f = await fixture(t);
-  const client = f.browser();
+  const client = await f.member(), second = await f.member('next_writer');
   const path = '/api/games/jump/comments';
   for (const bad of ['', ' ', '\u200b', false, '<img src=x>', 'https://bad.invalid', 'winner[.]com', 'free crypto',
     'Hi\u202e', 'x'.repeat(281), 'hello@example.com']) {
     await client(path, { ...postText(bad), expected: 400 });
   }
   assert.equal((await client(path, postText('🏆'.repeat(280)))).commentCount, 1);
-  await f.browser()(path, { ...postText('Again'), expected: 429 });
+  await second(path, { ...postText('Again'), expected: 429 });
   for (const suffix of ['?cursor=', '?cursor=bad', '?cursor=1&cursor=2']) {
     await client(path + suffix, { expected: 400 });
   }

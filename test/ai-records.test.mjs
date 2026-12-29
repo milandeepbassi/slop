@@ -34,7 +34,7 @@ function local(t) {
     const item = await store.publishGenerated(meta);
     assert.deepEqual(item, {
       ...meta, source: 'ai', creator: 'Slop AI', url: '/games/studio/index.html',
-      art: '/games/studio/cover1.webp', shareArt: '/games/studio/share1.jpg', createdAt: item.createdAt,
+      art: '/api/games/' + meta.id + '/poster.svg', shareArt: '/api/games/' + meta.id + '/share.svg', createdAt: item.createdAt,
     });
     assert.ok(Number.isFinite(Date.parse(item.createdAt)));
     assert.deepEqual(await store.generated(meta.id), item);
@@ -51,6 +51,7 @@ function local(t) {
     assert.equal(social.image, origin + item.shareArt);
     assert.equal(social.title, 'Beat 2,000 in Cerulean Cartwheel · Slop');
     assert.equal(social.width, 1200);
+    assert.equal(social.type, 'image/svg+xml');
     assert.equal(social.height, 630);
     assert.equal(socialPreviewForGame(route, route, origin, { ...preview, shareArt: '//cdn.example.org/evil' }).image,
       origin + '/social.png');
@@ -62,7 +63,7 @@ function local(t) {
       assert.equal(game.action, next.action);
       assert.equal(game.input, next.input);
       assert.equal(game.cover, next.cover);
-      assert.equal(game.art, '/games/studio/cover' + next.cover + '.webp');
+      assert.equal(game.art, '/api/games/' + next.id + '/poster.svg');
       assert.equal(game.url, item.url);
     }
   });

@@ -8,6 +8,7 @@ import { mixGame } from '../mix/index.mjs';
 
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const budgetSchema = new URL('./gen/budget.sql', import.meta.url);
+const profileSchema = readFileSync(new URL('./profiles.sql', import.meta.url), 'utf8');
 const now = () => new Date().toISOString();
 const unavailable = () => new ApiError(404, 'NOT_FOUND', 'Game not found.');
 const duplicate = () => new ApiError(409, 'DUPLICATE_URL', 'This game URL is already listed or awaiting review.');
@@ -18,14 +19,16 @@ export const digest = input => createHash('sha256').update(input).digest('hex');
 
 const coverFlag = 'EXISTS(SELECT 1 FROM covers c WHERE c.game_id=g.id) AS has_cover';
 const publicQuery = `
-  SELECT g.*, s.liked, s.disliked, s.saved, ${coverFlag}
+  SELECT g.*, s.liked, s.disliked, s.saved, o.username AS verified_owner, ${coverFlag}
   FROM games g
+  LEFT JOIN game_owners o ON o.game_id = g.id
   LEFT JOIN browser_states s ON s.game_id = g.id AND s.browser_hash = ?
   WHERE g.status = 'approved' AND (g.source = 'community' OR g.seed_rank IS NOT NULL)`;
 
 function metadata(row) {
   return {
     id: row.id, title: row.title, creator: row.creator, description: row.description,
+    ...(row.verified_owner && {owner:row.verified_owner,creator:'@'+row.verified_owner}),
     controls: row.controls, category: row.category, url: row.url, createdAt: row.created_at,
   };
 }
@@ -67,7 +70,7 @@ function validateCatalog(catalog) {
   });
 }
 
-// Expose the small database interface used by the generation ledger. Statement
+// Expose the small D1 interface used by the generation ledger. Statement
 // binding is immutable. Synchronous batch execution holds one SQLite write
 // transaction, including any conditional writes and their RETURNING rows.
 function generationDatabase(db, write) {
@@ -134,6 +137,7 @@ export function openStore(file, catalog) {
           UPDATE games SET published_at = updated_at WHERE source='community' AND status='approved';`);
       }
       db.exec(schema);
+      db.exec(profileSchema);
       if (existsSync(budgetSchema)) db.exec(readFileSync(budgetSchema, 'utf8'));
       if (version > 0 && version < 5) {
         const has = (table, column) => sql('PRAGMA table_info(' + table + ')').all().some(c => c.name === column);
@@ -182,7 +186,8 @@ export function openStore(file, catalog) {
   }
 
   function byId(id) {
-    return sql(`SELECT g.*, r.note, ${coverFlag} FROM games g JOIN reviews r ON r.game_id=g.id WHERE g.id = ?`).get(id);
+    return sql(`SELECT g.*, r.note, o.username AS verified_owner, ${coverFlag} FROM games g
+      JOIN reviews r ON r.game_id=g.id LEFT JOIN game_owners o ON o.game_id=g.id WHERE g.id = ?`).get(id);
   }
 
   return {
@@ -231,13 +236,18 @@ export function openStore(file, catalog) {
           `UPDATE games SET comment_count=comment_count+? WHERE id=? AND ${guard}`, delta, id, ...args],
       };
     }),
-    games(browser = null) {
-      return sql(publicQuery + `
-        AND (g.source='seed' OR g.id NOT GLOB 'ai-*' OR s.saved=1 OR s.liked=1 OR g.id IN (
+    games(browser = null, compact = false, username = null) {
+      // Most games have no activity yet. Their metadata is served once in a
+      // cacheable catalog. Send overrides only when there is something to show.
+      const active = compact ? ` AND (g.id NOT GLOB 'fest-*' OR s.game_id IS NOT NULL OR
+        g.like_count>0 OR g.dislike_count>0 OR g.comment_count>0 OR g.play_count>0)` : '';
+      return sql(publicQuery + active + `
+        AND (g.source='seed' OR g.id NOT GLOB 'ai-*' OR o.username=? OR s.saved=1 OR s.liked=1 OR g.id IN (
           SELECT id FROM games WHERE status='approved' AND source='community' AND id GLOB 'ai-*'
           ORDER BY published_at DESC, rowid DESC LIMIT 48
         ))
-        ORDER BY g.source, g.published_at DESC, g.seed_rank, g.rowid DESC`).all(browser).map(game);
+          ORDER BY g.source, g.published_at DESC, g.seed_rank, g.rowid DESC`).all(browser, username)
+        .map(row => compact && row.id.startsWith('fest-') ? {id:row.id,...reactions(row,row)} : game(row));
     },
     getGame,
     preview(id) {
@@ -319,7 +329,7 @@ export function openStore(file, catalog) {
         return true;
       });
     },
-    submit(data, cover = null) {
+    submit(data, cover = null, username = null) {
       return write(() => {
         gameURL(data.url);
         checkURL(data.url);
@@ -334,6 +344,7 @@ export function openStore(file, catalog) {
             data.category, data.url, color, time, time);
         sql('INSERT INTO reviews (game_id, contact, receipt_hash, rights_at) VALUES (?,?,?,?)')
           .run(id, data.contact, digest(receipt), time);
+        if (username) sql('INSERT INTO game_owners(game_id,username) VALUES (?,?)').run(id,username);
         if (cover) {
           sql('INSERT INTO covers (game_id, jpeg, width, height, etag) VALUES (?,?,?,?,?)')
             .run(id, cover.jpeg, cover.width, cover.height, digest(cover.jpeg));
@@ -342,7 +353,8 @@ export function openStore(file, catalog) {
       });
     },
     status(receipt) {
-      return submission(sql(`SELECT g.*, r.note, ${coverFlag} FROM games g JOIN reviews r ON r.game_id=g.id
+      return submission(sql(`SELECT g.*, r.note, o.username AS verified_owner, ${coverFlag} FROM games g JOIN reviews r ON r.game_id=g.id
+        LEFT JOIN game_owners o ON o.game_id=g.id
         WHERE r.receipt_hash = ?`).get(digest(receipt)));
     },
     queue() {

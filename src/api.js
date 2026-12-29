@@ -1,10 +1,12 @@
 export async function api(path, options = {}) {
-  const { method = 'GET', data, signal } = options
+  const { method = 'GET', data, signal, timeout = 15000 } = options
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 15000)
+  const timer = setTimeout(() => controller.abort(), timeout)
   try {
     const response = await fetch('/api' + path, {
       method, credentials:'same-origin', referrerPolicy:'same-origin', signal: signal ?? controller.signal,
+      // A player may reload as soon as the bookmark or thumb lights up.
+      keepalive: method === 'PUT' && path.endsWith('/state'),
       headers: data ? { 'Content-Type':'application/json' } : {},
       body: data ? JSON.stringify(data) : undefined,
     })
@@ -23,6 +25,41 @@ export async function api(path, options = {}) {
   } finally { clearTimeout(timer) }
 }
 export const post = (path, data) => api(path, {method:'POST', data})
+
+// The first 108 games can start before this request finishes. Cache the larger
+// collection independently from upvotes, saves and other private state.
+let catalog
+async function festival(edition) {
+  if(catalog?.edition===edition)return catalog.items
+  if(!/^[0-9a-f]{20}$/.test(edition))throw Error('Invalid edition')
+  const response=await fetch('/games/festival/catalog-'+edition+'.json',
+    {credentials:'omit',signal:AbortSignal.timeout(9000)})
+  if(!response.ok)throw Error('Unavailable edition')
+  const items=await response.json()
+  if(!Array.isArray(items)||items.some(g=>!/^fest-[a-z]+-\d\d$/.test(g.id) ||
+     g.url!=='/games/'+g.id+'/index.html'||g.art!=='/games/'+g.id+'/cover.webp'))throw Error('Invalid game')
+  catalog={edition,items}
+  return items
+}
+export async function loadCatalog() {
+  const packet=await api('/games?compact=1')
+  if(!packet.edition)return packet
+  try {
+    const cards=await festival(packet.edition)
+    const updates=new Map()
+    const games=packet.games.filter(game=>{
+      if(!game.id.startsWith('fest-'))return true
+      updates.set(game.id,game)
+      return false
+    })
+    for(const card of cards)games.push({...card,source:'seed',
+      vote:0,liked:false,saved:false,likeCount:0,dislikeCount:0,commentCount:0,playCount:0,...updates.get(card.id)})
+    return {games}
+  }catch{
+    // A deployment can replace a catalog while an old tab is opening.
+    return api('/games')
+  }
+}
 
 const ns = 'slop.v1.'
 export function read(key, fallback, tab = false) {

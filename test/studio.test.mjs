@@ -4,6 +4,7 @@ import { createArcade } from '../server/index.mjs';
 import { openStore } from '../server/store.mjs';
 import { budgetConfig, studioFor } from '../server/gen/studio.mjs';
 import { describeDesign, example, schema } from '../server/gen/design.mjs';
+import { studioPoster } from '../server/gen/poster.mjs';
 
 const minute = 60_000;
 const january = Date.UTC(2028, 0, 1, 12);
@@ -87,12 +88,27 @@ async function fixture(t, options = {}) {
     return data;
   }
   return {
-    sim, api, tick: app.studio.tick, status: () => api('generation'),
+    sim, api, base, tick: app.studio.tick, status: () => api('generation'),
     games: async () => (await api('games')).games.filter(g => g.source === 'ai'),
     queue: () => api('admin/queue', { owner: true }),
     play: async (id, sessionId, expected) => api('games/' + id + '/play', { body: { sessionId }, expected }),
   };
 }
+
+test('a second job draws on the previous published recipe without an extra model call',async t=>{
+  const {sim,tick}=await fixture(t)
+  assert.equal((await tick()).state,'published')
+  const prior=example(1)
+  const reads=sim.reads
+  sim.clock+=2*minute
+  assert.equal((await tick()).state,'published')
+  assert.equal(sim.runs,2)
+  assert.equal(sim.reads,reads+2)
+  const text=sim.inputs.at(-1).brief
+  assert.ok(!text.includes(' / '+prior.hero+' / '))
+  assert.ok(!text.includes('Build a '+prior.world+' at'))
+  assert.ok(!text.includes('with pilot '+prior.pilot+' ('))
+})
 
 test('studio configuration accepts whole cents and rejects invalid limits and unbounded cadence', () => {
   assert.deepEqual(budgetConfig({}), { monthlyMicros: 250_000_000, cooldownMs: 3_600_000 });
@@ -142,7 +158,7 @@ test('public reads never generate work, concurrent ticks reserve once and expose
   });
   assert.equal(initial.month.limitMicros, 3_100_000);
   assert.equal(initial.month.resetAt, '2028-02-01T00:00:00.000Z');
-  await api('generation', { body: { prompt: diagnostic }, expected: 404 });
+  await api('generation', { body: { prompt: diagnostic }, expected: 401 });
   await api('generation?prompt=arbitrary-input&monthlyMicros=1');
   await api('games/ai-000000000000000000000000/recipe', { expected: 404 });
   assert.equal(sim.runs, 0);
@@ -182,6 +198,49 @@ test('public reads never generate work, concurrent ticks reserve once and expose
   assert.equal(paid.day.remainingMicros, 100_000 - sim.cost);
   assert.equal(paid.month.remainingMicros, 3_100_000 - sim.cost);
   assert.deepEqual([paid.totalGames, paid.month.games, paid.day.games], [1, 1, 1]);
+});
+
+test('public posters use the approved recipe, support embeds and recheck reports before caching', async t => {
+  const { base, api, tick, games, sim } = await fixture(t);
+  const { id } = await tick();
+  const [game] = await games();
+  const embed = { Origin: 'https://example.org', 'Sec-Fetch-Site': 'cross-site' };
+  const tags = new Map();
+  for (const path of [game.art, game.shareArt]) {
+    const url = new URL(path, base);
+    const image = await fetch(url, { headers: embed });
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('content-type'), 'image/svg+xml');
+    assert.equal(image.headers.get('cross-origin-resource-policy'), 'cross-origin');
+    assert.equal(image.headers.get('access-control-allow-origin'), '*');
+    assert.equal(image.headers.get('cache-control'), 'public, no-cache');
+    assert.equal(image.headers.has('set-cookie'), false);
+    assert.match(image.headers.get('content-security-policy'), /script-src 'none'.*sandbox/);
+    const svg = await image.text();
+    assert.ok(svg === studioPoster(example(1), path === game.shareArt));
+    const tag = image.headers.get('etag');
+    assert.ok(tag);
+    tags.set(url, tag);
+    const head = await fetch(url, { method: 'HEAD', headers: embed });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get('etag'), tag);
+    assert.equal(Number(head.headers.get('content-length')), Buffer.byteLength(svg));
+    assert.equal(await head.text(), '');
+    const cached = await fetch(url, { headers: { ...embed, 'If-None-Match': '"older", W/' + tag } });
+    assert.equal(cached.status, 304);
+    assert.equal(await cached.text(), '');
+  }
+  assert.equal(new Set(tags.values()).size, 2);
+  const path = 'games/' + id;
+  assert.equal((await fetch(base + path + '/recipe', { headers: embed })).status, 403);
+  assert.equal((await fetch(base + path + '/poster.svg', { method: 'POST', headers: embed })).status, 403);
+  await api(path + '/report', { body: { reason: 'Unplayable' } });
+  for (const [url, tag] of tags) {
+    const hidden = await fetch(url, { headers: { ...embed, 'If-None-Match': tag } });
+    assert.equal(hidden.status, 404);
+    assert.match(hidden.headers.get('cache-control'), /no-store/);
+  }
+  assert.equal(sim.runs, 1);
 });
 
 test('a report hides the game and its recipe until explicit restoration, without changing credits', async t => {
