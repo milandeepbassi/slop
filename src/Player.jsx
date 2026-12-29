@@ -82,10 +82,16 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       if (event.origin !== 'null' || !frame.current || event.source !== frame.current.contentWindow) return
       const msg = event.data
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return
-      if(msg.type==='slop:recipe' && game.source==='mix') {
-        recipeFor(game.id).then(recipe=>{
+      if(msg.type==='slop:recipe' && (game.source==='mix'||game.source==='ai')) {
+        const design=game.source==='mix' ? recipeFor(game.id)
+          : api('/games/'+game.id+'/recipe').then(response=>response.recipe)
+        design.then(recipe=>{
           if(!disposed) {configure();toFrame(frame.current,'build',{recipe})}
-        }).catch(()=>{if(!disposed)setBroken(true)})
+        }).catch(error=>{
+          if(disposed) return
+          if(error?.status===404 && latest.current.active) unavailable(game.id)
+          else setBroken(true)
+        })
         return
       }
       if (msg.type === 'slop:ready' || msg.type === 'slop:bridge') {
@@ -132,7 +138,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       window.removeEventListener('message',message)
       window.removeEventListener('blur',focus)
     }
-  },[showFrame,builtin,cycle,configure,game.id,game.source])
+  },[showFrame,builtin,cycle,configure,game.id,game.source,unavailable])
   const waiting = !showFrame || !ready
   return <div className={'slide' + (active ? ' live' : '') + (builtin ? '' : ' remote')} data-game={game.id}
     style={{'--slot':slot,'--game-color':game.color}} inert={!active} aria-hidden={!active}>

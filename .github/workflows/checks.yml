@@ -1,0 +1,41 @@
+name: Arcade
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arcade-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Arcade checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Package the arcade and run server tests
+        run: npm run check
+      - name: Exercise games, sharing and moderation
+        run: |
+          npx --no-install playwright install --with-deps chromium webkit
+          npm run test:e2e
+      - name: Start an isolated arcade
+        run: |
+          trap 'docker compose down --volumes' EXIT
+          docker compose up --build --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:8787/api/health
+          curl -fsS http://127.0.0.1:8787/api/generation | grep '"visible":false'

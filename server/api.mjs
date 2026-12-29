@@ -92,7 +92,7 @@ function browserHash(req, res, secure) {
   return digest(browser);
 }
 
-export function createAPI(store, { adminKey, trustProxy }) {
+export function createAPI(store, { adminKey, trustProxy, studio }) {
   const consume = rateLimiter();
   const secret = adminKey && Buffer.from(digest(adminKey), 'hex');
 
@@ -113,6 +113,9 @@ export function createAPI(store, { adminKey, trustProxy }) {
     const ip = forwarded && isIP(forwarded) ? forwarded : req.socket.remoteAddress;
     consume(ip, 'all', 600);
     if (publicCover) return sendCover(req, res, store.cover(publicCover[1]));
+    if (method === 'GET' && path === '/api/generation') return sendJSON(res,await studio.status());
+    const recipe = method === 'GET' && /^\/api\/games\/(ai-[0-9a-f]{24})\/recipe$/.exec(path);
+    if (recipe) return sendJSON(res,await studio.recipe(recipe[1]));
 
     if (path.startsWith('/api/admin/')) {
       const key = headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
@@ -181,7 +184,10 @@ export function createAPI(store, { adminKey, trustProxy }) {
       if (method === 'POST' && action === 'play') {
         consume(ip, 'play', 180);
         const sessionId = token((await jsonBody(req)).sessionId, 'session ID');
-        return sendJSON(res, { game: store.play(id, browser(), sessionId) });
+        const receipt = {};
+        const game = store.play(id, browser(), sessionId, receipt);
+        if (receipt.fresh) await studio?.notePlay().catch(()=>{});
+        return sendJSON(res, { game });
       }
       if (method === 'POST' && action === 'report') {
         consume(ip, 'report', 24, 60 * MINUTE);

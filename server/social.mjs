@@ -1,4 +1,5 @@
 import { mixGame, canMix } from '../mix/index.mjs';
+import { isGeneratedId } from './validation.mjs';
 
 const site = {
   title: 'Slop · Instant games',
@@ -13,6 +14,9 @@ function challenge(requestTarget) {
 }
 
 function imageFor(game) {
+  if (game?.source === 'ai' && isGeneratedId(game.id) && /^\/games\/studio\/share[012]\.jpg$/.test(game.shareArt)) {
+    return { path: game.shareArt, type: 'image/jpeg', width: 1200, height: 630 };
+  }
   if (game?.source === 'mix' && /^\/games\/mix-[a-z]+\/share[012]\.jpg$/.test(game.shareArt)) {
     return { path: game.shareArt, type: 'image/jpeg', width: 1200, height: 630 };
   }

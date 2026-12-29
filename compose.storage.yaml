@@ -1,0 +1,77 @@
+# Optional single-host S3-compatible store. Compose merges this with compose.yaml.
+services:
+  arcade:
+    networks:
+      - default
+      - assets
+    depends_on:
+      storage:
+        condition: service_healthy
+    environment:
+      SLOP_ASSET_STORE: "s3"
+      SLOP_S3_ENDPOINT: "http://storage:8333"
+      SLOP_S3_BUCKET: "slop-assets"
+      SLOP_S3_REGION: "us-east-1"
+      SLOP_S3_FORCE_PATH_STYLE: "true"
+      AWS_ACCESS_KEY_ID: "${SLOP_REPLICA_ACCESS_KEY_ID:?Set a dedicated replica access key in .env}"
+      AWS_SECRET_ACCESS_KEY: "${SLOP_REPLICA_SECRET_ACCESS_KEY:?Set a random replica secret in .env}"
+      AWS_SESSION_TOKEN: ""
+
+  storage:
+    image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+    user: seaweed
+    restart: unless-stopped
+    stop_grace_period: 30s
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        if [ "$${#AWS_ACCESS_KEY_ID}" -lt 16 ] || [ "$${#AWS_SECRET_ACCESS_KEY}" -lt 32 ] ||
+           [ "$$AWS_ACCESS_KEY_ID" = "$$AWS_SECRET_ACCESS_KEY" ]; then
+          echo "Set distinct random replica values of at least 16 and 32 characters." >&2
+          exit 1
+        fi
+        exec /entrypoint.sh "$$@"
+      - storage
+    command:
+      - -logtostderr=true
+      - -stderrthreshold=WARNING
+      - mini
+      - -dir=/data
+      - -master.telemetry=false
+      - -admin.ui=false
+      - -admin.allowInsecureBind=false
+      - -webdav=false
+      - -mq.broker=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -s3.autoCreateBucket=false
+      - -filer.disableDirListing=true
+    environment:
+      S3_BUCKET: "slop-assets"
+      AWS_ACCESS_KEY_ID: "${SLOP_REPLICA_ACCESS_KEY_ID:?Set a dedicated replica access key in .env}"
+      AWS_SECRET_ACCESS_KEY: "${SLOP_REPLICA_SECRET_ACCESS_KEY:?Set a random replica secret in .env}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8333/readyz"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
+    networks:
+      - assets
+    volumes:
+      - objects:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777,nodev,nosuid,noexec
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  assets:
+    internal: true
+
+volumes:
+  objects:

@@ -1,0 +1,68 @@
+# Generate games on your own server
+
+Slop Mix makes seeded games locally. Studio can also request new game designs in the background. **Model calls cost money and start disabled.** Swiping and replaying games never call a provider directly.
+
+The server sends its own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three stages. The bundled player runs validated JSON designs. Slop rejects code, URLs and unknown fields.
+
+## Try it without a key
+
+From the project root, run the tests with mock provider replies and in-memory SQLite. The second command previews a sample game's title and controls without publishing it.
+
+```sh
+node --test test/providers.test.mjs test/budget.test.mjs test/design.test.mjs
+node --input-type=module -e "import { example, describeDesign } from './server/gen/design.mjs'; console.log(describeDesign(example(42)))"
+```
+
+## Configure one provider
+
+Edit a private `.env` based on [docker.env.example](../docker.env.example). Use one dedicated server key. Leave unused keys empty and keep secrets out of source control, builds and browser settings.
+
+```dotenv
+SLOP_AI_ENABLED=0
+SLOP_MONTHLY_USD=31
+SLOP_AI_INTERVAL_SECONDS=3600
+SLOP_AI_PROVIDER=openai
+OPENAI_API_KEY=replace-with-a-dedicated-server-key
+
+# To use Claude directly, replace the provider and key lines with this pair.
+# SLOP_AI_PROVIDER=anthropic
+# ANTHROPIC_API_KEY=replace-with-a-workspace-key
+
+# For Bedrock, use these settings instead.
+# SLOP_AI_PROVIDER=bedrock
+# AWS_BEARER_TOKEN_BEDROCK=replace-with-a-bedrock-key
+# AWS_REGION=us-east-1
+```
+
+Leave `SLOP_AI_MODEL` unset for these defaults. The [built-in rates](../server/gen/providers.mjs) are USD per million tokens. Each reservation covers one request.
+
+| Provider | Default model | Server key | Input / output | Reservation |
+| --- | --- | --- | ---: | ---: |
+| [`openai`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `gpt-6.3-astra` | `OPENAI_API_KEY` | $8 / $40 | $0.491072 |
+| [`anthropic`](https://platform.claude.com/docs/en/about-claude/pricing) | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` | $3 / $15 | $0.184152 |
+| [`bedrock`](https://aws.amazon.com/bedrock/pricing/) | `global.anthropic.claude-sonnet-4-6` | `AWS_BEARER_TOKEN_BEDROCK` | $3 / $15 | $0.184152 |
+
+OpenAI uses medium reasoning effort. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
+
+For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_AI_INPUT_USD_PER_MILLION` and `SLOP_AI_OUTPUT_USD_PER_MILLION`. Use positive upper bounds including premiums. Overrides cannot lower the default models' rates.
+
+## Understand the spending guard
+
+- `SLOP_MONTHLY_USD` defaults to $250. Zero disables generation. The [ledger](../server/gen/budget.mjs) divides the limit across the calendar month, assigning spare cents to the earliest dates. The $31 example gives $1 per day in a 31-day month. Unused daily funds expire at midnight UTC. Both balances must cover a full reservation.
+- Slop budgets 16,384 input tokens, assuming one per request byte plus 4,096 for formatting. Output is capped at 9,000 tokens including reasoning. Requests omit cache writes.
+- Slop releases the unused reservation after charging verified usage, rounded up to a microdollar. For example, 1,000 input and 1,000 output tokens on the default OpenAI model cost $0.048, even for an invalid design. Timeouts, unknown usage and expired four-minute reservations count in full.
+- **Set independent provider spending controls.** Estimates cover one persistent SQLite database. Separate databases, restored balances, price changes, provider accounting, storage and taxes can affect your bill.
+
+## Start and monitor
+
+Set `SLOP_AI_ENABLED=1` and restart with `node --env-file=.env server/index.mjs` after building, or follow the [Docker instructions](docker.md). Set it back to `0` and restart to stop new requests. In-flight work may still be billed.
+
+Checks start after five seconds and repeat about once a minute. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes before midnight UTC.
+
+Enabling generation or setting `SLOP_SHOW_BUDGET=1` makes balances in microdollars, game counts and resets public at `GET /api/generation`. The `ready` state still respects activity and timing rules.
+
+## Preserve published games
+
+Keep the asset store private. Slop verifies `games/<id>/v1/game.json` before publishing. Treat these keys as immutable. Players can retrieve validated designs for visible games at `/api/games/<id>/recipe` even after you disable generation.
+
+Back up SQLite and `<DATA_DIR>/games-store` (default `.data/games-store`) together. When switching to [private S3 storage](docker.md#choose-where-generated-assets-live), copy existing assets with their relative keys intact and include the bucket in backups.

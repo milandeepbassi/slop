@@ -38,7 +38,11 @@ test('Velvet Break owns the whole drag even when aiming straight up or down',asy
       await touch('touchEnd')
       await expect(page.locator('.feed.in-play')).toBeVisible()
       await expect(pool).toBeVisible()
-      await page.getByRole('button',{name:'Restart game'}).tap()
+      // A quick flick must not consume the next touch as a scroll stop.
+      const rect=await page.getByRole('button',{name:'Restart game'}).boundingBox()
+      await session.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:rect.x+rect.width/2,y:rect.y+rect.height/2}]})
+      await touch('touchEnd')
+      await expect(page.locator('.feed')).not.toHaveClass(/in-play/)
       await session.detach()
     }
     await drag(168,677,285)

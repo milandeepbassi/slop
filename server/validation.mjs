@@ -80,6 +80,66 @@ export function submission(data, appHostname) {
   };
 }
 
+// The studio is a bundled renderer. Only a server-created record with both a
+// reserved ID and its matching internal locator can select it. No code, links
+// or arbitrary JSON properties from a generated design become game metadata.
+const studio = '/games/studio/index.html';
+const generatedFields = ['id', 'title', 'category', 'description', 'controls', 'action', 'input', 'color', 'cover'];
+const categories = ['Arcade', 'Action', 'Racing', 'Puzzle', 'Sports', 'Strategy', 'Simulation', 'Other'];
+export const isGeneratedId = id => typeof id === 'string' && /^ai-[0-9a-f]{24}$/.test(id);
+export const titleKey = title => title.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+export const duplicateTitle = () => new ApiError(409, 'DUPLICATE_TITLE', 'This game title is already in use.');
+
+export function generatedRecord(meta) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta) ||
+      Object.keys(meta).some(key => !generatedFields.includes(key)) ||
+      !isGeneratedId(meta.id) || !categories.includes(meta.category) ||
+      !['point', 'tap', 'arrows', 'hold'].includes(meta.input) || ![0, 1, 2].includes(meta.cover) ||
+      typeof meta.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(meta.color)) {
+    throw invalid('Invalid generated game metadata.');
+  }
+  const clean = fields({ ...meta, creator: 'Slop AI' });
+  const action = text(meta.action, 'Action', 40);
+  for (const value of [clean.title, clean.description, clean.controls, action]) {
+    if (/[<>]|(?:javascript|https?|data)\s*:/iu.test(value)) throw invalid('Use plain text for generated games.');
+  }
+  // Existing submission tables have no action, input or cover columns. Store
+  // the compact display options in a private, unique, non-routable fragment.
+  const url = studio + '#' + [meta.id, meta.cover, meta.input, encodeURIComponent(action)].join('-');
+  return { ...clean, id: meta.id, color: meta.color, url };
+}
+
+export function generatedMetadata(row) {
+  if (!isGeneratedId(row?.id)) return null;
+  const prefix = studio + '#' + row.id + '-';
+  const match = row.creator === 'Slop AI' && row.url.startsWith(prefix) &&
+    /^([012])-(point|tap|arrows|hold)-(.+)$/.exec(row.url.slice(prefix.length));
+  if (!match) throw new ApiError(404, 'NOT_FOUND', 'Game not found.');
+  let action;
+  try {
+    action = decodeURIComponent(match[3]);
+  } catch {
+    throw new ApiError(404, 'NOT_FOUND', 'Game not found.');
+  }
+  const cover = Number(match[1]);
+  return {
+    id: row.id, title: row.title, creator: 'Slop AI', source: 'ai', category: row.category,
+    description: row.description, controls: row.controls, color: row.color, createdAt: row.created_at,
+    url: studio, cover, input: match[2], action,
+    art: `/games/studio/cover${cover}.webp`, shareArt: `/games/studio/share${cover}.jpg`,
+  };
+}
+
+export function publishedGenerated(row, record) {
+  if (!row) throw duplicateTitle();
+  // A retry is read-only. In particular it must never republish an entry
+  // quarantined or rejected by a moderator, even if the contents match.
+  if (row.status !== 'approved' || Object.keys(record).some(key => record[key] !== row[key])) {
+    throw new ApiError(409, 'DUPLICATE_ID', 'This generated game ID is already in use.');
+  }
+  return generatedMetadata(row);
+}
+
 export function stateChanges(data) {
   if (data.vote === undefined && data.liked === undefined && data.saved === undefined) {
     throw invalid('Supply a vote or a saved preference.');

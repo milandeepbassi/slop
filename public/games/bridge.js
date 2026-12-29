@@ -70,6 +70,11 @@
   }, true)
   if (allowSwipe) {
     document.documentElement.style.touchAction = 'none'
+    // A quick aiming drag can otherwise leave a mobile browser waiting
+    // for a tap to stop an inertial scroll that never actually happened.
+    if (bundled) addEventListener('touchmove', e => {
+      if (e.cancelable && gesture?.mode === 'game') e.preventDefault()
+    }, {capture:true,passive:false})
     addEventListener('pointermove', e => {
       if (!gesture || gesture.id !== e.pointerId || paused) return
       const dx = (gesture.relative ? e.clientX : e.screenX) - gesture.x

@@ -119,7 +119,7 @@ All 108 bundled games, grouped by category. The titles link to their source. To 
 | [Powderline](../public/games/drift/index.html) | Drag left or right to dodge the boulders. Collect coins and hit orange ramps. | `drift` |
 | [Pocket Putt](../public/games/putt/index.html) | Tap a target or hold to adjust power. Release to putt. | `putt` |
 | [Chain Net](../public/games/hoops/index.html) | Hold or press Space to charge. Release in the green zone. | `hoops` |
-| [Velvet Break](../public/games/pool/index.html) | Tap to shoot. Hold and move sideways to aim, then release. | `pool` |
+| [Velvet Break](../public/games/pool/index.html) | Tap a ball or drag to aim. Release to shoot. Swipe below the table to switch games. | `pool` |
 | [Kickflip Kitty](../public/games/halfpipe/index.html) | Hold or press Space to flip. Release before landing to stick the trick. | `halfpipe` |
 | [Neon Ten](../public/games/lanes/index.html) | Drag sideways to add spin, then release to bowl. | `lanes` |
 | [Last Line](../public/games/goal/index.html) | Tap where the ball is heading to dive. | `goal` |

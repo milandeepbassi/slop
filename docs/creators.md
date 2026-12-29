@@ -36,6 +36,6 @@ function finishRound(points) {
 }
 ```
 
-Start muted. Send the play event only after a real move. Let the player finish a vertical gesture before counting a tap. If the game requires vertical drags, set `data-swipe="off"` on the helper script. Test without the helper as well.
+Start muted. Send the play event only after a real move. Let the player finish a vertical gesture before counting a tap. When a drag begins on a control that needs vertical motion, call `window.SlopFeed?.claim?.(event.pointerId)` inside its pointerdown handler. Swipes elsewhere can still change games. For a whole play area that needs vertical drags, set `data-swipe="off"` on the helper script. Test without the helper as well.
 
 [Back to Slop](../README.md)

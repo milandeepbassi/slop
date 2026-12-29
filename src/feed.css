@@ -113,6 +113,10 @@ kbd {display:inline-flex;align-items:center;justify-content:center;height:25px;m
 .site-credit a:hover {color:var(--accent)}
 .site-credit a svg {opacity:.8}
 .details .site-credit {margin-top:18px}
+@container(max-width:216px) {
+  .site-credit>span:first-child{display:none}
+  .site-credit{font-size:12px;gap:0 4px}
+}
 .library-content .site-credit {margin:4px 0 10px}
 .site-credit.compact {color:white;gap:0 5px;margin:-5px 0;font-size:13px}
 .site-credit.compact a {color:white;text-shadow:0 1px 4px #0008}
@@ -223,6 +227,7 @@ kbd {display:inline-flex;align-items:center;justify-content:center;height:25px;m
   .in-play .swipe-bar {bottom:0;left:0;right:0;padding:5px 14px 4px;background:linear-gradient(to top,#06061199,transparent)}
   .challenge {margin-left:auto;max-width:max-content;height:31px;padding:0 9px;font-size:12px}
   .run-challenge {bottom:clamp(88px,14%,120px)}
+  .slide.live[data-game="bloom"]~.run-challenge {bottom:81px;min-height:39px;font-size:13px}
   .community .site-strip{top:calc(48px + env(safe-area-inset-top,0px))}
   .community .deck-header{height:calc(48px + env(safe-area-inset-top,0px));padding-top:calc(7px + env(safe-area-inset-top,0px))}
   .community .slide.live iframe{top:calc(78px + env(safe-area-inset-top,0px));height:calc(100% - 133px - env(safe-area-inset-top,0px))}

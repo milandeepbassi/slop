@@ -10,6 +10,8 @@ for(const f of families) for(const mode of [0,1,2]) {
   const art='/games/mix-'+f+'/cover'+mode+'.webp'
   if(existsSync(root+art)) catalog.push({id:'mix-'+f+'-'+mode,art,title:'Slop Mix',category:'Generated game',shareArt:art.replace('cover','share').replace('.webp','.jpg')})
 }
+for(const i of [0,1,2]) catalog.push({id:'studio-'+i,art:'/games/studio/cover'+i+'.webp',
+  title:'Slop AI',category:'AI game',shareArt:'/games/studio/share'+i+'.jpg'})
 const data = async (p, type) => 'data:'+type+';base64,'+(await readFile(p)).toString('base64')
 const archivo = await data('node_modules/@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2','font/woff2')
 const inter = await data('node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2','font/woff2')

@@ -11,6 +11,7 @@ import GameDialogs from './GameDialogs.jsx'
 import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
 import Submit from './Submit.jsx'
+import {GenerationDialog, useGeneration} from './Generation.jsx'
 
 const initial = routeFrom(location.pathname, location.search)
 if(initial.mix && canMix) {
@@ -28,6 +29,8 @@ const instant = initialPage==='feed' && !initial.missing && (!initial.id || pars
 export default function App() {
   const [games, setGames] = useState(instant ? bundled : [])
   const [current, setCurrent] = useState(initial.id || bundled[0]?.id)
+  const selected = useRef(current)
+  selected.current=current
   const [page, setPage] = useState(initialPage)
   const [modal, setModal] = useState(initial.modal)
   const [shareScore, setShareScore] = useState(null)
@@ -66,6 +69,14 @@ export default function App() {
     try {
       const result = await api('/games')
       if (!Array.isArray(result.games)) throw new Error('Couldn’t load this feed.')
+      // Older generated games leave the recent feed but keep their permalinks.
+      const id=selected.current
+      if(/^ai-[a-f0-9]{24}$/.test(id) && !result.games.some(g=>g.id===id)) {
+        try {
+          const {game}=await api('/games/'+id)
+          if(game?.id===id && game.source==='ai') result.games.push(game)
+        } catch(error) { if(error.status!==404) throw error }
+      }
       if (batch !== epoch.current) return result.games
       lastLoaded.current = Date.now()
       setGames(existing => result.games.map(entry =>
@@ -91,6 +102,7 @@ export default function App() {
       return null
     } finally { if (!silent) setLoading(false) }
   },[notify])
+  const budget=useGeneration(load)
   const unavailable = useCallback((id,message) => {
     epoch.current++
     setGames(items => items.filter(item=>item.id!==id))
@@ -214,14 +226,15 @@ export default function App() {
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
     : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
     : <>
-      {game && <Feed games={feed} {...{game,move,muted,changeSound,recordPlay,score,toggle,target,navigate,unavailable,open}} best={bests[game.id]}
+      {game && <Feed games={feed} {...{game,move,muted,changeSound,recordPlay,score,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
       {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify}} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
-    {game && modal && !['submit','comments'].includes(modal) && <GameDialogs key={modal} {...{game,modal,notify,unavailable,open}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
+    {modal === 'budget' && <GenerationDialog {...{budget,move}} close={closeModal}/>}
+    {game && modal && !['submit','comments','budget'].includes(modal) && <GameDialogs key={modal} {...{game,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
     {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
   </>
 }

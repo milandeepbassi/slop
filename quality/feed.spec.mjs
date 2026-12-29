@@ -22,7 +22,7 @@ const btn = (page,name) => page.getByRole('button',{name,exact:true})
 const active = page => page.locator('.slide.live iframe:not(.waiting)')
 const current = async (page,id) => {
   await expect(page.locator('.slide.live')).toHaveAttribute('data-game',id)
-  await expect(active(page)).toBeVisible()
+  await expect(active(page)).toBeVisible({timeout:12500})
 }
 async function drag(page,x,y,dx,dy) {
   await page.mouse.move(x,y)

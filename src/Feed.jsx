@@ -3,8 +3,9 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, ChevronRight, 
 import { Actions, Brand, Cover, Creator, IconBtn, SiteCredit } from './ui.jsx'
 import { advanceWheel, around, simpleNumber, swipeDirection } from './model.js'
 import { Player, toFrame } from './Player.jsx'
+import { GenerationButton } from './Generation.jsx'
 
-function Details({game,best,open,toggle}) {
+function Details({game,best,open,toggle,budget}) {
   const steer = game.input === 'arrows'
   return <section key={game.id} className="details appear" aria-label="Now playing">
     <div className="genre">{game.category}</div>
@@ -20,6 +21,7 @@ function Details({game,best,open,toggle}) {
         <div className="external-how">{game.controls}</div>}
       {best > 0 && <div className="personal-best"><Trophy size={16}/><span>Best {simpleNumber(best)}</span></div>}
     </div>
+    <GenerationButton {...{budget,open}}/>
     <SiteCredit/>
   </section>
 }
@@ -44,7 +46,7 @@ function Queue({list,move,previous,next,navigate}) {
   </aside>
 }
 
-export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,best,target,toggle,open,navigate,unavailable}) {
+export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,best,target,toggle,open,navigate,unavailable,budget}) {
   const deck = useRef(null)
   const activeFrame = useRef(null)
   const wheelState = useRef({last:-1000,total:0,until:0,consumed:false})
@@ -244,13 +246,14 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
       onWheel={e => {if (!e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) scroll(e.deltaY * [1,18,window.innerHeight][e.deltaMode])}}>
     <div key={game.id} aria-hidden="true" className="aura" style={game.art ? {backgroundImage:'url(' + game.art + ')'} : {background:game.color}}/>
     <div className="layout">
-      <Details {...{game,best,open,toggle}}/>
+      <Details {...{game,best,open,toggle,budget}}/>
       <section ref={deck} className="deck" tabIndex={-1} aria-label="Playable feed" {...gesture}>
         {frames.map(({item,slot}) => <Player key={item.id} game={item} slot={slot} cycle={cycles[item.id]||0}
           play={!slot || seen.includes(item.id) || (slot === 1 && nextWarm && visible)}
           {...{muted,paused,activeFrame,unavailable}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
         <div className="deck-header">
           <div className="mobile-brand"><Brand onClick={() => setRevealed(v => !v)}/></div>
+          {!targetLabel && !playing && !paused && <GenerationButton {...{budget,open}}/>}
           {targetLabel && <button className="challenge" aria-label={targetLabel} title={targetLabel} onClick={() => open('share',beat ?? target)}>
             <Trophy size={14}/><span className="one-line">{targetLabel}</span>
           </button>}

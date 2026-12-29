@@ -68,6 +68,7 @@ export function Creator({ game, full = false }) {
     <span className="one-line">{game.creator}</span>
     {game.source === 'seed' && full && <span className="verified" aria-label="Slop original"><Check size={10} strokeWidth={4}/></span>}
     {game.source === 'mix' && full && <Sparkles size={15} color="#ccff38" aria-label="Generated on this device"/>}
+    {game.source === 'ai' && full && <Sparkles size={15} color="#ccff38" aria-label="AI design"/>}
   </span>
 }
 

@@ -23,6 +23,18 @@ The first working build had **eight games**. The next prompt asked for **100 mor
 
 ## Run your own arcade
 
+### Docker
+
+```sh
+git clone https://github.com/milandeepbassi/slop.git
+cd slop
+docker compose up -d --build --wait
+```
+
+Open [127.0.0.1:8787](http://127.0.0.1:8787). This starts the arcade with a persistent local database and file store. The [Docker guide](docs/docker.md) covers backups, HTTPS and a private S3-compatible service. The [generation guide](docs/generation.md) explains how to use your own OpenAI, Anthropic or Amazon Bedrock account. Model calls start disabled.
+
+### Node.js
+
 Use Node.js 22.19 or newer with npm. A recent Node.js 24 release works well. The standalone project includes the games, artwork, share cards and a SQLite backend.
 
 ```sh
@@ -41,7 +53,9 @@ Open [127.0.0.1:8787](http://127.0.0.1:8787). Your instance starts with fresh da
 | Play | Tap, hold or drag as shown | Mouse, Space or left / right arrows |
 | Pause, restart, sound | Top controls | P / R / M |
 | Bring back the controls | Tap the title during play | Use the panel beside the game |
-| Challenge a friend | Share after a round | Share after a round |
+| Challenge a friend | Tap the button after a round | Click the button after a round |
+
+In Velvet Break, drag anywhere on the pool table to aim and release to shoot. Swipe above or below the rails to change games. **Challenge a friend** shares the score from that round. The regular share button offers your personal best.
 
 ## How the feed keeps going
 
@@ -49,14 +63,18 @@ Open [127.0.0.1:8787](http://127.0.0.1:8787). Your instance starts with fresh da
 
 [Slop Mix](mix/) has eight families with three modes each. A seed selects the rules, level layout and artwork for a run. Try [Peach Cape Patrol](https://slop.tradingstack.co.uk/g/mix-tide-00000011). The last eight characters in its link encode the seed, so everyone gets the same starting challenge. Votes and comments stay with that exact challenge. Scores are self-reported.
 
-The generators use local code and assets. There is no model call per swipe. [Browse the catalog](docs/games.md) or [add a game](docs/creators.md).
+**[Slop AI](docs/generation.md)** is an optional server feature. A model designs stages, hazards and goals. The server checks each design against a fixed set of rules and saves it as data. Slop runs it with built-in controls, artwork and sounds. Players can share each game by link. There is no model call per swipe.
+
+The AI counter shows how many games have been created and how much of the arcade’s budget remains. Open it for today’s and this month’s totals. Generation stops if the next request could exceed either allowance. Slop Mix and the original games are always available.
+
+[Browse the catalog](docs/games.md) or [add a game](docs/creators.md).
 
 ## Community and review
 
 - **Vote** with either thumb. Tap again to clear it. Your upvotes appear under **You → Upvoted**. Bookmarks have their own tab.
 - **Comment** with a generated nickname. Write up to 280 characters, delete your own comments or flag a comment for review.
 - **Submit** a free portrait game by HTTPS link. Try it in the player, send it for review and keep the private receipt.
-- **Report** from **••• → Report game**. A first report hides a community game or comment pending review. Reports on bundled or generated games go to the queue.
+- **Report** from **••• → Report game**. A first report hides a community game, AI game or comment pending review. Reports on originals and Slop Mix go to the queue.
 
 For your **local copy**, open [the local review screen](http://127.0.0.1:8787/admin) and enter the temporary key printed by `npm start`. It changes on restart. This only manages your own database. Read [review and safety](docs/review.md) before accepting submissions.
 

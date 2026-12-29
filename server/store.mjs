@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { ApiError, checkReview, fields, gameURL, mixTitle, quarantineNote } from './validation.mjs';
+import { ApiError, checkReview, duplicateTitle, fields, gameURL, generatedMetadata, generatedRecord,
+  isGeneratedId, mixTitle, publishedGenerated, quarantineNote, titleKey } from './validation.mjs';
 import { commentStore, flaggedComments, mixState, mixThread, reactions } from './community.mjs';
 import { mixGame } from '../mix/index.mjs';
 
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
+const budgetSchema = new URL('./gen/budget.sql', import.meta.url);
 const now = () => new Date().toISOString();
 const unavailable = () => new ApiError(404, 'NOT_FOUND', 'Game not found.');
 const duplicate = () => new ApiError(409, 'DUPLICATE_URL', 'This game URL is already listed or awaiting review.');
@@ -30,6 +32,7 @@ function metadata(row) {
 
 function game(row) {
   if (!row) throw unavailable();
+  if (isGeneratedId(row.id)) return { ...generatedMetadata(row), ...reactions(row, row) };
   return {
     ...JSON.parse(row.extra_json),
     ...metadata(row),
@@ -41,7 +44,8 @@ function game(row) {
 
 function submission(row) {
   if (!row) throw new ApiError(404, 'NOT_FOUND', 'Submission not found.');
-  return { ...metadata(row), status: row.status, updatedAt: row.updated_at, note: row.note, hasCover: !!row.has_cover };
+  return { ...(generatedMetadata(row) || metadata(row)), status: row.status,
+    updatedAt: row.updated_at, note: row.note, hasCover: !!row.has_cover };
 }
 
 function validateCatalog(catalog) {
@@ -49,7 +53,7 @@ function validateCatalog(catalog) {
   const seen = new Set();
   return catalog.map(entry => {
     const { id, url, color } = entry;
-    if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id) || seen.has(id)) {
+    if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id) || seen.has(id) || isGeneratedId(id)) {
       throw new Error('Each seed game needs a unique alphanumeric, underscore or hyphen ID.');
     }
     seen.add(id);
@@ -63,8 +67,44 @@ function validateCatalog(catalog) {
   });
 }
 
+// Expose the small database interface used by the generation ledger. Statement
+// binding is immutable. Synchronous batch execution holds one SQLite write
+// transaction, including any conditional writes and their RETURNING rows.
+function generationDatabase(db, write) {
+  const totals = db.prepare('SELECT total_changes() AS n, last_insert_rowid() AS last');
+  const bound = new WeakMap();
+  function execute(prepared) {
+    const { statement, values } = bound.get(prepared);
+    const before = totals.get().n;
+    const results = statement.all(...values).map(row => ({ ...row }));
+    const { n, last } = totals.get();
+    return { success: true, results, meta: { changes: n - before, last_row_id: last } };
+  }
+  function prepare(statement, values = []) {
+    const prepared = {
+      bind: (...args) => prepare(statement, args),
+      async first(column) {
+        const row = statement.get(...values);
+        if (!row) return null;
+        if (column === undefined) return { ...row };
+        if (!Object.hasOwn(row, column)) throw new Error('Unknown result column.');
+        return row[column];
+      },
+      async all() { return execute(prepared); },
+      async run() { return execute(prepared); },
+    };
+    bound.set(prepared, { statement, values });
+    return prepared;
+  }
+  return {
+    prepare: query => prepare(db.prepare(query)),
+    async batch(statements) { return write(() => statements.map(execute)); },
+  };
+}
+
 export function openStore(file, catalog) {
   const seeds = validateCatalog(catalog);
+  const seedTitles = new Set(seeds.map(seed => titleKey(seed.title)));
   const db = new DatabaseSync(file);
   const queries = new Map();
   function sql(statement) {
@@ -94,6 +134,7 @@ export function openStore(file, catalog) {
           UPDATE games SET published_at = updated_at WHERE source='community' AND status='approved';`);
       }
       db.exec(schema);
+      if (existsSync(budgetSchema)) db.exec(readFileSync(budgetSchema, 'utf8'));
       if (version > 0 && version < 5) {
         const has = (table, column) => sql('PRAGMA table_info(' + table + ')').all().some(c => c.name === column);
         if (!has('browser_states', 'disliked')) {
@@ -125,7 +166,7 @@ export function openStore(file, catalog) {
     throw error;
   }
 
-  function getGame(id, browser) {
+  function getGame(id, browser = null) {
     const mix = mixGame(id);
     if (mix) {
       const row = sql(mixState).get(id, browser);
@@ -146,6 +187,39 @@ export function openStore(file, catalog) {
 
   return {
     close: () => db.close(),
+    generationDb: generationDatabase(db, write),
+    publishGenerated(meta, commit) {
+      const record = generatedRecord(meta);
+      const { id, title, creator, description, controls, category, url, color } = record;
+      const normalized = titleKey(title);
+      // The system has no creator receipt. Reserve its unique slot for an
+      // indexed title key that can never match a submitted receipt's digest.
+      const marker = 'ai:' + digest(normalized);
+      const time = now();
+      const conflict = [`?=1 OR EXISTS (SELECT 1 FROM reviews WHERE receipt_hash=?)
+        OR EXISTS (SELECT 1 FROM games WHERE id=?)
+        OR EXISTS (SELECT 1 FROM games WHERE id GLOB 'g-*' AND status='approved' AND title=? COLLATE NOCASE)`,
+      Number(seedTitles.has(normalized)), marker, id, title];
+      const game = [`INSERT INTO games (id, source, status, title, creator, description, controls, category, url, color,
+        created_at, updated_at, published_at) SELECT ?, 'community', 'approved', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`,
+      id, title, creator, description, controls, category, url, color, time, time, time];
+      const review = ["INSERT INTO reviews(game_id, contact, receipt_hash, rights_at) SELECT ?, '', ?, ?", id, marker, time];
+      // A metered job must commit both rows in the same transaction as its
+      // lease and charge. Direct, idempotent imports have no budget job.
+      if (commit) return commit({ id, conflict, game, review });
+      return write(() => {
+        const previous = byId(id);
+        if (previous) return publishedGenerated(previous, record);
+        if (sql('SELECT 1 WHERE ' + conflict[0]).get(...conflict.slice(1))) throw duplicateTitle();
+        sql(game[0]).run(...game.slice(1));
+        sql(review[0]).run(...review.slice(1));
+        return publishedGenerated(byId(id), record);
+      });
+    },
+    generated(id) {
+      if (!isGeneratedId(id)) return null;
+      return generatedMetadata(sql(publicQuery + " AND g.source='community' AND g.id=?").get(null, id));
+    },
     ...commentStore(statements => write(() =>
       statements.map(([statement, ...values]) => sql(statement).all(...values))), id => {
       const mix = mixGame(id);
@@ -157,8 +231,12 @@ export function openStore(file, catalog) {
           `UPDATE games SET comment_count=comment_count+? WHERE id=? AND ${guard}`, delta, id, ...args],
       };
     }),
-    games(browser) {
+    games(browser = null) {
       return sql(publicQuery + `
+        AND (g.source='seed' OR g.id NOT GLOB 'ai-*' OR s.saved=1 OR s.liked=1 OR g.id IN (
+          SELECT id FROM games WHERE status='approved' AND source='community' AND id GLOB 'ai-*'
+          ORDER BY published_at DESC, rowid DESC LIMIT 48
+        ))
         ORDER BY g.source, g.published_at DESC, g.seed_rank, g.rowid DESC`).all(browser).map(game);
     },
     getGame,
@@ -206,13 +284,14 @@ export function openStore(file, catalog) {
         return getGame(id, browser);
       });
     },
-    play(id, browser, sessionId) {
+    play(id, browser, sessionId, receipt = {}) {
       if (mixTitle(id)) throw unavailable();
       return write(() => {
         getGame(id, browser);
         const key = digest(`${id}:${browser}:${sessionId}`);
         const event = sql('INSERT OR IGNORE INTO plays (game_id, fingerprint) VALUES (?,?)').run(id, key);
         if (event.changes) sql('UPDATE games SET play_count = play_count + 1 WHERE id = ?').run(id);
+        receipt.fresh = !!event.changes;
         return getGame(id, browser);
       });
     },
@@ -242,6 +321,7 @@ export function openStore(file, catalog) {
     },
     submit(data, cover = null) {
       return write(() => {
+        gameURL(data.url);
         checkURL(data.url);
         const id = 'g-' + randomBytes(10).toString('hex');
         const receipt = randomToken();
@@ -280,10 +360,11 @@ export function openStore(file, catalog) {
     },
     moderate(id, { status, note, expectedUpdatedAt }, appHostname) {
       return write(() => {
-        const previous = submission(byId(id));
+        const row = byId(id);
+        const previous = submission(row);
         checkReview(previous.status, previous.updatedAt, status, expectedUpdatedAt);
-        if (status !== 'rejected') checkURL(previous.url, id);
-        if (status === 'approved') gameURL(previous.url, appHostname);
+        if (status !== 'rejected') checkURL(row.url, id);
+        if (status === 'approved' && previous.source !== 'ai') gameURL(row.url, appHostname);
         const updated = new Date(Math.max(Date.now(), Date.parse(previous.updatedAt) + 1)).toISOString();
         // Editing a note must not move an already approved game to the top.
         const published = status === 'approved' && previous.status !== 'approved' ? updated : null;

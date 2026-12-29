@@ -7,6 +7,8 @@ import { socialPreview } from './social.mjs';
 import { setHeaders, staticResponse } from './static.mjs';
 import { openStore, randomToken } from './store.mjs';
 import { ApiError, invalid } from './validation.mjs';
+import { studioFor } from './gen/studio.mjs';
+import { nodeAssets } from './gen/assets.mjs';
 
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
 const isLoopback = host => ['127.0.0.1', '::1', '[::1]', 'localhost'].includes(host);
@@ -56,7 +58,7 @@ function databasePath(root, dataDir) {
 
 export function createArcade({
   root = defaultRoot, host = '127.0.0.1', port = 8787, dataDir = '.data',
-  adminKey, publicOrigin, trustProxy = false,
+  adminKey, publicOrigin, trustProxy = false, generation = {},
 } = {}) {
   root = realpathSync(root);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid PORT.');
@@ -73,7 +75,10 @@ export function createArcade({
   const filename = [join(root, 'public', 'catalog.json'), join(root, 'dist', 'catalog.json')].find(existsSync);
   const seeds = filename ? JSON.parse(readFileSync(filename, 'utf8').replace(/^\uFEFF/, '')) : [];
   const store = openStore(databasePath(root, dataDir), seeds);
-  const api = createAPI(store, { adminKey: adminKey || temporaryKey, trustProxy });
+  const env = generation.env || {};
+  const assets = generation.assets || (dataDir === ':memory:' ? null : nodeAssets(env, resolve(root, dataDir, 'games-store')));
+  const studio = studioFor({store, assets, env, makeProvider:generation.makeProvider, now:generation.now});
+  const api = createAPI(store, { adminKey: adminKey || temporaryKey, trustProxy, studio });
 
   const server = createServer({
     requestTimeout: 20_000, headersTimeout: 10_000, keepAliveTimeout: 5_000,
@@ -105,16 +110,35 @@ export function createArcade({
     }
   });
 
-  server.once('close', () => store.close());
+  let timer, running;
+  async function generate() {
+    if (!server.listening) return;
+    try {
+      running = studio.tick();
+      const result = await running;
+      if (['failed','unconfigured','unconfirmed'].includes(result.state)) console.warn('Game generation', result.state, result.reason || '');
+    } catch {console.warn('Game generation temporarily unavailable.');}
+    finally {
+      running=undefined;
+      if(server.listening) timer=setTimeout(generate,60_000).unref();
+    }
+  }
+  server.once('close', () => {
+    clearTimeout(timer);
+    if(running) running.catch(()=>{}).finally(()=>store.close());
+    else store.close();
+  });
   let closing;
   return {
     temporaryKey,
+    studio,
     async listen() {
       return new Promise((accept, reject) => {
         const failed = error => { server.close(); reject(error); };
         server.once('error', failed);
         server.listen(port, host, () => {
           server.off('error', failed);
+          if (env.SLOP_AI_ENABLED==='1' && generation.schedule!==false) timer=setTimeout(generate,5000).unref();
           accept(server.address());
         });
       });
@@ -142,7 +166,7 @@ async function main() {
   const app = createArcade({
     host: env.HOST || '127.0.0.1', port: Number(env.PORT || 8787),
     dataDir: env.DATA_DIR || '.data', adminKey: env.ADMIN_KEY?.trim(),
-    publicOrigin: env.PUBLIC_ORIGIN, trustProxy: env.TRUST_PROXY === '1',
+    publicOrigin: env.PUBLIC_ORIGIN, trustProxy: env.TRUST_PROXY === '1', generation:{env},
   });
   const { address, port, family } = await app.listen();
   const host = family === 'IPv6' ? '[' + address + ']' : address;

@@ -13,7 +13,8 @@ Each copy of Slop has its own SQLite database. The standalone server binds to th
 | Item | First report | Next step |
 | --- | --- | --- |
 | Community game | Hidden from the feed, game endpoint and cover endpoint | Check the issue. Restore explicitly or reject the game. |
-| Bundled game or generated challenge | Report added to the queue | Reproduce the problem using its game ID, fix the source and resolve the report. |
+| Slop AI game | Hidden from the feed, game endpoint and design endpoint | Review the report and metadata. Restore explicitly or reject the game. |
+| Bundled game or Slop Mix challenge | Report added to the queue | Reproduce the problem using its game ID, fix the source and resolve the report. |
 | Comment | Removed from the public thread pending review | Restore or permanently remove it in **Comments**. |
 
 Resolving a report leaves a hidden game hidden. A repeat report from the same browser cannot take the restored item down again. A single malicious reporter can still interrupt availability. Reports are a reason to check an item, never proof of wrongdoing.

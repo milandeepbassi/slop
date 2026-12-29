@@ -1,0 +1,48 @@
+services:
+  arcade:
+    build: .
+    init: true
+    restart: unless-stopped
+    # Allow an in-flight design request and asset write to finish on shutdown.
+    stop_grace_period: 4m
+    ports:
+      - "127.0.0.1:${SLOP_PORT:-8787}:8787"
+    # The optional private file supplies server keys. Do not import ambient
+    # API keys or unrelated credentials from the invoking shell.
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      # Keep server, health check, published port and mount in sync.
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      DATA_DIR: "/home/node/data"
+      NODE_ENV: "production"
+      PUBLIC_ORIGIN: "${SLOP_PUBLIC_ORIGIN:-http://127.0.0.1:${SLOP_PORT:-8787}}"
+      TRUST_PROXY: "${SLOP_TRUST_PROXY:-0}"
+      ADMIN_KEY: "${SLOP_ADMIN_KEY:-}"
+      SLOP_ASSET_STORE: "${SLOP_ASSET_STORE:-local}"
+      SLOP_S3_ENDPOINT: "${SLOP_S3_ENDPOINT:-}"
+      SLOP_S3_BUCKET: "${SLOP_S3_BUCKET:-}"
+      SLOP_S3_REGION: "${SLOP_S3_REGION:-}"
+      SLOP_S3_FORCE_PATH_STYLE: "${SLOP_S3_FORCE_PATH_STYLE:-}"
+      SLOP_AI_ENABLED: "${SLOP_AI_ENABLED:-0}"
+      SLOP_AI_PROVIDER: "${SLOP_AI_PROVIDER:-openai}"
+      SLOP_AI_MODEL:
+      SLOP_MONTHLY_USD: "${SLOP_MONTHLY_USD:-250}"
+      SLOP_AI_INTERVAL_SECONDS: "${SLOP_AI_INTERVAL_SECONDS:-3600}"
+      SLOP_AI_INPUT_USD_PER_MILLION:
+      SLOP_AI_OUTPUT_USD_PER_MILLION:
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
+    volumes:
+      - data:/home/node/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777,nodev,nosuid,noexec
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:

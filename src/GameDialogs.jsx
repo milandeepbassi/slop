@@ -3,8 +3,9 @@ import { Copy, Flag, Gamepad2, Share2, Check, Trophy, Globe2, ChevronRight, Play
 import { Cover, Creator, Dialog, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
 import { gameLink, copyText, post } from './api.js'
 import { simpleNumber } from './model.js'
+import { GenerationButton } from './Generation.jsx'
 
-export default function GameDialogs({game,modal,close,open,best,notify,unavailable}) {
+export default function GameDialogs({game,modal,close,open,best,notify,unavailable,budget}) {
   const [reason, setReason] = useState('Game won’t load')
   const [details, setDetails] = useState('')
   const [message, setMessage] = useState('')
@@ -81,6 +82,7 @@ export default function GameDialogs({game,modal,close,open,best,notify,unavailab
       <p className="body-copy">{game.description}</p>
       <div className="instruction"><Gamepad2 size={20}/><div><strong>How to play</strong><p>{game.controls}</p></div></div>
       {game.source==='mix' && <p className="subtle">Generated on your device. Save or share it to play this exact challenge again.</p>}
+      {game.source==='ai' && <p className="subtle">AI designed this game using Slop’s built-in controls, sounds and artwork. Save or share it to play the same stages again.</p>}
       <div className="facts">{game.source!=='mix' && <span><Play size={15}/>{simpleNumber(game.playCount)} {game.playCount === 1 ? 'play' : 'plays'}</span>}
         {best != null && <span><Trophy size={15}/>Best {simpleNumber(best)}</span>}
       </div>
@@ -91,6 +93,7 @@ export default function GameDialogs({game,modal,close,open,best,notify,unavailab
         </div></div>
       </>}
       <button className="row-action" onClick={() => open('report')}><Flag size={17}/><span>Report game</span><ChevronRight size={16}/></button>
+      <GenerationButton {...{budget,open}}/>
       <SiteCredit/>
     </div>
   </Dialog>
