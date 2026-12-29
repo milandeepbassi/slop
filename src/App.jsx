@@ -1,0 +1,222 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { AlertTriangle, Check } from 'lucide-react'
+import { api, post, read, sessionId, write } from './api.js'
+import { routeFrom } from './model.js'
+import { mixGame, newMix, parseMix, canMix } from '../mix/index.mjs'
+import { useFeed } from './useFeed.js'
+import { Empty, Spinner, TopBar } from './ui.jsx'
+import Feed from './Feed.jsx'
+import Library from './Library.jsx'
+import GameDialogs from './GameDialogs.jsx'
+import { useReactions } from './useReactions.js'
+import Comments from './Comments.jsx'
+import Submit from './Submit.jsx'
+
+const initial = routeFrom(location.pathname, location.search)
+if(initial.mix && canMix) {
+  initial.id=newMix()
+  history.replaceState({},'','/g/'+initial.id)
+}
+const initialPage = initial.modal ? 'feed' : initial.page
+const getRoute = () => routeFrom(location.pathname, location.search)
+const link = (page,id) => page === 'feed' ? (id ? '/g/' + id : '/') : '/' + page
+const bundled = __SLOP_BUNDLED__.map(g=>({...g,source:'seed',likeCount:0,playCount:0,liked:false,saved:false}))
+// Boot local games from the JS bundle. The API request only hydrates
+// community entries and counts. It never has to delay the first frame.
+const instant = initialPage==='feed' && !initial.missing && (!initial.id || parseMix(initial.id) || bundled.some(g=>g.id===initial.id))
+
+export default function App() {
+  const [games, setGames] = useState(instant ? bundled : [])
+  const [current, setCurrent] = useState(initial.id || bundled[0]?.id)
+  const [page, setPage] = useState(initialPage)
+  const [modal, setModal] = useState(initial.modal)
+  const [target, setTarget] = useState(initial.target)
+  const [muted, setMuted] = useState(() => read('muted',true) !== false)
+  const [loading, setLoading] = useState(!instant)
+  const [failure, setFailure] = useState('')
+  const [recents, setRecents] = useState(() => read('recents',[]))
+  const [bests, setBests] = useState(() => read('bests',{}))
+  const [notice, setNotice] = useState(null)
+  const [submitted, setSubmitted] = useState(0)
+  const [seedDraft, setSeedDraft] = useState(null)
+  const [libraryMode, setLibraryMode] = useState('recent')
+  const played = useRef(new Set(read('played',[],true)))
+  const pending = useRef(new Set())
+  const updated = useRef(new Map())
+  const epoch = useRef(0)
+  const hydrated = useRef(null)
+  const lastLoaded = useRef(0)
+  const first = useRef(!instant)
+  const noticeTimer = useRef()
+  const notify = useCallback((text, icon = Check) => {
+    clearTimeout(noticeTimer.current)
+    setNotice({ text, icon })
+    noticeTimer.current = setTimeout(() => setNotice(null),2500)
+  },[])
+  const {mixState,toggle:reactTo,onComments}=useReactions({current,setGames,updated,pending,hydrated,notify})
+  const game = mixGame(current,mixState[current]) || games.find(x => x.id === current) || games[0]
+  const feed = useFeed(games,game?.id,recents,mixState)
+  const extra = page==='me' || page==='saved' ? Array.from(new Set([...Object.keys(mixState),...recents]))
+    .map(id=>mixGame(id,mixState[id])).filter(Boolean) : []
+  const load = useCallback(async (silent = false) => {
+    if (!silent) { setLoading(true); setFailure('') }
+    const batch = ++epoch.current
+    const revisions = new Map(updated.current)
+    try {
+      const result = await api('/games')
+      if (!Array.isArray(result.games)) throw new Error('Couldn’t load this feed.')
+      if (batch !== epoch.current) return result.games
+      lastLoaded.current = Date.now()
+      setGames(existing => result.games.map(entry =>
+        pending.current.has(entry.id+':saved') || pending.current.has(entry.id+':vote') ||
+        revisions.get(entry.id) !== updated.current.get(entry.id)
+          ? existing.find(g => g.id === entry.id) || entry : entry))
+      if (first.current) {
+        const broken = initial.missing || (initial.id && !result.games.some(x => x.id === initial.id))
+        if (broken) {
+          notify('That game is unavailable. Showing the feed.', AlertTriangle)
+          history.replaceState({}, '', '/')
+          setTarget(0)
+        }
+        setCurrent(broken || !initial.id ? result.games[0]?.id : initial.id)
+        first.current = false
+      }
+      return result.games
+    } catch (e) {
+      if (!silent && !initial.id) {
+        setGames(bundled)
+        notify('Community games are offline. The arcade is still open.',AlertTriangle)
+      } else if (!silent) setFailure(e.message)
+      return null
+    } finally { if (!silent) setLoading(false) }
+  },[notify])
+  const unavailable = useCallback((id,message) => {
+    epoch.current++
+    setGames(items => items.filter(item=>item.id!==id))
+    setModal(null)
+    notify(message || 'That game is no longer available.', AlertTriangle)
+  },[notify])
+  useEffect(() => {
+    hydrated.current = load(instant)
+    const update = () => {
+      if (!document.hidden && Date.now() - lastLoaded.current > 30000) load(true)
+    }
+    document.addEventListener('visibilitychange',update)
+    window.addEventListener('online',update)
+    return () => {
+      clearTimeout(noticeTimer.current)
+      document.removeEventListener('visibilitychange',update)
+      window.removeEventListener('online',update)
+    }
+  },[load])
+  useEffect(() => {
+    const pop = () => {
+      const route = getRoute()
+      setModal(route.modal)
+      setPage(route.page)
+      setTarget(route.target)
+      if (route.id) setCurrent(route.id)
+    }
+    addEventListener('popstate',pop)
+    return () => removeEventListener('popstate',pop)
+  },[])
+  useEffect(() => {
+    const title = modal === 'submit' ? 'Submit a game' : page === 'feed' ? game?.title : {explore:'Explore', saved:'Saved', me:'Your profile'}[page]
+    document.title = title ? title + ' · Slop' : 'Slop · Instant games'
+  },[game?.title,page,modal])
+  useEffect(() => {
+    if (!current || !games.length || parseMix(current) || games.some(x=>x.id===current)) return
+    setCurrent(games[0].id)
+    setTarget(0)
+    if (page === 'feed' && !modal) history.replaceState({},'', '/')
+  },[current, games, page, modal])
+
+  const move = useCallback(id => {
+    if (!id) return
+    setCurrent(id)
+    setModal(null)
+    setTarget(0)
+    setPage('feed')
+    setNotice(null)
+    if (location.pathname === '/' || location.pathname.startsWith('/g/')) history.replaceState({},'',link('feed',id))
+    else history.pushState({},'',link('feed',id))
+  },[])
+  function navigate(next, mode) {
+    setModal(null)
+    setNotice(null)
+    setLibraryMode(mode || 'recent')
+    if (next !== page) {
+      history.pushState({},'',link(next,game?.id) + (target && next === 'feed' ? '?beat=' + target : ''))
+      setPage(next)
+      if (next !== 'feed') load(true)
+    }
+  }
+  function submit(draft) {
+    setSeedDraft(draft?.url ? draft : null)
+    setModal('submit')
+    setNotice(null)
+    if (location.pathname !== '/submit') history.pushState({ overlay:true },'', '/submit')
+  }
+  function closeModal() {
+    if (location.pathname === '/submit') {
+      if (history.state?.overlay) { history.back(); return }
+      history.replaceState({},'',link(page,game?.id))
+    }
+    setModal(null)
+  }
+  function seeSubmissions() {
+    setLibraryMode('submissions')
+    setSubmitted(n => n+1)
+    setPage('me')
+    setModal(null)
+    history.replaceState({},'','/me')
+  }
+  function changeSound() {
+    write('muted',!muted)
+    setMuted(!muted)
+  }
+  const recordPlay = useCallback(id => {
+    setRecents(old => {
+      if (old[0] === id) return old
+      const next = [id,...old.filter(i => i !== id)].slice(0,50)
+      write('recents', next)
+      return next
+    })
+    if (parseMix(id) || played.current.has(id)) return
+    played.current.add(id)
+    Promise.resolve(hydrated.current).then(()=>post('/games/' + id + '/play',{sessionId})).then(({ game:playedGame }) => {
+      write('played',[...played.current],true)
+      updated.current.set(id,(updated.current.get(id)||0)+1)
+      setGames(old => old.map(item => item.id === id ? {...item,playCount:playedGame.playCount} : item))
+    }).catch(() => { played.current.delete(id) })
+  },[])
+  const score = useCallback((id, value) => {
+    if (!Number.isSafeInteger(value) || value < 0 || value >= 1e12) return
+    setBests(old => {
+      if ((old[id] ?? -1) >= value) return old
+      const next = {...old}
+      delete next[id]
+      next[id]=value
+      if(Object.keys(next).length>1000) delete next[Object.keys(next).find(key=>parseMix(key))]
+      write('bests',next)
+      return next
+    })
+  },[])
+  const toggle = (field,entry=game) => reactTo(field,entry)
+  const NoticeIcon = notice?.icon
+  return <>
+    <TopBar page={page} change={navigate} submit={() => submit()}/>
+    {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
+    : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
+    : <>
+      {game && <Feed games={feed} {...{game,move,muted,changeSound,recordPlay,score,toggle,target,navigate,unavailable}} best={bests[game.id]} open={setModal}
+        visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
+      {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
+      {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify}} initialMode={libraryMode}/>}
+    </>}
+    {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
+    {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
+    {game && modal && !['submit','comments'].includes(modal) && <GameDialogs {...{game,modal,notify,unavailable}} best={bests[game.id]} open={setModal} close={closeModal}/>}
+    {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
+  </>
+}

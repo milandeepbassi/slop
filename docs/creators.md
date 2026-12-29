@@ -1,0 +1,41 @@
+# Get your game into the feed
+
+Use **Submit game** to send a free web game for review. You can also [contribute source](../CONTRIBUTING.md) to the bundled catalog.
+
+## Submit by link
+
+1. Use the direct HTTPS URL of a page you have permission to share. Make it playable in portrait on touch screens from 320 to 510 pixels wide. Avoid a landing page or login.
+2. Open **Submit game**, paste the URL and select **Preview game**. Make the first move in the preview. If it fails to load, check the page's embedding policy and the console on your own test device.
+3. Add a title, creator credit, category, a short description and an instruction for the first move. You can attach a portrait image. Confirm that you have permission to share the game.
+4. Save your private receipt. **You → Submissions** can check its status or show a review note. A submitted game stays private until approval.
+
+The player allows scripts in an opaque-origin iframe. Use assets that work in this environment and avoid relying on cookies, storage, pop-ups or navigation. Allow the intended Slop origin in your game's framing policy. The server does not import your source or take ownership of the game.
+
+## Optional controls
+
+The strip beneath an external game lets a player swipe away. If you want swipes inside your own game, copy the helper snippet from **Submit game → Game requirements**. Load it before the game code. Or serve a copy of [bridge.js](../public/games/bridge.js) with an explicit `data-host` set to the embedder's origin.
+
+```html
+<script src="/bridge.js" data-host="https://arcade.example.org" defer></script>
+<script src="/game.js" defer></script>
+```
+
+```js
+// In game.js, connect these functions to your game's actual lifecycle.
+const feed = window.SlopFeed
+feed?.on('pause', paused => setPaused(paused))
+feed?.on('mute', muted => setMuted(muted))
+feed?.on('restart', () => resetRound())
+
+function firstMove() {
+  feed?.play()
+}
+
+function finishRound(points) {
+  feed?.score(Math.max(0, Math.floor(points)))
+}
+```
+
+Start muted. Send the play event only after a real move. Let the player finish a vertical gesture before counting a tap. If the game requires vertical drags, set `data-swipe="off"` on the helper script. Test without the helper as well.
+
+[Back to Slop](../README.md)

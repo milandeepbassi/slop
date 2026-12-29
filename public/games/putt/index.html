@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pocket Putt</title>
+  <style>
+    html,body {width:100%;height:100%;margin:0;overflow:hidden;background:#23d0da;
+      font-family:ui-rounded,"Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif;
+      color:#083d4d;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+      overscroll-behavior:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+    canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+    #play{cursor:crosshair}
+    #play:focus{outline:none}
+    #play:focus-visible{outline:3px solid #fff8;outline-offset:-4px}
+    #readout{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    #retry{position:absolute;top:calc(50% + 41px);left:50%;transform:translateX(-50%);padding:13px 28px;
+      border:0;border-radius:26px;background:#eb4034;color:white;line-height:1.1;
+      box-shadow:0 4px 0 #bf2c35;cursor:pointer;font-family:inherit;font-weight:900;font-size:17px}
+    #retry:active{translate:0 3px;box-shadow:0 1px 0 #bf2c35}
+  </style>
+</head>
+<body>
+  <canvas id="sea" aria-hidden="true"></canvas>
+  <canvas id="play" tabindex="0" aria-label="Pocket Putt. Tap where you want the ball to stop or hold to change power. Use left and right arrows to aim and hold Space to putt. Press C to cancel."></canvas>
+  <div id="readout" aria-live="polite"></div>
+  <button id="retry" hidden>Play again</button>
+  <script src="courses.js"></script>
+  <script src="physics.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

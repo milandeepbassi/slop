@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.data/
+.env
+.env.*
+coverage/
+playwright-report/
+test-results/
+*.log
+*.sqlite*
+__pycache__/
+.DS_Store

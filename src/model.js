@@ -1,0 +1,46 @@
+export function routeFrom(path, query = '') {
+  const match = /^\/g\/([\w-]{1,80})\/?$/.exec(path)
+  const values = new URLSearchParams(query).getAll('beat')
+  const score = values.length===1 && /^[1-9]\d{0,11}$/.test(values[0]) ? Number(values[0]) : 0
+  const page = ['/explore', '/saved', '/me'].includes(path) ? path.slice(1) : 'feed'
+  return {
+    page, id: match?.[1], modal: path === '/submit' ? 'submit' : null,
+    target: match && Number.isSafeInteger(score) && score > 0 && score < 1e12 ? score : 0,
+    mix:path==='/mix',
+    missing: !match && page === 'feed' && !['/', '/submit','/mix'].includes(path),
+  }
+}
+
+export function around(games, current, by) {
+  if (!games.length) return null
+  const i = Math.max(0, games.findIndex(g => g.id === current))
+  return games[((i + by) % games.length + games.length) % games.length]
+}
+
+export function swipeDirection(dy, ms, height) {
+  const far = Math.max(56, Math.min(102, height * .13))
+  const fast = Math.abs(dy) >= 36 && Math.abs(dy) / Math.max(40, ms) > .48
+  return Math.abs(dy) >= far || fast ? -Math.sign(dy) : 0
+}
+
+export function advanceWheel(state, amount, now) {
+  if (now - state.last > 165 || amount * state.total < 0) state.total = 0
+  if (now - state.last > 220) state.consumed = false
+  state.last = now
+  if (state.consumed && now < state.until) return 0
+  state.total += amount
+  if (Math.abs(state.total) < 48) return 0
+  state.consumed = true
+  state.until = now + 640
+  const direction = Math.sign(state.total)
+  state.total = 0
+  return direction
+}
+
+export function searchGames(list, term, genre) {
+  const search = term.toLowerCase().trim().replace(/^@/, '')
+  return list.filter(g => (!genre || g.category === genre) &&
+    [g.title, g.creator, g.category, g.description].join(' ').toLowerCase().includes(search))
+}
+
+export const simpleNumber = n => Number(n).toLocaleString('en-US')

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Koi Bloom</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body, main, canvas, #tiles { position:absolute; inset:0; width:100%; height:100%; margin:0; overflow:hidden; }
+    body { background:#146666; font-family:system-ui,sans-serif; user-select:none; -webkit-user-select:none; }
+    main { isolation:isolate; touch-action:none; }
+    canvas { pointer-events:none; }
+    button {
+      position:absolute; padding:0; border:0; background:transparent;
+      appearance:none; border-radius:16%; cursor:pointer; touch-action:none;
+    }
+    button:focus-visible { outline:3px solid #fff3a3; outline-offset:-3px; box-shadow:inset 0 0 0 5px #32563b; }
+    .sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); }
+  </style>
+</head>
+<body>
+  <main aria-label="Koi Bloom">
+    <p class="sr" id="instructions">Lead water from the spring to every lotus bud. Select a path to turn it clockwise. Use Tab, the arrow keys or WASD to choose a tile and Enter or Space to turn it.</p>
+    <canvas aria-hidden="true"></canvas>
+    <div id="tiles" role="group" aria-label="Pond tiles" aria-describedby="instructions layout"></div>
+    <p class="sr" id="layout"></p>
+    <div class="sr" id="progress" role="status" aria-live="polite"></div>
+  </main>
+  <script src="puzzle.js"></script>
+  <script src="garden.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
