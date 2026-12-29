@@ -2,11 +2,11 @@
 
 # Slop
 
-**From a chat prompt to a playable arcade in under 60 minutes.**
+**A free, swipeable arcade. Every swipe lands you in a game you can play.**
 
-Open a game. Steer through traffic, stack a burger or clear a miniature golf course. Swipe up when you want something else. No sign-up, no install.
+Steer through traffic, stack a burger or clear a miniature golf course. Slop runs in your browser on your phone or computer. There are 108 original games, Slop Mix creates fresh challenges on your device, and AI designs new games in the background. No sign-up or install.
 
-**[Play Slop](https://slop.tradingstack.co.uk/)**　·　[Generate a game](https://slop.tradingstack.co.uk/mix)　·　[Submit yours](https://slop.tradingstack.co.uk/submit)　·　[Read the build chat](docs/build-chat.md)　·　[Get the prompt JSON](https://raw.githubusercontent.com/milandeepbassi/slop/main/docs/prompts.json)
+**[Play Slop](https://slop.tradingstack.co.uk/)**　·　[Try Slop Mix](https://slop.tradingstack.co.uk/mix)　·　[Play the first AI game](https://slop.tradingstack.co.uk/g/ai-021a2f6e144715d449f61e12)　·　[Submit yours](https://slop.tradingstack.co.uk/submit)　·　[Read the build chat](docs/build-chat.md)　·　[Get the prompt JSON](https://raw.githubusercontent.com/milandeepbassi/slop/main/docs/prompts.json)
 
 ## Start with a game
 
@@ -19,7 +19,7 @@ Open a game. Steer through traffic, stack a burger or clear a miniature golf cou
 </tr>
 </table>
 
-The first working build had **eight games**. The next prompt asked for **100 more**. That brought the catalog to **108 originals**. The endless queue, creator reviews, votes and comments followed as the project grew. The [edited conversation](docs/build-chat.md) shows how each request shaped the product.
+The first working build went from a chat prompt to **eight playable games in under 60 minutes**. The next prompt asked for **100 more**. The endless queue, creator reviews, votes and comments followed as the project grew. The [edited conversation](docs/build-chat.md) shows how each request shaped the product.
 
 ## Run your own arcade
 
@@ -63,7 +63,9 @@ In Velvet Break, drag anywhere on the pool table to aim and release to shoot. Sw
 
 [Slop Mix](mix/) has eight families with three modes each. A seed selects the rules, level layout and artwork for a run. Try [Peach Cape Patrol](https://slop.tradingstack.co.uk/g/mix-tide-00000011). The last eight characters in its link encode the seed, so everyone gets the same starting challenge. Votes and comments stay with that exact challenge. Scores are self-reported.
 
-**[Slop AI](docs/generation.md)** is an optional server feature. A model designs stages, hazards and goals. The server checks each design against a fixed set of rules and saves it as data. Slop runs it with built-in controls, artwork and sounds. Players can share each game by link. There is no model call per swipe.
+**[Slop AI](docs/generation.md)** is live on the public arcade. Try its first game, [Candy Panda Hunt](https://slop.tradingstack.co.uk/g/ai-021a2f6e144715d449f61e12). Shoot cherries, survive for 12 seconds, then collect eight stars.
+
+The model designs stages, hazards and goals in the background. The server checks each design against a fixed set of rules and saves it as data. Slop plays it with built-in controls, artwork and sounds. The same game is then available to everyone by link. Swiping never calls a model. On your own server this feature starts switched off.
 
 The AI counter shows how many games have been created and how much of the arcade’s budget remains. Open it for today’s and this month’s totals. Generation stops if the next request could exceed either allowance. Slop Mix and the original games are always available.
 
