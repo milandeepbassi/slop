@@ -2,6 +2,12 @@
 
 Want your own hosted game in the feed? [Submit a link](docs/creators.md). To change the arcade or add an original bundled game, fork this repository and open a pull request against `main`. The maintainer reviews and merges changes. A small pull request with a playable example is easiest to review.
 
+## How changes go live
+
+The Arcade workflow checks the build, server, Chromium, WebKit and Docker. Pull requests run without production credentials. If you add commits after approval, the maintainer reviews the new version.
+
+When the owner approves and merges a contribution, the same checks run on the merged commit. The release workflow publishes that commit if it is still the tip of `main`. The owner can also merge their own in-repository changes or publish a tested `main` commit manually. Forks run independently. They have no access to the original site's publishing credentials.
+
 ## Run and test
 
 Follow the [local setup](README.md#run-your-own-arcade), then run `npm run check`. For player changes, install the Playwright browsers with `npx playwright install chromium webkit` and run `npm run test:e2e`. Include the game ID, controls, browser and viewport you tested. Screenshots or a short clip are helpful for visual changes.

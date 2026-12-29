@@ -1,0 +1,105 @@
+name: Release
+on:
+  workflow_run:
+    workflows: [Arcade]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        required: true
+        default: verify
+        description: Verify publishing access or publish the current tested main
+        options: [verify, publish]
+
+permissions:
+  contents: read
+
+jobs:
+  eligibility:
+    if: >-
+      github.repository == 'milandeepbassi/slop' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && github.actor == github.repository_owner) ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.head_sha == github.sha))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      approved: ${{ steps.review.outputs.approved }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - id: review
+        name: Check approval, merge and current branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/approve-release.mjs
+
+  publish:
+    needs: eligibility
+    if: needs.eligibility.outputs.approved == 'true'
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: live-arcade
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare the hosting adapter
+        env:
+          BUNDLE_A: ${{ secrets.PUBLISH_BUNDLE_A }}
+          BUNDLE_B: ${{ secrets.PUBLISH_BUNDLE_B }}
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/host"
+          node --input-type=module <<'JS'
+          import {brotliDecompressSync} from 'node:zlib'
+          import {mkdirSync,writeFileSync} from 'node:fs'
+          import {dirname,resolve} from 'node:path'
+          const root=process.env.RUNNER_TEMP+'/host/'
+          try {
+            const data=Buffer.from(process.env.BUNDLE_A+process.env.BUNDLE_B,'base64')
+            const files=JSON.parse(brotliDecompressSync(data))
+            for(const [name,body] of Object.entries(files)){
+              const path=resolve(root,name)
+              if(!path.startsWith(root))throw Error()
+              mkdirSync(dirname(path),{recursive:true})
+              writeFileSync(path,body,{flag:'wx'})
+            }
+          } catch {console.error('Hosting adapter unavailable.');process.exit(1)}
+          JS
+      - name: Build for production without a publishing credential
+        if: github.event_name == 'workflow_run' || inputs.action == 'publish'
+        env:
+          DATA_REFERENCE: ${{ secrets.PUBLISH_DATA }}
+        run: |
+          cd "$RUNNER_TEMP/host"
+          node build.mjs >"$RUNNER_TEMP/package.log" 2>&1 || { echo "Production build failed."; exit 1; }
+      - name: Ensure main has not advanced
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Verify or publish
+        env:
+          TARGET: ${{ secrets.PUBLISH_TARGET }}
+          CREDENTIAL: ${{ secrets.PUBLISH_TOKEN }}
+          MODE: ${{ github.event_name == 'workflow_run' && 'publish' || inputs.action }}
+        run: |
+          cd "$RUNNER_TEMP/host"
+          node publish.mjs 2>"$RUNNER_TEMP/publish.log"
