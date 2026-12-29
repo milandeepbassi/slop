@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Copy, Flag, Gamepad2, Share2, Check, Trophy, Globe2, ChevronRight, Play } from 'lucide-react'
-import { Cover, Creator, Dialog, ErrorNote, Spinner } from './ui.jsx'
+import { Cover, Creator, Dialog, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
 import { gameLink, copyText, post } from './api.js'
 import { simpleNumber } from './model.js'
 
@@ -13,7 +13,7 @@ export default function GameDialogs({game,modal,close,open,best,notify,unavailab
   const [challenge, setChallenge] = useState(best > 0)
   const url = gameLink(game.id,challenge && best ? best : 0)
   const local = ['127.0.0.1','localhost','[::1]'].includes(location.hostname)
-  const copyForX = challenge && best ? 'I scored ' + simpleNumber(best) + ' in ' + game.title + '. Can you beat it?' : 'Play ' + game.title + ' on Slop'
+  const copyForX = challenge && best ? 'Can you beat ' + simpleNumber(best) + ' in ' + game.title + '?' : 'Play ' + game.title + ' on Slop'
   const compose = 'https://x.com/intent/tweet?' + new URLSearchParams({text:copyForX,url})
   const card = <div className="mini-game"><Cover game={game}/><div><strong>{game.title}</strong><Creator game={game}/></div></div>
   async function report(e) {
@@ -91,6 +91,7 @@ export default function GameDialogs({game,modal,close,open,best,notify,unavailab
         </div></div>
       </>}
       <button className="row-action" onClick={() => open('report')}><Flag size={17}/><span>Report game</span><ChevronRight size={16}/></button>
+      <SiteCredit/>
     </div>
   </Dialog>
 }

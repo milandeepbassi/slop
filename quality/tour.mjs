@@ -51,7 +51,8 @@ try {
       const countPlays = async ()=>(await (await page.request.get(url+'/api/games/'+id)).json()).game.playCount
       const before=game.source!=='mix'?await countPlays():0
       if(!web || process.env.SLOP_SHOTS) await page.screenshot({path:resolve(folder,id+'.jpg'),quality:82,type:'jpeg'})
-      await gesture(.46,.65,0,.006,-.34)
+      // Pool uses the whole table for aiming. Start off the bottom rail.
+      await gesture(.46,id==='pool'?.865:.65,0,.006,-.34)
       await page.locator('.slide.live:not([data-game="'+id+'"]) iframe:not(.waiting)').waitFor({timeout:3500})
       if(game.source!=='mix') {
         if (await countPlays()!==before) issue('swipe recorded a play')

@@ -356,7 +356,7 @@
     "category": "Sports",
     "color": "#29eaaf",
     "description": "Run three racks of jewel-bright balls. Bank shots and clean sweeps pay extra.",
-    "controls": "Tap to shoot. Hold and move sideways to aim, then release.",
+    "controls": "Tap a ball or drag to aim. Release to shoot. Swipe below the table to switch games.",
     "action": "Aim and shoot",
     "input": "point",
     "url": "/games/pool/index.html",

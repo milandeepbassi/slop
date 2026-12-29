@@ -30,6 +30,7 @@ export default function App() {
   const [current, setCurrent] = useState(initial.id || bundled[0]?.id)
   const [page, setPage] = useState(initialPage)
   const [modal, setModal] = useState(initial.modal)
+  const [shareScore, setShareScore] = useState(null)
   const [target, setTarget] = useState(initial.target)
   const [muted, setMuted] = useState(() => read('muted',true) !== false)
   const [loading, setLoading] = useState(!instant)
@@ -203,20 +204,24 @@ export default function App() {
     })
   },[])
   const toggle = (field,entry=game) => reactTo(field,entry)
+  const open = (name,run) => {
+    setShareScore(name === 'share' && Number.isSafeInteger(run) && run > 0 ? run : null)
+    setModal(name)
+  }
   const NoticeIcon = notice?.icon
   return <>
     <TopBar page={page} change={navigate} submit={() => submit()}/>
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
     : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
     : <>
-      {game && <Feed games={feed} {...{game,move,muted,changeSound,recordPlay,score,toggle,target,navigate,unavailable}} best={bests[game.id]} open={setModal}
+      {game && <Feed games={feed} {...{game,move,muted,changeSound,recordPlay,score,toggle,target,navigate,unavailable,open}} best={bests[game.id]}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
       {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify}} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
-    {game && modal && !['submit','comments'].includes(modal) && <GameDialogs {...{game,modal,notify,unavailable}} best={bests[game.id]} open={setModal} close={closeModal}/>}
+    {game && modal && !['submit','comments'].includes(modal) && <GameDialogs key={modal} {...{game,modal,notify,unavailable,open}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
     {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
   </>
 }

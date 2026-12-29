@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Bookmark, ChevronRight, Copy, ThumbsUp, History, Inbox, Play, Plus, RefreshCw, Search, Trophy, X } from 'lucide-react'
-import { Avatar, Cover, Empty, ErrorNote, Spinner } from './ui.jsx'
+import { Avatar, Cover, Empty, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
 import { copyText, post, read, write } from './api.js'
 import { searchGames, simpleNumber } from './model.js'
 import { newMix, canMix } from '../mix/index.mjs'
@@ -126,6 +126,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </label>}
         {mine && <button onClick={rest.submit} className="secondary"><Plus size={17}/>Submit a game</button>}
       </header>
+      {mine && <SiteCredit/>}
       {mine && <div className="filters" aria-label="Profile sections">
         {[['recent','Recently played'],['liked','Upvoted'],['submissions','Submissions']].map(([key,label]) => <button key={key} onClick={() => setMode(key)} aria-pressed={mode === key}>{label}</button>)}
       </div>}

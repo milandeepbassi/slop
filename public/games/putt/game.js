@@ -661,6 +661,10 @@
     draw()
   }
   function movingOut(e) {
+    if(input.adjusting || window.SlopFeed?.owns?.(e.pointerId)){
+      input.adjusting=true
+      return false
+    }
     const dx = e.clientX - input.x, dy = e.clientY - input.y
     return Math.abs(dy)>34 && Math.abs(dy)>Math.abs(dx)*1.13
   }

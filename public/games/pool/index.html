@@ -13,7 +13,7 @@
   </style>
 </head>
 <body>
-<canvas tabindex="0" aria-label="Velvet Break. Tap to shoot. Hold and move sideways to aim, then release."></canvas>
+<canvas tabindex="0" aria-label="Velvet Break. Tap a ball or drag on the table to aim. Release to shoot. Swipe below the table to change games."></canvas>
 <output aria-live="polite"></output>
 <script>
 (() => {
@@ -319,6 +319,15 @@ const game=(()=>{
   function aimAt(p){
     if(!p||p.id==='key')return angle
     let x=(p.x0-x0)/s,y=(p.y0-y0)/s
+    if(p.active && hypot(p.dx,p.dy)>8/scale) {
+      // Drag from the white ball to point the cue in any direction.
+      // A touch on the felt tracks the target under the fingertip.
+      if(hypot(x-cue.x,y-cue.y)<r*1.6) return atan2(p.dy,p.dx)
+      if(!balls.some(b=>b.id&&hypot(b.x-x,b.y-y)<r*1.25)){
+        x=(p.x-x0)/s;y=(p.y-y0)/s
+        return atan2(y-cue.y,x-cue.x)
+      }
+    }
     const obj=balls.find(b=>b.id&&hypot(b.x-x,b.y-y)<r*.92)
     if(obj){x=obj.x;y=obj.y}
     const start=hypot(x-cue.x,y-cue.y)<r*.92?angle:atan2(y-cue.y,x-cue.x)
@@ -467,7 +476,7 @@ const game=(()=>{
     txt('RACK  '+(roundNo+1)+' / 3',25,y,14,ivory,900,'left')
     txt(score.toLocaleString(),W/2,y-1,25,gold,900,'center',serif)
     txt(shots+' SHOT'+(shots===1?'':'S'),365,y,14,ivory,900,'right')
-    if(mode==='aim'&&!result)hint(input?.active?'Slide to adjust, let go to shoot':started?'Hold to line up your shot':'Tap a ball to shoot',B-19,'#23171deb',ivory)
+    if(mode==='aim'&&!result)hint(input?.active?'Release to shoot':started?'Drag to aim':'Tap a ball or drag to aim',B-19,'#23171deb',ivory)
   }
   return {
     ink:'#082c2e',accent:gold,
@@ -477,6 +486,7 @@ const game=(()=>{
     },
     reset(){score=0;roundNo=0;lastFx=-1;rack()},
     ready:()=>mode==='aim',
+    onTable:(x,y)=>x>=x0-21*s&&x<=x0+(w+21)*s&&y>=y0-21*s&&y<=y0+(h+21)*s,
     turn(side,dt){if(mode==='aim')angle+=side*dt*1.46},
     release(p){
       begin()
@@ -512,7 +522,7 @@ const game=(()=>{
   }
 })()
 
-// Feed lifecycle. Pointer release commits a shot. A vertical swipe never fires.
+// The table owns a drag until release. Swipe above or below it to navigate.
 function paint(){
   if(paused||document.hidden||!canvas.width)return
   g=ctx
@@ -565,9 +575,11 @@ function wake(){
     prev=0;raf=requestAnimationFrame(tick)
   }
 }
+let tablePointer=null
 function cancel(){
   if(input)game.cancel?.()
   input=null
+  tablePointer=null
 }
 function reset(){
   cancel();held.clear()
@@ -577,9 +589,15 @@ function reset(){
   game.reset();paint();wake()
 }
 function down(id,x,y){
-  if(input||paused||document.hidden)return
-  if(result&&t-result.at<.25)return
-  if(!result&&!game.ready())return
+  if(paused||document.hidden)return
+  if(id!=='key'&&!result){
+    if(!game.onTable(x,y))return
+    // A touch on the felt belongs to the table even while balls are
+    // settling or another input is finishing. Never turn it into a swipe.
+    window.SlopFeed?.claim?.(id)
+    tablePointer={id,x,y}
+  }
+  if(input||result&&t-result.at<.25||!result&&!game.ready())return
   audio()
   input={id,x,y,x0:x,y0:y,dx:0,dy:0,at:t,active:id==='key',replay:!!result}
   wake()
@@ -589,10 +607,10 @@ function move(id,x,y){
   if(x<0||y<0||x>W||y>H){cancel();return}
   const a=input
   a.x=x;a.y=y;a.dx=x-a.x0;a.dy=y-a.y0
-  if(abs(a.dy)>16/scale&&abs(a.dy)>abs(a.dx)*1.14){cancel();return}
-  if(abs(a.dx)>=8/scale)a.active=true
+  if(hypot(a.dx,a.dy)>=8/scale)a.active=true
 }
 function up(id){
+  if(tablePointer?.id===id)tablePointer=null
   if(!input||id!==input.id)return
   const p=input
   input=null
@@ -611,7 +629,7 @@ canvas.addEventListener('pointerdown',e=>{
 })
 canvas.addEventListener('pointermove',e=>move(e.pointerId,e.clientX/scale,e.clientY/scale))
 canvas.addEventListener('pointerup',e=>{move(e.pointerId,e.clientX/scale,e.clientY/scale);up(e.pointerId)})
-for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{if(input?.id===e.pointerId)cancel()})
+for(const type of ['pointercancel','lostpointercapture'])canvas.addEventListener(type,e=>{if(input?.id===e.pointerId||tablePointer?.id===e.pointerId)cancel()})
 const direction=e=>e.key==='ArrowLeft'||e.key==='a'?-1:e.key==='ArrowRight'||e.key==='d'?1:0
 addEventListener('keydown',e=>{
   if(paused||document.hidden||e.ctrlKey||e.metaKey||e.altKey)return
@@ -645,7 +663,13 @@ addEventListener('message',e=>{
   const m=e.data
   if(m.type==='slop:pause'&&typeof m.paused==='boolean'){paused=m.paused;sync()}
   else if(m.type==='slop:mute'&&typeof m.muted==='boolean'){mute=m.muted;sync()}
-  else if(m.type==='slop:restart')reset()
+  else if(m.type==='slop:restart'){
+    // The parent posts restart asynchronously. Keep a finger that has
+    // already landed on the new rack before the message reached this frame.
+    const heldAim=tablePointer
+    reset()
+    if(heldAim && canvas.hasPointerCapture(heldAim.id))down(heldAim.id,heldAim.x,heldAim.y)
+  }
 })
 addEventListener('blur',()=>{held.clear();cancel()})
 document.addEventListener('visibilitychange',sync)

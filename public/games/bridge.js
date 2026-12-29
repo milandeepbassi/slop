@@ -17,6 +17,14 @@
   window.SlopFeed = Object.freeze({
     get muted() { return muted },
     get paused() { return paused },
+    // Claim only the finger that began a game gesture. An overlay, wheel
+    // or fresh swipe outside the play surface can still change the game.
+    claim(pointerId) {
+      if (!gesture || gesture.id !== pointerId || gesture.mode === 'feed' || paused) return false
+      gesture.mode = 'game'
+      return true
+    },
+    owns(pointerId) {return gesture?.id === pointerId && gesture?.mode === 'game'},
     play: () => post('play'),
     score: score => Number.isSafeInteger(score) && score >= 0 && post('score', { score }),
     on(type, callback) {
@@ -67,7 +75,7 @@
       const dx = (gesture.relative ? e.clientX : e.screenX) - gesture.x
       const dy = (gesture.relative ? e.clientY : e.screenY) - gesture.y
       if (!gesture.mode && Math.max(Math.abs(dx), Math.abs(dy)) > 12) {
-        gesture.mode = Math.abs(dy) > Math.abs(dx) * 1.45 ? 'feed' : 'game'
+        gesture.mode = performance.now()-gesture.time < 260 && Math.abs(dy) > Math.abs(dx) * 1.45 ? 'feed' : 'game'
         if (gesture.mode === 'feed') {
           // Release held controls without dispatching a game tap on pointerup.
           const active = gesture
@@ -106,6 +114,7 @@
     addEventListener('wheel', e => {
       if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || paused || editing(e)) return
       e.preventDefault()
+      if (gesture?.mode === 'game') return
       post('wheel', { y: e.deltaY * [1, 18, innerHeight][e.deltaMode] })
     }, { capture:true, passive:false })
   }

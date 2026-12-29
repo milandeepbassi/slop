@@ -116,6 +116,45 @@ test('explore filters, deep links, challenge links and player reports', async ({
 
 test.describe('portrait interactions', () => {
   test.use({viewport:{width:390,height:844},isMobile:true, hasTouch:true,deviceScaleFactor:2})
+  test('the challenge leaves the score clear and shares the run that just ended',async({page,local}) => {
+    await page.addInitScript(()=>{
+      if (window !== window.top) return
+      localStorage.setItem('slop.v1.bests',JSON.stringify({rush:999999}))
+      addEventListener('message',e=>{if(e.data?.type==='slop:score')window.lastRun=e.data.score})
+    })
+    await page.goto(local.root+'/g/rush?beat=788')
+    await current(page,'rush')
+    const badge=btn(page,'Beat 788')
+    for(const [width,height] of [[320,568],[375,667],[390,844]]) {
+      await page.setViewportSize({width,height})
+      await expect(badge).toBeVisible()
+      const box=await badge.boundingBox()
+      const game=await active(page).boundingBox()
+      expect(box.y+box.height).toBeLessThan(game.y+60)
+      expect(box.x+box.width).toBeLessThan((await btn(page,'Pause game').boundingBox()).x)
+      expect(await badge.locator('span').evaluate(s=>s.scrollWidth<=s.clientWidth)).toBe(true)
+    }
+    await expect(page.getByRole('link',{name:'Slop by @milanbassi on X'})).toHaveAttribute('href','https://x.com/milanbassi')
+    await expect(page.getByRole('link',{name:'Slop on GitHub'})).toHaveAttribute('href','https://github.com/milandeepbassi/slop')
+    await active(page).tap({position:{x:40,y:330}})
+    const challenge=btn(page,'Challenge a friend')
+    await expect(challenge).toBeVisible({timeout:18000})
+    const score=await page.evaluate(()=>window.lastRun)
+    expect(score).toBeGreaterThan(0)
+    await challenge.tap()
+    await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue(local.root+'/g/rush?beat='+score)
+    await btn(page,'Close').tap()
+    await btn(page,'Share game').tap()
+    await expect(page.getByRole('dialog').getByRole('textbox')).toHaveValue(local.root+'/g/rush?beat=999999')
+    await btn(page,'Close').tap()
+    await btn(page,'Restart game').tap()
+    await expect(challenge).toBeHidden()
+    await expect(badge).toBeVisible()
+    await page.goto(local.root+'/g/rush')
+    await current(page,'rush')
+    await active(page).tap({position:{x:40,y:330}})
+    await expect(challenge).toBeVisible({timeout:18000})
+  })
   test('vertical swipes cross the opening lineup in both directions',async({page,local}) => {
     await page.goto(local.root)
     let currentID = 'rush'

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, ChevronRight, ChevronsUp, Globe, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react'
-import { Actions, Brand, Cover, Creator, IconBtn } from './ui.jsx'
+import { Actions, Brand, Cover, Creator, IconBtn, SiteCredit } from './ui.jsx'
 import { advanceWheel, around, simpleNumber, swipeDirection } from './model.js'
 import { Player, toFrame } from './Player.jsx'
 
@@ -20,6 +20,7 @@ function Details({game,best,open,toggle}) {
         <div className="external-how">{game.controls}</div>}
       {best > 0 && <div className="personal-best"><Trophy size={16}/><span>Best {simpleNumber(best)}</span></div>}
     </div>
+    <SiteCredit/>
   </section>
 }
 
@@ -175,13 +176,16 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
       if (Number.isSafeInteger(msg.score) && msg.score >= 0 && msg.score < 1e12) {
         score(game.id,msg.score)
         setPlaying(false)
-        if (target) setBeat(msg.score)
+        setBeat(msg.score)
       }
     } else if (msg.type === 'slop:drag') showDrag(msg.y)
     else if (msg.type === 'slop:release') release(msg.y,msg.ms)
     else if (msg.type === 'slop:wheel') scroll(msg.y)
   }
   active.current = { shortcut, external, paused, enabled }
+  const targetLabel = target > 0 && !playing && !paused
+    ? beat == null ? 'Beat ' + simpleNumber(target) : beat > target ? 'You beat ' + simpleNumber(target) + '!' : 'Target ' + simpleNumber(target)
+    : ''
   useEffect(() => {
     const onKey = e => {
       const handler = active.current
@@ -247,6 +251,9 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
           {...{muted,paused,activeFrame,unavailable}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
         <div className="deck-header">
           <div className="mobile-brand"><Brand onClick={() => setRevealed(v => !v)}/></div>
+          {targetLabel && <button className="challenge" aria-label={targetLabel} title={targetLabel} onClick={() => open('share',beat ?? target)}>
+            <Trophy size={14}/><span className="one-line">{targetLabel}</span>
+          </button>}
           <div className="frame-tools">
             {!external && <IconBtn label={paused ? 'Resume game' : 'Pause game'} onClick={() => pause(!paused)}>
               {paused ? <Play size={17} fill="currentColor"/> : <Pause size={16} strokeWidth={3} fill="currentColor"/>}
@@ -265,8 +272,8 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
           <button onClick={() => open('info')}>Game not loading?</button>
           <button onClick={() => open('report')}>Report</button>
         </div>}
-        {target > 0 && !playing && !paused && <button className="challenge" onClick={() => open('share')}>
-          <Trophy size={14}/>{beat == null ? 'Beat ' + simpleNumber(target) : beat > target ? 'You beat ' + simpleNumber(target) + '!' : 'Target ' + simpleNumber(target)}
+        {beat > 0 && !playing && !paused && <button className="run-challenge" onClick={() => open('share',beat)}>
+          <Trophy size={17} strokeWidth={2.4}/>Challenge a friend
         </button>}
         {paused && <div className="pause-pane">
           <h2>Paused</h2><span>{game.title}</span>
@@ -277,7 +284,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
           <Actions {...{game,toggle,open}} mobile/>
           <div className="mobile-meta">
             <button className="meta-title" data-swipe onClick={() => open('info')}>{game.title}</button>
-            <Creator game={game} full/>
+            {game.source==='seed' ? <SiteCredit compact/> : <Creator game={game} full/>}
           </div>
         </div>
         <div className="swipe-bar">

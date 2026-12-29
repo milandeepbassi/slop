@@ -576,7 +576,8 @@ function move(id,x,y){
   if(x<0||y<0||x>W||y>H){cancel();return}
   const a=input
   a.x=x;a.y=y;a.dx=x-a.x0;a.dy=y-a.y0
-  if(abs(a.dy)>16/scale&&abs(a.dy)>abs(a.dx)*1.14){cancel();return}
+  if(window.SlopFeed?.owns?.(id))a.adjusting=true
+  if(!a.adjusting&&abs(a.dy)>16/scale&&abs(a.dy)>abs(a.dx)*1.14){cancel();return}
   if(abs(a.dx)>=8/scale)a.active=true
 }
 function up(id){
