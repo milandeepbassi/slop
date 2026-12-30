@@ -140,7 +140,12 @@
       }
     }, true)
     let suppressClick = false
-    addEventListener('pointerdown', () => { suppressClick = false }, true)
+    // In sandboxed Safari frames a window-only listener can miss the first
+    // physical tap. Put this capture listener on the page so WebKit includes
+    // the play surface in hit testing. Keep gesture tracking on window so
+    // games can still claim a press from their own capture handlers.
+    const surface = bundled ? document.documentElement : window
+    surface.addEventListener('pointerdown', () => { suppressClick = false }, true)
     const finish = e => {
       if (!gesture || e.pointerId !== gesture.id) return
       const start = gesture
