@@ -5,7 +5,7 @@ import { Avatar, Cover, Dialog, ErrorNote, Spinner } from './ui.jsx'
 import { useProfile } from './Profile.jsx'
 
 const colors = ['#77e1da','#fcbb7d','#b5a1ff','#91cafe','#def176','#ffacbf']
-const colorFor = name => colors[Array.from(name).reduce((h,c)=>(h*31+c.codePointAt(0))>>>0,0)%colors.length]
+export const colorFor = name => colors[Array.from(name).reduce((h,c)=>(h*31+c.codePointAt(0))>>>0,0)%colors.length]
 function age(iso) {
   const t=Math.max(0,Math.round((Date.now()-Date.parse(iso))/1000))
   if (t<60) return 'now'

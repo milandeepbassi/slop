@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { ArrowLeft, ArrowUpRight, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle, Trophy } from 'lucide-react'
 
 export function SiteCredit({compact=false}) {
   return <div className={'site-credit'+(compact?' compact':'')}>
@@ -96,6 +96,7 @@ export function Actions({ game, toggle, open, mobile = false }) {
     <IconBtn label="Comments" className="comments-btn" aria-description={(game.commentCount||0)+' comments'} onClick={()=>open('comments')}>
       <MessageCircle size={21}/><Count value={game.commentCount}/>
     </IconBtn>
+    <IconBtn label="Leaderboard" className="board-btn" onClick={()=>open('leaderboard')}><Trophy size={20}/></IconBtn>
     <IconBtn label={game.saved ? 'Remove from saved' : 'Save game'} aria-pressed={game.saved} className="save" onClick={() => toggle('saved')}>
       <Bookmark size={22} fill={game.saved ? 'currentColor' : 'none'}/>
     </IconBtn>
