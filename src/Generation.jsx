@@ -189,7 +189,7 @@ export function PromptDialog({generation,generate,close}) {
   return <Dialog title="Generate a game" className="prompt-sheet" close={close}>
     {creating ? <div className="sheet-body prompt-progress" role="status">
       <Spinner label="Generating"/><h3>Making your game…</h3>
-      <p className="body-copy">Leave this open to play as soon as it’s ready, or keep browsing. You’ll find it under You → My games.</p>
+      <p className="body-copy">This can take up to three minutes. Leave this open to play as soon as it’s ready, or keep browsing. You’ll find it under You → My games.</p>
       <button className="secondary" onClick={close}>Keep browsing</button>
     </div> : <div className="sheet-body prompt-body">
       <div className="field prompt-field">

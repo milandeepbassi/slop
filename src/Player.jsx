@@ -101,6 +101,12 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
         })
         return
       }
+      if (msg.type === 'slop:failed' && game.source === 'ai') {
+        seen = true
+        clearTimeout(fail)
+        setBroken('crashed')
+        return
+      }
       if (msg.type === 'slop:ready' || msg.type === 'slop:bridge') {
         if (msg.type === 'slop:bridge') setBridged(true)
         if (msg.type === 'slop:ready' || !builtin) {
@@ -160,7 +166,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     </div>}
     {active && broken && <div className="player-error">
       <CircleAlert size={30}/>
-      <h3>This game is taking too long</h3>
+      <h3>{broken==='crashed' ? 'This game hit a bug' : 'This game is taking too long'}</h3>
       <button className="primary" onClick={retry}><RefreshCw size={16}/> Try again</button>
       <button className="plain" onClick={skip}><SkipForward size={15}/> Next game</button>
     </div>}
