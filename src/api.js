@@ -41,9 +41,27 @@ async function festival(edition) {
   catalog={edition,items}
   return items
 }
+let graphics
+export function availableGames(packet){
+  if(!packet.games?.some(game=>game.render==='webgl'))return packet
+  if(graphics==null){
+    try{
+      const canvas=document.createElement('canvas')
+      const gl=canvas.getContext('webgl2')
+      graphics=!!gl
+      gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    }catch{graphics=false}
+  }
+  if(graphics)return packet
+  // Older phones can play the illustrated edition where one is available.
+  const games=packet.games.filter(g=>g.render!=='webgl'||g.fallback)
+    .map(g=>g.render!=='webgl'?g:{...g,liteMode:true,action:g.fallback.action,controls:g.fallback.controls,
+      input:g.fallback.input,description:g.fallback.description})
+  return {...packet,games,unsupported:packet.games.filter(g=>g.render==='webgl'&&!g.fallback).map(g=>g.id)}
+}
 export async function loadCatalog() {
   const packet=await api('/games?compact=1')
-  if(!packet.edition)return packet
+  if(!packet.edition)return availableGames(packet)
   try {
     const cards=await festival(packet.edition)
     const updates=new Map()
@@ -54,10 +72,10 @@ export async function loadCatalog() {
     })
     for(const card of cards)games.push({...card,source:'seed',
       vote:0,liked:false,saved:false,likeCount:0,dislikeCount:0,commentCount:0,playCount:0,...updates.get(card.id)})
-    return {games}
+    return availableGames({games})
   }catch{
     // A deployment can replace a catalog while an old tab is opening.
-    return api('/games')
+    return availableGames(await api('/games'))
   }
 }
 

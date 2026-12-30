@@ -4,6 +4,7 @@ import { Cover, Creator, Dialog, ErrorNote, SiteCredit, Spinner } from './ui.jsx
 import { api, gameLink, copyText, post } from './api.js'
 import { simpleNumber } from './model.js'
 import { ChangeButtons, GenerationButton } from './Generation.jsx'
+import {twoPlayer} from './matches.js'
 
 // The original may be older than the feed, or hidden since the remix was made.
 function RemixCredit({id,games,play}) {
@@ -108,6 +109,7 @@ export default function GameDialogs({game,games,play,modal,close,open,best,notif
           <p>Swipe on the strip below the game. If it stays blank, asks for a password or offers a download, leave and report it.</p>
         </div></div>
       </>}
+      {twoPlayer(game) && <button className="primary" onClick={()=>open('invite')}>Play with a friend</button>}
       <ChangeButtons {...{game,budget,open}}/>
       {game.remixOf && <RemixCredit key={game.remixOf} id={game.remixOf} {...{games,play}}/>}
       <button className="row-action" onClick={() => open('report')}><Flag size={17}/><span>Report game</span><ChevronRight size={16}/></button>

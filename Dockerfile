@@ -26,6 +26,7 @@ ENV NODE_ENV=production \
 # Include the optional object-store client without shipping build tools.
 COPY --from=packages --chown=0:0 /home/node/node_modules/ ./node_modules/
 COPY --from=build --chown=0:0 /home/node/dist/ ./dist/
+COPY --from=build --chown=0:0 /home/node/public/games/putt/courses.js /home/node/public/games/putt/physics.js /home/node/public/games/putt/rules.mjs ./public/games/putt/
 COPY server/ ./server/
 COPY mix/ ./mix/
 COPY LICENSE THIRD_PARTY_NOTICES.txt ./

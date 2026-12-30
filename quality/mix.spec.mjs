@@ -30,8 +30,10 @@ async function check(page,expected) {
   return id
 }
 
-test('mix links, reload, votes and bookmarks retain an exact challenge',async({root,page})=>{
+test('legacy direct links, reload, votes and bookmarks retain an exact challenge',async({root,page})=>{
   await page.goto(root+'/mix')
+  await check(page,catalog[0].id)
+  await page.goto(root+'/g/mix-orbit-0000a1c0')
   const id=await check(page)
   const expected=mixGame(id)
   await expect(page).toHaveURL(root+'/g/'+id)
@@ -55,9 +57,8 @@ test('mix links, reload, votes and bookmarks retain an exact challenge',async({r
   await btn(page,'Play '+expected.title).click()
   await check(page,id)
   await btn(page,'Explore').click()
-  await btn(page,'Generate a game').click()
-  const more=await check(page)
-  expect(more).not.toBe(id)
+  await expect(btn(page,'Play Slop Mix')).toHaveCount(0)
+  await expect(btn(page,'Generate a game')).toHaveCount(0)
   await page.goto(root+'/g/'+id+'?beat=798')
   await check(page,id)
   await expect(btn(page,'Beat 798')).toBeVisible()
@@ -66,14 +67,14 @@ test('mix links, reload, votes and bookmarks retain an exact challenge',async({r
   await expect(page.getByText('Save a game for later')).toBeVisible()
 })
 
-test('the feed mixes after the opening lineup and can backtrack',async({root,page})=>{
+test('the feed repeats catalogue games after the opening lineup and can backtrack',async({root,page})=>{
   await page.goto(root)
   for(const game of catalog.slice(0,8)) {
     await check(page,game.id)
     await page.waitForTimeout(370)
     await btn(page,'Next game').click()
   }
-  const id=await check(page)
+  const id=await check(page,new RegExp('^('+catalog.map(g=>g.id).join('|')+')$'))
   await page.waitForTimeout(400)
   await page.keyboard.press('k')
   await check(page,catalog[7].id)

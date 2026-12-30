@@ -21,6 +21,8 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
   latest.current = { onEvent, active:slot === 0, muted, blocked, paused }
   const [ready, setReady] = useState(false)
   const [broken, setBroken] = useState(false)
+  const [lite,setLite] = useState(!!game.liteMode)
+  const canRetryLite = game.render==='webgl' && game.fallback && !lite
   const [bridged, setBridged] = useState(false)
   const builtin = game.source !== 'community'
   const active = slot === 0
@@ -77,11 +79,16 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     let seen = false
     let disposed = false
     let focusTimer
-    const fail = window.setTimeout(() => { if (!seen) setBroken(true) }, 12500)
+    const fail = window.setTimeout(() => {
+      if(seen)return
+      if(canRetryLite)setLite(true)
+      else setBroken(true)
+    }, 12500)
     const message = event => {
       if (event.origin !== 'null' || !frame.current || event.source !== frame.current.contentWindow) return
       const msg = event.data
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return
+      if(msg.type==='slop:lite' && canRetryLite){setLite(true);return}
       if(msg.type==='slop:recipe' && (game.source==='mix'||game.source==='ai')) {
         const design=game.source==='mix' ? recipeFor(game.id)
           : api('/games/'+game.id+'/recipe').then(response=>response.recipe)
@@ -144,11 +151,11 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       window.removeEventListener('message',message)
       window.removeEventListener('blur',focus)
     }
-  },[showFrame,builtin,cycle,configure,game.id,game.source,unavailable])
+  },[showFrame,builtin,cycle,configure,game.id,game.source,unavailable,lite,canRetryLite])
   const waiting = !showFrame || !ready
   return <div className={'slide' + (active ? ' live' : '') + (builtin ? '' : ' remote')} data-game={game.id}
     style={{'--slot':slot,'--game-color':game.color}} inert={!active} aria-hidden={!active}>
-    {showFrame && <iframe ref={frame} key={cycle} title={'Play ' + game.title} src={game.url} {...FRAME_ATTRS}
+    {showFrame && <iframe ref={frame} key={cycle} title={'Play ' + game.title} src={lite ? game.url+'?lite=1' : game.url} {...FRAME_ATTRS}
       className={waiting ? 'waiting' : ''}/>}
     {waiting && <Cover game={game} className="splash" loading={active ? 'eager' : 'lazy'}>
       {active && !broken && (builtin || launch) && <span className="spin-chip"><Spinner label={'Loading ' + game.title}/></span>}

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Journey } from '../src/order.js'
+import { Journey,openingGame } from '../src/order.js'
 import { families, mixGame, mixID, parseMix } from '../mix/index.mjs'
 import { buildRecipe } from '../mix/build.mjs'
 import { routeFrom, swipeDirection, advanceWheel } from '../src/model.js'
@@ -9,7 +9,7 @@ import catalog from '../public/catalog.json' with {type:'json'}
 test('the first eight stay curated, the feed continues and backtracking is exact',()=>{
   const order=new Journey(235)
   const names = new Set(catalog.map(g=>g.id))
-  const visited = [], fresh = new Set()
+  const visited = []
   let game=catalog[0].id, sequence
   for(let n=0;n<3500;n++){
     const panel=order.seek(catalog,game)
@@ -17,19 +17,14 @@ test('the first eight stay curated, the feed continues and backtracking is exact
     assert.equal(now,game)
     if(n>0) assert.equal(prev,visited.at(-1))
     if(n<8) assert.equal(game,catalog[n].id)
-    if(n===8) assert.ok(parseMix(game))
     assert.equal(new Set(panel.ids).size,panel.ids.length)
     if(n<180) names.delete(game)
-    if(parseMix(game)){
-      assert.ok(!fresh.has(game))
-      fresh.add(game)
-    }
-    assert.ok(panel.warm.length>=2)
+    assert.ok(panel.ids.every(id=>!parseMix(id)))
+    assert.ok(!visited.slice(-3).includes(game))
     assert.ok(order.ahead.length<=110 && order.past.length<=80)
     visited.push(game);game=next;sequence=panel
   }
   assert.deepEqual([...names],[])
-  assert.ok(fresh.size>1150)
   for(let i=0;i<65;i++){
     const now=visited.pop()
     assert.equal(sequence.ids[1],now)
@@ -42,6 +37,70 @@ test('the first eight stay curated, the feed continues and backtracking is exact
     assert.ok(sequence.ids.length>=6)
     assert.ok(order.ahead.length<=110 && order.past.length<=80)
   }
+})
+
+test('a large catalogue leads with a showcase, visits every title and stays finite',()=>{
+  const expanded=Array.from({length:1000},(_,i)=>({
+    id:'fest-fixture-'+i, category:'Genre '+(i%19), input:i%2?'point':'hold',
+    ...(i<15 ? {spotlight:i+1} : i<175 ? {render:'webgl'} : {featured:i<300}),
+  }))
+  expanded.push({...catalog[1],id:'friend',turns:true},{...catalog[2],id:'local',turns:true})
+  const items=[...catalog,...expanded]
+  for(let seed=0;seed<6;seed++){
+    const j=new Journey(seed)
+    j.seek(catalog,'rush')
+    let next='rush'
+    const played=new Set()
+    for(let n=0;n<items.length;n++){
+      assert.ok(!played.has(next),'a game repeated before the full pass')
+      played.add(next)
+      const panel=j.seek(items,next)
+      assert.equal(panel.ids[1],next)
+      assert.ok(panel.ids.every(key=>!parseMix(key)))
+      next=panel.ids[2]
+      if(!n)assert.ok(items.find(g=>g.id===next)?.spotlight<=6)
+      if(n===10)assert.ok(items.some(g=>g.turns && played.has(g.id)))
+    }
+    assert.equal(played.size,items.length)
+  }
+})
+
+test('spotlight games rotate on return and keep a stable first card through hydration',()=>{
+  const head=Array.from({length:6},(_,i)=>({
+    id:'fest-test-'+(i+10),spotlight:i+1,opening:true,render:'webgl'
+  }))
+  const first=[...catalog,...head]
+  const seen=[]
+  for(let i=0;i<head.length+2;i++){
+    const next=openingGame(first,seen,[])
+    assert.equal(next,head[i%head.length].id)
+    seen.unshift(next)
+  }
+  assert.equal(openingGame(first,[],[head[0].id]),head[1].id)
+  assert.equal(openingGame(catalog,[],[]),catalog[0].id)
+  const j=new Journey(93)
+  const here=head[0].id
+  assert.equal(j.seek(first,here).ids[1],here)
+  const full=[...catalog,...head.map(({opening,...g})=>g),{id:'fest-test-99'}]
+  const panel=j.seek(full,here)
+  assert.equal(panel.ids[1],here)
+  assert.ok(head.some(game=>game.id===panel.ids[2]))
+  const pass=new Set([here])
+  let id=panel.ids[2]
+  for(let i=1;i<full.length;i++){
+    assert.ok(!pass.has(id))
+    pass.add(id)
+    id=j.seek(full,id).ids[2]
+  }
+  assert.equal(pass.size,full.length)
+})
+
+test('only an unambiguous match link opens a seat and overrides any score',()=>{
+  const id='d'.repeat(32)
+  assert.equal(routeFrom('/g/putt','?match='+id+'&beat=123').invite,id)
+  assert.equal(routeFrom('/g/putt','?match='+id+'&beat=123').target,0)
+  for(const value of ['abc',id+'f',id+'&match='+id,'z'.repeat(32)])assert.equal(routeFrom('/g/putt','?match='+value).invite,'')
+  assert.equal(routeFrom('/explore','?match='+id).invite,'')
 })
 
 test('removing an approved game purges history and the queue',()=>{

@@ -1,6 +1,6 @@
 # Generate games on your own server
 
-Slop Mix makes seeded games locally. Studio can also request new game designs in the background. **Model calls cost money and start disabled.** Swiping and replaying games never call a provider directly.
+Studio can request new game designs in the background. **Model calls cost money and start disabled.** Swiping and replaying games never call a provider directly.
 
 There are two kinds of AI game:
 

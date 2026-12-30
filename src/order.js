@@ -1,292 +1,207 @@
-import {families, mixGame, mixID, parseMix} from '../mix/index.mjs'
+import {parseMix} from '../mix/index.mjs'
 
-const festival = id => id.startsWith('fest-')
-const submission = game => game.source==='ai' || game.source==='community' || /^(ai|g|community)-/.test(game.id)
+const live = g => g.source==='ai' || g.source==='community' || /^(ai|g|community)-/.test(g.id)
+const added = id => id.startsWith('fest-')
+const catalogued = id => !parseMix(id)
 
-// Each visit has an open-ended queue. Only a small playable window and
-// the most recent navigation history are retained as the player advances.
+// Only the home route rotates. A direct link, a score challenge and an
+// invitation must always start on their own game.
+export function openingGame(items, history, played) {
+  const picks=items.filter(g=>g.opening && g.spotlight && !g.liteMode)
+    .sort((a,b)=>a.spotlight-b.spotlight)
+  if(!picks.length)return items[0]?.id
+  const previous=Array.isArray(history)?history:[]
+  const recent=Array.isArray(played)?played.slice(0,8):[]
+  const next=picks.find(g=>!previous.includes(g.id) && !recent.includes(g.id))
+    || picks.find(g=>!previous.includes(g.id))
+    || picks.sort((a,b)=>previous.indexOf(b.id)-previous.indexOf(a.id))[0]
+  return next.id
+}
+
+// Build one finite pass through the real catalogue. A second pass can
+// shuffle old games back in, but swiping never manufactures a new game.
 export class Journey {
   constructor(seed=crypto.getRandomValues(new Uint32Array(1))[0]) {
-    this.seed = seed
-    this.seq = 0
-    this.index = 0
-    this.current = null
-    this.games = new Map()
-    this.played = new Set()
-    this.favouriteIndex = 0
-    this.forward = 0
-    this.past = []
-    this.ahead = []
-    this.pool = []
-    this.modes = []
-    this.nextMix = 8
-    this.cycle = 0
+    this.seed=seed
+    this.games=new Map()
+    this.current=null
+    this.past=[]
+    this.ahead=[]
+    this.forward=0
+    this.pool=[]
+    this.cycle=0
+    this.visited=new Set()
   }
   random(n) {
     this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0
     return Math.floor(this.seed/4294967296*n)
   }
   shuffle(list) {
-    const result = [...list]
+    const result=[...list]
     for(let i=result.length-1;i>0;i--){
-      const j = this.random(i+1)
+      const j=this.random(i+1)
       ;[result[i],result[j]]=[result[j],result[i]]
     }
     return result
   }
-  fresh() {
-    if(!this.modes.length) {
-      this.modes=this.shuffle(families)
-      if (this.modes[0]===this.lastFamily) this.modes.push(this.modes.shift())
+  // Start with a few hand-picked games, spread different kinds of input
+  // across the first screenful, then space out the rest over the pass.
+  deal(ids, recent) {
+    const highlights=[], turns=[], worlds=[], picks=[], originals=[], rest=[], releases=[], later=[]
+    for(const id of ids) {
+      const g=this.games.get(id)
+      if(recent.has(id)) later.push(id)
+      else if(live(g)) releases.push(id)
+      else if(g.turns && !g.liteMode) turns.push(id)
+      else if(g.spotlight) highlights.push(id)
+      else if(g.render==='webgl' && !g.liteMode) worlds.push(id)
+      else if(g.featured) picks.push(id)
+      else if(added(id)) rest.push(id)
+      else originals.push(id)
     }
-    const family = this.modes.shift()
-    this.lastFamily=family
-    this.seq++
-    return mixID(family,(this.random(4294967296) ^ Math.imul(this.seq,0x9e3779b1))>>>0)
+    const star=this.shuffle(highlights), two=this.shuffle(turns), world=this.shuffle(worlds)
+    const pick=this.shuffle(picks), classic=this.shuffle(originals), library=this.shuffle(rest)
+    // Give a first swipe to one of the strongest recent releases.
+    star.sort((a,b)=>Number(this.games.get(b).spotlight>6)-Number(this.games.get(a).spotlight>6))
+    const order=[]
+    const pattern=[star,world,pick,two,star,classic,world,pick,star,classic,world,library]
+    while(order.length<40 && pattern.some(list=>list.length)) {
+      for(const list of pattern) if(list.length) order.push(list.pop())
+      if(releases.length) order.push(releases.shift())
+    }
+    // Interleave the remaining groups proportionally. This avoids a long
+    // run from a single source or a single genre at the end of a visit.
+    const groups=[star,two,world,pick,classic,library,releases.reverse()].filter(list=>list.length)
+      .map(list=>({list,total:list.length,step:0}))
+    while(groups.length) {
+      let next=0
+      for(let i=1;i<groups.length;i++) if(groups[i].step<groups[next].step) next=i
+      const group=groups[next]
+      order.push(group.list.pop())
+      group.step+=1/group.total
+      if(!group.list.length) groups.splice(next,1)
+    }
+    this.pool=[...order,...this.shuffle(later)].reverse()
   }
-  // Build a complete pass separately from the small playable window. Keep
-  // new submissions in publication order and shuffle the two seed catalogs.
-  deal(keys, recent, opening=false) {
-    const originals=[], titles=[], live=[], later=[], order=[]
-    for(const key of keys) {
-      if(recent.has(key)) later.push(key)
-      else if(festival(key)) titles.push(key)
-      else if(submission(this.games.get(key))) live.push(key)
-      else originals.push(key)
+  draw() {
+    if(!this.expanded && !this.cycle && this.pool.length)return this.pool.pop()
+    const path=[...this.past.slice(-24),this.current,...this.ahead]
+    if(!this.pool.length){
+      this.cycle++
+      this.deal(this.all,new Set(path.slice(-Math.min(24,Math.max(1,this.all.length-3)))))
     }
-    const classics=this.shuffle(originals)
-    let games=this.shuffle(titles)
-    if(opening) {
-      // Show a different title from each genre on every visit. A shuffled
-      // sample prevents large categories from crowding out the smaller ones.
-      const active=new Set([this.current,...this.ahead].map(key=>this.games.get(key)?.category))
-      const sample=new Map()
-      for(const key of games) {
-        const genre=this.games.get(key).category
-        if(!active.has(genre) && !sample.has(genre)) sample.set(genre,key)
-      }
-      const featured=this.shuffle(['Shooter','Adventure','Horror']).map(genre=>sample.get(genre)).filter(Boolean)
-      const selected=new Set([...featured,...sample.values()])
-      games=games.filter(key=>!selected.has(key))
-      games.push(...[...selected].reverse())
+    const recent=path.slice(-Math.min(22,Math.max(1,this.all.length-2)))
+    const games=path.slice(-5).map(id=>this.games.get(id)).filter(Boolean)
+    let best=Infinity, choice=this.pool.length-1
+    for(let i=choice;i>=0 && i>=this.pool.length-24;i--){
+      const key=this.pool[i], g=this.games.get(key)
+      if(!g) continue
+      const position=recent.lastIndexOf(key)
+      // Don't bury a featured game or the first invitation just because a
+      // nearby title uses the same genre. Keep existing history intact.
+      if(i===this.pool.length-1 && position<0 && ((g.spotlight && path.length<3) ||
+        (g.turns && !g.liteMode && !games.at(-1)?.turns)))break
+      const genre=g.category ? games.map(entry=>entry.category).lastIndexOf(g.category) : -1
+      const cost=(position<0 ? 0 : 100+position*10)
+        + (genre<0 ? 0 : (genre+1)*2)
+        + (live(g) && games.slice(-3).some(live) ? 12 : 0)
+        + (g.input && games.slice(-2).length===2 && games.slice(-2).every(h=>h.input===g.input) ? 1 : 0)
+        + (this.pool.length-i-1)*.45
+      if(cost<best) {best=cost;choice=i}
+      if(!cost) break
     }
-    // Keep originals frequent near the start, then pace the remaining
-    // originals across the whole pass instead of exhausting them early.
-    let nextClassic=4+this.random(3)
-    while(games.length || classics.length) {
-      if(!games.length || (classics.length && order.length>=nextClassic)) {
-        order.push(classics.pop())
-        const gap=order.length<40 ? 5 : 1+Math.round(games.length/Math.max(1,classics.length))
-        nextClassic=order.length+Math.max(0,gap-2+this.random(3))
-      } else order.push(games.pop())
-    }
-    const deck=[], firstLive=opening ? 3 : 1
-    let newGame=0
-    for(const key of order) {
-      if(newGame<live.length && deck.length%4===firstLive) deck.push(live[newGame++])
-      deck.push(key)
-    }
-    this.pool=[...deck,...live.slice(newGame),...this.shuffle(later)]
-    this.pending=new Set(this.pool)
-    this.pool.reverse()
+    return this.pool.splice(choice,1)[0]
   }
-  // Scan only a small number of alternatives, even with a large catalog.
-  // Cards are popped from the end. Direct visits and favourites can claim
-  // a card out of sequence in O(1) by deleting it from pending.
-  draw(lately, genres, recentLive) {
-    let choice=-1, best=Infinity
-    while(this.pool.length && !this.pending.has(this.pool.at(-1))) this.pool.pop()
-    for(let i=this.pool.length-1;i>=0 && i>=this.pool.length-24;i--) {
-      const key=this.pool[i]
-      if(!this.pending.has(key) || lately.has(key)) continue
-      const game=this.games.get(key)
-      if(recentLive && submission(game)) continue
-      const penalty=genres.lastIndexOf(game.category)
-      if(penalty<best) {best=penalty;choice=i}
-      if(best<0 || (submission(game) && penalty<genres.length-3)) break
-    }
-    if(choice<0 || best===genres.length-1) return this.freshMix(genres)
-    const key=this.pool.splice(choice,1)[0]
-    this.pending.delete(key)
-    return key
-  }
-  freshMix(genres) {
-    let pick, best=Infinity
-    for(let n=0;n<12;n++) {
-      const key=this.fresh()
-      if(this.lastFamily===this.lastMix) continue
-      const penalty=genres.lastIndexOf(mixGame(key).category)
-      if(penalty<best) {best=penalty;pick=key}
-      if(best<0) break
-    }
-    this.lastMix=parseMix(pick).family
-    return pick
-  }
-  favourite(lately, genres, recentLive) {
-    for(let i=0;i<Math.min(24,this.favourites.length);i++) {
-      const key=this.favourites[this.favouriteIndex++ % this.favourites.length]
-      if(!this.pending.has(key) || lately.has(key)) continue
-      const game=this.games.get(key)
-      if(genres.includes(game.category) || (recentLive && submission(game))) continue
-      this.pending.delete(key)
-      return key
-    }
-  }
-  genre(key) {
-    return this.games.get(key)?.category || mixGame(key)?.category
-  }
-  // App supplies a new immutable array on hydration, removals and count
-  // changes. Ordinary swipes can reuse the existing index and deck.
   refresh(items, id, byId) {
     const before=this.games
     this.items=items
     this.games=byId || new Map(items.map(g=>[g.id,g]))
-    this.all=[...this.games.keys()]
-    this.favourites=items.filter(i=>i.saved||i.liked).map(g=>g.id)
-    const opening=!this.pending && this.all.some(festival)
-    if(!this.current) return opening
-    const arriving=this.all.filter(key=>!before.has(key))
-    if(before.size+arriving.length!==this.all.length) {
-      const allowed=key=>this.games.has(key)||!!parseMix(key)
-      this.past=this.past.filter(allowed)
-      this.forward=this.ahead.slice(0,this.forward).filter(allowed).length
-      this.ahead=this.ahead.filter(allowed)
-      this.pool=this.pool.filter(allowed)
-      for(const key of before.keys()) if(!allowed(key)) {
-        this.pending?.delete(key)
-        this.played.delete(key)
-      }
+    this.all=[...this.games.keys()].filter(catalogued)
+    const previous=this.expanded
+    this.expanded=this.all.some(key=>added(key) && !this.games.get(key).opening)
+    if(!this.current) return
+    const allowed=key=>this.games.has(key) || !!parseMix(key)
+    this.past=this.past.filter(allowed)
+    this.forward=this.ahead.slice(0,this.forward).filter(allowed).length
+    this.ahead=this.ahead.filter(allowed)
+    this.pool=this.pool.filter(key=>this.games.has(key))
+    if(this.expanded && !previous) {
+      // Replace speculative cards when the larger collection arrives.
+      // Preserve the exact path through cards the player actually saw.
+      this.ahead.length=this.forward
+      if(this.past.length===1 && this.synthetic===this.past[0])this.past.length=0
+      this.pool=[]
+      this.hydrating=true
+      return
     }
-    if(opening) return true
-    // Promote fresh approvals after the next swipe, or after the part of
-    // the queue we're retracing. Large batches stay in the deck.
     let slot=Math.max(1,this.forward)
-    const extra=[]
-    for(const key of arriving) {
-      if(key===id) continue
-      const game=this.games.get(key)
-      if(this.pending && submission(game)) {
-        while(slot<26 && slot<this.ahead.length &&
-          (this.genre(this.ahead[slot-1])===game.category || this.genre(this.ahead[slot])===game.category)) slot++
-      }
-      if(this.pending && (slot>=26 || !submission(game))) extra.push(key)
-      else {this.ahead.splice(slot,0,key);slot+=4}
+    for(const key of this.all){
+      if(before.has(key) || key===id)continue
+      if(slot<26){this.ahead.splice(slot,0,key);slot+=6}
+      else this.pool.unshift(key)
     }
-    if(extra.length) this.deal([...extra,...this.pending],new Set())
-    return false
   }
   move(id) {
+    this.synthetic=null
     const keep=this.games.has(this.current) || parseMix(this.current)
-    if(id===this.past.at(-1)) {
+    if(id===this.past.at(-1)){
       this.past.pop()
-      this.pending?.delete(id)
-      if(keep) {this.ahead.unshift(this.current);this.forward++}
-    } else {
-      if(keep) this.past.push(this.current)
-      const position=this.ahead.indexOf(id)
-      if(position>=0) {
-        this.past.push(...this.ahead.splice(0,position))
+      if(keep){this.ahead.unshift(this.current);this.forward++}
+    }else{
+      if(keep)this.past.push(this.current)
+      const index=this.ahead.indexOf(id)
+      if(index>=0){
+        this.past.push(...this.ahead.splice(0,index))
         this.ahead.shift()
-        this.forward=Math.max(0,this.forward-position-1)
-      } else if(this.pending) this.pending.delete(id)
-      else this.pool=this.pool.filter(item=>item!==id)
+        this.forward=Math.max(0,this.forward-index-1)
+      }else{
+        const i=this.pool.indexOf(id)
+        if(i>=0)this.pool.splice(i,1)
+      }
     }
     this.current=id
   }
-  seek(items, id, recent=[], byId) {
-    if (!id || !items.length) return {ids:[],warm:[]}
-    const opening=items!==this.items && this.refresh(items,id,byId)
-    const all=this.all
-    if(!this.games.has(id) && !parseMix(id)) id=all[0]
-    if(!this.current) {
-      this.current=id
-      if(!opening) {
-        const index = all.indexOf(id)
-        const rotated = index<0 ? all : [...all.slice(index+1),...all.slice(0,index)]
-        const older = new Set(recent.slice(0,26))
-        this.pool = [...rotated.filter(key=>!older.has(key)),...rotated.filter(key=>older.has(key))]
-        if (this.pool.length>6) this.past.push(this.pool.at(-1))
+  seek(items,id,recent=[],byId) {
+    if(!id||!items.length)return {ids:[]}
+    if(items!==this.items)this.refresh(items,id,byId)
+    if(!this.games.has(id) && !parseMix(id))id=this.all[0]
+    const first=!this.current
+    if(first)this.current=id
+    else if(id!==this.current)this.move(id)
+    if(!this.expanded)this.visited.add(id)
+    if(first||this.hydrating){
+      this.hydrating=false
+      if(this.expanded){
+        const used=new Set([id,...this.visited,...this.ahead])
+        this.deal(this.all.filter(key=>!used.has(key)),new Set(recent.slice(0,30)))
+      }else{
+        const i=this.all.indexOf(id)
+        const rotated=i<0?this.all:[...this.all.slice(i+1),...this.all.slice(0,i)]
+        const seen=new Set(recent.slice(0,26))
+        this.pool=[...rotated.filter(k=>!seen.has(k)),...rotated.filter(k=>seen.has(k))].reverse()
       }
-      if (parseMix(id)) this.nextMix=3
-    } else if(id!==this.current) this.move(id)
-    if(!this.pending && this.games.has(id)) this.played.add(id)
-    if(opening) {
-      // Hydration may finish after several swipes, including swipes back.
-      // Keep the actual path and replace only the unvisited preview.
-      this.ahead.length=this.forward
-      if(!this.forward && id==='rush' && this.games.has('stack') && !this.played.has('stack')) {
-        this.ahead.push('stack')
-      }
-      for(const key of this.ahead) this.played.add(key)
-      this.index=this.ahead.length
-      this.cycle=0
-      this.nextMix=parseMix(id)?3:8
-      this.deal(all.filter(key=>!this.played.has(key)),new Set(recent.slice(0,26)),true)
-      if(!this.past.length && this.pool.length>6) this.past.push(this.pool[0])
     }
     this.past=this.past.slice(-80)
-    if(this.ahead.length>110) {
-      // Return unvisited cards to the deck when going back beyond history.
-      if(this.pending) for(const key of this.ahead.slice(Math.max(110,this.forward)).reverse()) {
-        if(this.games.has(key) && !this.pending.has(key)) {
-          this.pending.add(key)
-          this.pool.push(key)
-        }
-      }
+    if(this.ahead.length>110){
       this.ahead.length=110
       this.forward=Math.min(this.forward,110)
     }
     if(!this.past.length){
-      const exclude=new Set([id,...this.ahead])
-      const prev=[]
-      if(this.pending) {
-        for(let i=0;i<40 && prev.length<12;i++) {
-          const key=all[this.random(all.length)]
-          if(!exclude.has(key)) {exclude.add(key);prev.push(key)}
-        }
-      } else prev.push(...this.shuffle(all.filter(item=>!exclude.has(item))).slice(0,12))
-      this.past=prev.length?prev:[this.fresh()]
+      const skip=new Set([id,...this.ahead.slice(0,4)])
+      const prior=this.pool.find(k=>!skip.has(k)) || this.all.find(k=>!skip.has(k))
+      if(prior){this.past.push(prior);this.synthetic=prior}
     }
-    while(this.ahead.length<26){
-      this.index++
-      const path=[...this.past.slice(-22),id,...this.ahead]
-      const lately=new Set(path.slice(-Math.min(22,Math.max(3,all.length-2))))
-      const genres=this.pending && path.slice(-Math.min(5,this.index)).map(key=>this.genre(key))
-      if(this.index>=this.nextMix) {
-        this.nextMix=this.index+(this.cycle?2:3)+this.random(2)
-        this.ahead.push(this.pending ? this.freshMix(genres) : this.fresh())
-        continue
-      }
-      if(this.pending) {
-        if(!this.pending.size) {this.cycle++;this.deal(all,lately)}
-        const recentLive=path.slice(-2).some(key=>this.games.has(key) && submission(this.games.get(key)))
-        const pick=this.index%23===0 && this.favourite(lately,genres,recentLive)
-        this.ahead.push(pick || this.draw(lately,genres,recentLive))
-        continue
-      }
-      const replay=this.index%23===0 && this.favourites.find(game=>!lately.has(game))
-      if (replay) {this.ahead.push(replay);this.pool=this.pool.filter(key=>key!==replay);continue}
-      if(!this.pool.length) {
-        this.cycle++
-        const batch=this.shuffle(all)
-        this.pool=[...batch.filter(key=>!lately.has(key)),...batch.filter(key=>lately.has(key))]
-      }
-      const choice=this.pool.findIndex(key=>!lately.has(key))
-      if(choice<0) {
-        if(this.pool.length>all.length-3) this.ahead.push(this.fresh())
-        else {
-          this.pool=[]
-          this.ahead.push(this.fresh())
-        }
-      } else this.ahead.push(this.pool.splice(choice,1)[0])
+    const count=Math.max(0,Math.min(26,this.all.length-1))
+    while(this.ahead.length<count && this.all.length){
+      const next=this.draw()
+      if(!next)break
+      this.ahead.push(next)
     }
-    // A manual replay can appear twice while retracing a path. Keep the
-    // exact history, but display each game only once in the preview.
-    const shown=new Set([this.past.at(-1),id])
+    const shown=new Set([this.past.at(-1),id].filter(Boolean))
     for(const key of this.ahead) {
       shown.add(key)
-      if(shown.size===8) break
+      if(shown.size>=8)break
     }
-    return {ids:[...shown],warm:[id,...this.ahead].filter(key=>parseMix(key)).slice(0,7)}
+    return {ids:[...shown]}
   }
 }

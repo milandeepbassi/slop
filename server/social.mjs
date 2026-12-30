@@ -50,13 +50,18 @@ export function socialPreviewForGame(path, target, origin, game) {
   if (!match && path !== '/' && path !== '/index.html') return null;
   if (!match || game?.id !== match[1]) game = null;
   if (canMix && match && !game) game = mixGame(match[1]);
-  const beat = game && challenge(target);
+  // An invite preview must work for a messenger's link scanner without
+  // exposing a private link in the canonical URL or looking up either seat.
+  const inviteIds = new URLSearchParams(target.includes('?') ? target.slice(target.indexOf('?') + 1) : '').getAll('match');
+  const invite = game?.source === 'seed' && game.turns === true &&
+    inviteIds.length === 1 && /^[a-f0-9]{32}$/.test(inviteIds[0]);
+  const beat = !invite && game && challenge(target);
   const url = game ? origin + '/g/' + game.id + (beat ? '?beat=' + beat : '') : origin + '/';
   const image = imageFor(game);
-  const prefix = beat ? `Beat ${Number(beat).toLocaleString('en-US')} in ` : '';
+  const prefix = invite ? 'Play ' : beat ? `Beat ${Number(beat).toLocaleString('en-US')} in ` : '';
   return {
     title: game ? `${prefix}${game.title} · Slop` : site.title,
-    description: game ? game.description : site.description,
+    description: invite ? 'You’re invited to a match. Take turns in your browser, no sign-up needed.' : game ? game.description : site.description,
     url, image: origin + image.path, type: image.type,
     width: image.width, height: image.height,
     alt: image.path === '/social.png' ? 'Slop · Instant games' : game.title + ' cover',

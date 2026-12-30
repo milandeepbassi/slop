@@ -11,6 +11,27 @@
   const arrows = /\/(ice|bloom)\//.test(location.pathname)
   const post = (event, payload) => parent.postMessage({ type: 'slop:' + event, ...payload }, host)
   const events = new EventTarget()
+  // A game may react to the first touch before we know whether the player
+  // meant to swipe past. Let it react instantly, but count only a tap, a
+  // hold or a gesture that actually belongs to the game.
+  function commitPlay(start) {
+    if (!start?.play || start.mode === 'feed' || paused) return
+    start.play = false
+    post('play')
+  }
+  function play() {
+    if (paused || gesture?.mode === 'feed') return
+    if (!gesture || !bundled || !allowSwipe || gesture.mode === 'game') {
+      post('play')
+      return
+    }
+    const start = gesture
+    if (start.play) return
+    start.play = true
+    setTimeout(() => {
+      if (gesture === start) commitPlay(start)
+    }, 260)
+  }
   let muted = true
   let paused = false
 
@@ -22,11 +43,16 @@
     claim(pointerId) {
       if (!gesture || gesture.id !== pointerId || gesture.mode === 'feed' || paused) return false
       gesture.mode = 'game'
+      commitPlay(gesture)
       return true
     },
     owns(pointerId) {return gesture?.id === pointerId && gesture?.mode === 'game'},
-    play: () => post('play'),
-    score: score => Number.isSafeInteger(score) && score >= 0 && post('score', { score }),
+    play,
+    score(score) {
+      if (!Number.isSafeInteger(score) || score < 0) return
+      commitPlay(gesture)
+      post('score', { score })
+    },
     on(type, callback) {
       const handler = e => callback(e.detail)
       events.addEventListener(type, handler)
@@ -46,6 +72,7 @@
       if (paused) gesture = null
       events.dispatchEvent(new CustomEvent('pause', { detail: paused }))
     } else if (type === 'slop:restart') {
+      gesture = null
       events.dispatchEvent(new Event('restart'))
     } else if (type === 'slop:hello') {
       post('bridge', { swipe: allowSwipe })
@@ -81,6 +108,7 @@
       const dy = (gesture.relative ? e.clientY : e.screenY) - gesture.y
       if (!gesture.mode && Math.max(Math.abs(dx), Math.abs(dy)) > 12) {
         gesture.mode = performance.now()-gesture.time < 260 && Math.abs(dy) > Math.abs(dx) * 1.45 ? 'feed' : 'game'
+        if (gesture.mode === 'game') commitPlay(gesture)
         if (gesture.mode === 'feed') {
           // Release held controls without dispatching a game tap on pointerup.
           const active = gesture
@@ -102,6 +130,7 @@
       if (!gesture || e.pointerId !== gesture.id) return
       const start = gesture
       gesture = null
+      if (e.type === 'pointerup') commitPlay(start)
       if (start.mode !== 'feed' || !e.isTrusted) return
       e.stopImmediatePropagation()
       suppressClick = true

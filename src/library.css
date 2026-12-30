@@ -3,11 +3,10 @@
 .library-head {display:flex;align-items:center;gap:16px;margin-bottom:32px}
 .library-head h1 {font-size:clamp(36px,4vw,50px);font-weight:820;letter-spacing:-.055em;margin-right:auto}
 .library-head .avatar {width:58px;height:58px}
-.library-head .mix-btn {gap:8px;min-height:46px}
+.library-head .generate-btn {gap:8px;min-height:46px}
 .game-actions {display:flex;align-items:center;gap:9px;flex:none}
-.library-head .quick-mix {padding-inline:14px}
 .library-head .game-actions+.search-box {min-width:0}
-.mix-btn svg{color:var(--accent)}
+.generate-btn svg{color:var(--accent)}
 .search-box {display:flex;align-items:center;gap:10px;width:min(40vw,345px);background:#ffffff0a;border:1px solid #ffffff11;border-radius:14px;
   min-height:46px;padding:0 15px;color:var(--muted)}
 .search-box:focus-within {border-color:#ccff38aa}
@@ -123,6 +122,10 @@
   .tile-bookmark{width:34px;height:34px;top:9px;right:9px}.tile-best{top:9px;left:9px;height:30px;font-size:11px;max-width:calc(100% - 56px);overflow:hidden}
 }
 @media(max-width:550px) {
+  .category-bar .category-open {flex:none;width:40px;min-height:40px;padding:0;gap:0}
+  .category-open span,.category-open svg:last-child {display:none}
+  .category-bar .category-open svg:first-child {width:19px;height:19px}
+  .category-bar .filters button {padding-inline:11px;gap:5px}
   .category-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
   .category-grid button {font-size:13px;gap:9px}
   .category-grid small {font-size:11px}
@@ -133,8 +136,8 @@
   .game-actions .game-label {display:none}
 }
 @media(max-width:365px) {
-  .library-head .quick-mix {padding-inline:10px}
-  .quick-mix svg {display:none}
+  .category-bar .filters {gap:5px}
+  .category-bar .filters button {padding-inline:8px;gap:4px}
 }
 @media(max-width:369px) {
   .library-results {gap:7px}
@@ -146,13 +149,11 @@
 }
 @media(max-width:319px) {
   .library-head:has(.search-box) h1 {font-size:28px}
-  .library-head .mix-btn {font-size:12px;gap:5px;padding-inline:8px}
+  .library-head .generate-btn {font-size:12px;gap:5px;padding-inline:8px}
   .library-results {font-size:12px;gap:4px}
   .library-results .library-random {width:33px}
   .library-pager button {width:34px}
   .library-pager label {min-width:62px;padding-inline:3px}
-  .category-bar .category-open {padding-inline:9px}
-  .category-open svg:first-child {display:none}
 }
 @media(max-height:500px) {.library-tools {position:relative}}
 @media(max-width:590px) {.tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 11px}.receipt-form .secondary{padding:0 13px}.receipt-heading{gap:7px;padding:13px}.status{font-size:12px}}

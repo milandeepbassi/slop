@@ -1,10 +1,11 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, Copy, Dices, History, Inbox, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sparkles, ThumbsUp, Trophy, X } from 'lucide-react'
+import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, Copy, Box, Users, Zap, History, Inbox, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sparkles, ThumbsUp, Trophy, X } from 'lucide-react'
 import { ProfilePanel, useProfile } from './Profile.jsx'
 import { Avatar, Cover, Dialog, Empty, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
 import { copyText, post, read, write } from './api.js'
 import { searchGames, simpleNumber } from './model.js'
-import { newMix, canMix } from '../mix/index.mjs'
+import {twoPlayer} from './matches.js'
+import {MatchList} from './Match.jsx'
 
 export function storeReceipt(receipt, submission) {
   const others = read('receipts',[]).filter(r => r.receipt !== receipt)
@@ -13,18 +14,21 @@ export function storeReceipt(receipt, submission) {
 function SubmissionList({submit,move,load,notify}) {
   const [items, setItems] = useState(() => read('receipts',[]))
   const [receipt, setReceipt] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(items.length > 0)
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
   async function refresh(event) {
     event?.preventDefault()
-    if (busy) return
+    if (event && busy) return
     setBusy(true)
     setError('')
     try {
       const code = event?.type === 'submit' && receipt.trim()
+      const published = item=>item.submission.status==='approved'
+      let changed = false
       if (code) {
         const {submission} = await post('/submissions/status',{receipt:code})
+        changed = submission.status==='approved' || items.some(item=>item.receipt===code && published(item))
         storeReceipt(code,submission)
         setSelected(code)
         setReceipt('')
@@ -36,10 +40,13 @@ function SubmissionList({submit,move,load,notify}) {
             return {receipt:item.receipt, submission:result.submission}
           } catch { return {...item,stale:true} }
         }))
+        changed = next.some((entry,i)=>published(entry)!==published(items[i]))
         setItems(next)
         write('receipts',next)
       }
-      await load(true)
+      // Pending or rejected submissions are private. Only a change in
+      // publication status can affect the public catalogue.
+      if (changed) await load(true)
     } catch (err) { setError(err.message) }
     finally { setBusy(false) }
   }
@@ -83,16 +90,18 @@ function SubmissionList({submit,move,load,notify}) {
 // genres, then spread originals and recent publications throughout Explore.
 function exploreOrder(games) {
   const highlights = new Set(['Horror','Adventure','Shooter'])
+  const front=games.filter(g=>g.spotlight).sort((a,b)=>a.spotlight-b.spotlight)
   const first = [], festival = [], originals = [], community = [], generated = []
   for (const game of games) {
+    if(game.spotlight)continue
     if (game.source === 'ai') generated.push(game)
     else if (game.source !== 'seed') community.push(game)
     else if (!game.id.startsWith('fest-')) originals.push(game)
-    else if (highlights.delete(game.category)) first.push(game)
+    else if (highlights.delete(game.category) || game.turns) first.push(game)
     else festival.push(game)
   }
-  if (!first.length && !festival.length) return games
-  const order = [...first]
+  if (!first.length && !festival.length && !front.length) return games
+  const order = [...front.slice(0,6),...first,...front.slice(6)]
   for (let i = 0; order.length < games.length; i++) {
     if (originals[i]) order.push(originals[i])
     if (community[i]) order.push(community[i])
@@ -102,18 +111,32 @@ function exploreOrder(games) {
   return order
 }
 
+const collections=[
+  {name:'3D',match:g=>g.render==='webgl' && !g.liteMode,icon:Box},
+  {name:'2 players',match:twoPlayer,icon:Users},
+  {name:'Quick play',match:g=>g.quick,icon:Zap},
+]
+function inGroup(game,genre){
+  const group=collections.find(item=>item.name===genre)
+  return group ? group.match(game) : game.category===genre
+}
 function Categories({games,matches,genre,choose}) {
   const [open,setOpen] = useState(false)
   const active = useRef(null)
   const samples = useMemo(() => {
     const byCategory = new Map()
+    for(const group of collections){
+      const example=games.find(group.match)
+      if(example)byCategory.set(group.name,example)
+    }
     for (const game of games) if (!byCategory.has(game.category)) byCategory.set(game.category,game)
     return byCategory
   },[games])
   const counts = new Map([['',matches.length]])
   for (const g of matches) counts.set(g.category,(counts.get(g.category) || 0) + 1)
   const tags = Array.from(samples.keys()).sort((a,b) => a.localeCompare(b,'en'))
-  const quick = new Set(['Horror','Adventure','Shooter','Sports','Racing','Puzzle','Arcade','Action','Strategy',...tags])
+  for(const group of collections)counts.set(group.name,matches.filter(group.match).length)
+  const quick = new Set([...collections.map(group=>group.name),'Horror','Adventure','Shooter','Sports','Racing','Puzzle','Arcade','Action','Strategy',...tags])
   const choices = ['',...Array.from(quick).filter(tag => samples.has(tag))]
   function changeWithKeys(event) {
     if (event.altKey || event.ctrlKey || event.metaKey) return
@@ -144,14 +167,14 @@ function Categories({games,matches,genre,choose}) {
     return () => observer.disconnect()
   },[genre])
   return <div className="category-bar">
-    <button className="secondary category-open" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-      <LayoutGrid size={17}/>Categories<ChevronDown size={15}/>
+    <button className="secondary category-open" aria-label="Categories" title="Categories" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <LayoutGrid size={17}/><span>Categories</span><ChevronDown size={15}/>
     </button>
     <div className="filters" role="toolbar" aria-label="Categories" onKeyDown={changeWithKeys}>
       {choices.map(tag =>
         <button key={tag} ref={tag === genre ? active : null} tabIndex={tag === genre ? 0 : -1}
           onClick={() => choose(tag === genre ? '' : tag)} aria-pressed={genre === tag}>
-          {tag || 'All games'}{tag && tag === genre && <X size={14}/>}
+          {collections.map(({name,icon:Glyph})=>tag===name && <Glyph key={name} size={15}/>)}{tag || 'All games'}{tag && tag === genre && <X size={14}/>}
         </button>)}
     </div>
     {open && <Dialog title="Categories" className="category-sheet" close={() => setOpen(false)}>
@@ -194,7 +217,7 @@ const Tile = React.memo(function Tile({game:g,best,ready,move,toggle}) {
     <button className="open-tile" aria-label={'Play ' + g.title} onClick={() => move(g.id)}>
       {ready && <Cover game={g}>
         <span className="tile-shade"/>
-        <span className="tile-copy"><span>{g.category}</span><strong>{g.title}</strong><small>{g.creator}</small></span>
+        <span className="tile-copy"><span>{g.category}{twoPlayer(g)?' · 2 players':g.render==='webgl' && !g.liteMode?' · 3D':''}</span><strong>{g.title}</strong><small>{g.creator}</small></span>
         <Play className="play-pop" fill="currentColor"/>
         {best > 0 && <span className="tile-best"><Trophy size={14}/>{simpleNumber(best)}</span>}
       </Cover>}
@@ -229,7 +252,7 @@ function Tiles({games,bests,move,toggle}) {
   </div>
 }
 
-export default function Library({page,games,bests,recents,move,toggle,navigate,initialMode,prompt,checkingBudget,...rest}) {
+export default function Library({page,games,bests,recents,move,toggle,navigate,initialMode,prompt,visitMatch,hydrated,...rest}) {
   const scroll = useRef(null)
   const search = useRef(null)
   const {profile}=useProfile()
@@ -253,7 +276,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
       const byId = new Map(games.map(g => [g.id,g]))
       return recents.map(id => byId.get(id)).filter(Boolean)
     }
-    return genre ? matches.filter(g => g.category === genre) : matches
+    return genre ? matches.filter(g => inGroup(g,genre)) : matches
   },[games,matches,genre,mine,mode,recents,saved,profile])
   const pages = Math.max(1,Math.ceil(list.length / PAGE_SIZE))
   const index = Math.min(position,pages - 1)
@@ -296,13 +319,11 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
       <header className="library-head">
         {mine && <Avatar/>}
         <h1>{mine ? 'You' : saved ? 'Saved' : 'Explore'}</h1>
-        {explore && (prompt ? <div className="game-actions">
-          {canMix && <button className="secondary mix-btn quick-mix" aria-label="Play Slop Mix" title="Play Slop Mix"
-            onClick={()=>play(newMix())}><Dices size={18}/><span>Mix</span></button>}
-          <button className="secondary mix-btn" aria-label="Generate a game" aria-haspopup="dialog" onClick={prompt}>
+        {explore && prompt && <div className="game-actions">
+          <button className="secondary generate-btn" aria-label="Generate a game" aria-haspopup="dialog" onClick={prompt}>
             <Sparkles size={17}/><span>Generate<span className="game-label"> a game</span></span>
           </button>
-        </div> : canMix && <button className="secondary mix-btn" disabled={checkingBudget} onClick={()=>play(newMix())}><Dices size={19}/>Generate a game</button>)}
+        </div>}
         {explore && <div className="search-box" role="search"><Search size={20}/>
           <input aria-label="Search games or creators" placeholder="Search games or creators" type="text" ref={search} enterKeyHint="search"
             value={term} onChange={e => filter(e.target.value,genre)} onKeyDown={e => {
@@ -313,7 +334,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </div>}
         {mine && <button onClick={rest.submit} className="secondary"><Plus size={17}/>Submit a game</button>}
       </header>
-      {mine && <><ProfilePanel/><SiteCredit/></>}
+      {mine && <><ProfilePanel/><SiteCredit/><MatchList {...{games,visitMatch,hydrated}}/></>}
       {mine && <div className="filters" aria-label="Profile sections">
         {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}</button>)}
       </div>}

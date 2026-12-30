@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
-import { api, loadCatalog, post, read, sessionId, write } from './api.js'
+import {openingGame} from './order.js'
+import { api, availableGames, loadCatalog, post, read, sessionId, write } from './api.js'
 import { routeFrom } from './model.js'
-import { mixGame, newMix, parseMix, canMix } from '../mix/index.mjs'
+import { mixGame, parseMix } from '../mix/index.mjs'
 import { useFeed } from './useFeed.js'
 import { Empty, Spinner, TopBar } from './ui.jsx'
 import Feed from './Feed.jsx'
@@ -13,23 +14,26 @@ import Comments from './Comments.jsx'
 import Submit from './Submit.jsx'
 import {CreateDialog, GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
 import {HomeScreenCard, HomeScreenSteps, useHomeScreen} from './HomeScreen.jsx'
+import Match, {Invite} from './Match.jsx'
+import {matchId, matchPath, rememberMatch, twoPlayer} from './matches.js'
 
 const initial = routeFrom(location.pathname, location.search)
-if(initial.mix && canMix) {
-  initial.id=newMix()
-  history.replaceState({},'','/g/'+initial.id)
-}
+if(location.pathname==='/mix') history.replaceState({},'','/')
 const initialPage = initial.modal ? 'feed' : initial.page
 const getRoute = () => routeFrom(location.pathname, location.search)
 const link = (page,id) => page === 'feed' ? (id ? '/g/' + id : '/') : '/' + page
-const bundled = __SLOP_BUNDLED__.map(g=>({...g,source:'seed',likeCount:0,playCount:0,liked:false,saved:false}))
+const bundled = availableGames({games:__SLOP_BUNDLED__}).games.map(g=>({...g,source:'seed',likeCount:0,playCount:0,liked:false,saved:false}))
 // Boot local games from the JS bundle. The API request only hydrates
 // community entries and counts. It never has to delay the first frame.
-const instant = initialPage==='feed' && !initial.missing && (!initial.id || parseMix(initial.id) || bundled.some(g=>g.id===initial.id))
+const instant = initialPage==='feed' && !initial.missing && !initial.invite && (!initial.id || parseMix(initial.id) || bundled.some(g=>g.id===initial.id))
+
+const visits=read('openings',[])
+const home = instant && !initial.id && !initial.modal
+const start = home ? openingGame(bundled,visits,read('recents',[])) : initial.id || bundled[0]?.id
 
 export default function App() {
   const [games, setGames] = useState(instant ? bundled : [])
-  const [current, setCurrent] = useState(initial.id || bundled[0]?.id)
+  const [current, setCurrent] = useState(start)
   const selected = useRef(current)
   selected.current=current
   const [page, setPage] = useState(initialPage)
@@ -40,6 +44,7 @@ export default function App() {
   promptVisible.current=modal==='prompt'
   const [shareScore, setShareScore] = useState(null)
   const [target, setTarget] = useState(initial.target)
+  const [invite,setInvite]=useState({id:initial.invite,gameId:initial.id})
   const [muted, setMuted] = useState(() => read('muted',true) !== false)
   const [loading, setLoading] = useState(!instant)
   const [failure, setFailure] = useState('')
@@ -91,7 +96,10 @@ export default function App() {
       if (first.current) {
         const broken = initial.missing || (initial.id && !result.games.some(x => x.id === initial.id))
         if (broken) {
-          notify('That game is unavailable. Showing the feed.', AlertTriangle)
+          setInvite({})
+          notify(result.unsupported?.includes(initial.id)
+            ? 'This game needs WebGL 2. Try the other games in the feed.'
+            : 'That game is unavailable. Showing the feed.', AlertTriangle)
           history.replaceState({}, '', '/')
           setTarget(0)
         }
@@ -119,6 +127,10 @@ export default function App() {
     notify(message || 'That game is no longer available.', AlertTriangle)
   },[notify])
   useEffect(() => {
+    if(home && bundled.some(g=>g.opening && g.id===start)){
+      const previous=Array.isArray(visits)?visits:[]
+      write('openings',[start,...previous.filter(id=>id!==start)].slice(0,20))
+    }
     hydrated.current = load(instant)
     const update = () => {
       if (!document.hidden && Date.now() - lastLoaded.current > 30000) load(true)
@@ -140,6 +152,7 @@ export default function App() {
       setModal(route.modal)
       setPage(route.page)
       setTarget(route.target)
+      setInvite({id:route.invite,gameId:route.id})
       if (route.id) setCurrent(route.id)
     }
     addEventListener('popstate',pop)
@@ -160,6 +173,7 @@ export default function App() {
     if (!id) return
     setReadyGame(ready=>ready?.game.id===id ? null : ready)
     setCurrent(id)
+    setInvite({})
     setModal(null)
     setTarget(0)
     setPage('feed')
@@ -167,6 +181,21 @@ export default function App() {
     if (location.pathname === '/' || location.pathname.startsWith('/g/')) history.replaceState({},'',link('feed',id))
     else history.pushState({},'',link('feed',id))
   },[])
+  function visitMatch(gameId,id,created) {
+    if(!matchId.test(id)||!games.some(g=>g.id===gameId && twoPlayer(g)))return
+    if(created)rememberMatch(created)
+    history.pushState({friend:true},'',matchPath(gameId,id))
+    setPage('feed')
+    setModal(null)
+    setNotice(null)
+    setCurrent(gameId)
+    setTarget(0)
+    setInvite({id,gameId,created})
+  }
+  function leaveMatch(){
+    if(history.state?.friend)history.back()
+    else move(game.id)
+  }
   async function generate(idea,changing) {
     const entry=await generation.requestGame(idea,changing)
     if(!entry)return
@@ -265,6 +294,13 @@ export default function App() {
   const create=budget===null ? null : ()=>open('create')
   const homeScreen=useHomeScreen(open)
   const NoticeIcon = notice?.icon
+  const inviteDialog=game && modal==='invite' && twoPlayer(game) &&
+    <Invite {...{game,hydrated,visitMatch}} close={closeModal}/>
+  if(page==='feed' && !loading && !failure && invite.id && game?.id===invite.gameId && twoPlayer(game))return <>
+    <Match key={invite.id} {...{game,hydrated,muted,changeSound,recordPlay}} id={invite.id} created={invite.created}
+      back={leaveMatch} again={()=>open('invite')} dialog={!!modal}/>
+    {inviteDialog}
+  </>
   return <>
     <TopBar page={page} change={navigate} submit={() => submit()} create={create}/>
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
@@ -274,15 +310,16 @@ export default function App() {
         swiped={homeScreen.swiped} recordPlay={id=>{recordPlay(id);homeScreen.played()}}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
-      {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt}} checkingBudget={budget===undefined} initialMode={libraryMode}/>}
+      {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt,visitMatch,hydrated}} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
     {modal === 'create' && <CreateDialog {...{budget,prompt,open}} submit={()=>submit()} close={closeModal}/>}
     {modal === 'homescreen' && <HomeScreenSteps close={closeModal}/>}
-    {modal === 'budget' && <GenerationDialog {...{budget,move,prompt}} close={closeModal}/>}
+    {modal === 'budget' && <GenerationDialog {...{budget,prompt}} close={closeModal}/>}
     {modal === 'prompt' && <PromptDialog {...{generation,generate,change}} close={closeModal}/>}
-    {game && modal && !['submit','create','homescreen','comments','budget','prompt'].includes(modal) && <GameDialogs key={modal} {...{game,games,play,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
+    {inviteDialog}
+    {game && modal && !['submit','create','homescreen','comments','budget','prompt','invite'].includes(modal) && <GameDialogs key={modal} {...{game,games,play,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
     {readyGame && !modal && !notice && games.some(g=>g.id===readyGame.game.id) &&
       <GameReady {...readyGame} play={move} dismiss={()=>setReadyGame(null)}/>}
     {homeScreen.asking && game && page==='feed' && !modal && !notice && !readyGame && <HomeScreenCard {...homeScreen}/>}

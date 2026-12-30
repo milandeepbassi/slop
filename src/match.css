@@ -1,0 +1,61 @@
+.match-empty,.match-shell {display:grid;place-content:center;height:100dvh}
+.match-shell {position:relative;isolation:isolate;overflow:hidden}
+.match-art {position:absolute;inset:-8%;z-index:-1;background-position:center;background-size:cover;filter:blur(90px) saturate(1.4);opacity:.25}
+.match-stage {
+  --t:0px;--b:0px;
+  width:min(100vw,calc((100dvh - 44px)*.584));height:min(calc(100dvh - 44px),1020px);
+  max-width:580px;min-width:min(100vw,310px);
+  position:relative;overflow:hidden;border-radius:24px;box-shadow:0 24px 88px #0006;
+  background:var(--base);isolation:isolate
+}
+.match-stage iframe,.match-load {display:block;position:absolute;inset:0;border:0;width:100%;height:100%;touch-action:none}
+.match-load {background:var(--base);display:grid;place-items:center}
+.match-head,.match-footer {
+  position:absolute;left:0;right:0;pointer-events:none;display:flex;align-items:center;color:white;
+}
+.match-head {top:0;gap:5px;background:linear-gradient(#05050ac7,transparent);padding:calc(var(--t) + 10px) 12px 20px}
+.match-head button,.match-footer button {pointer-events:auto}
+.match-head .icon-btn,.match-footer .icon-btn {border-radius:50%;width:37px;height:37px;flex:none;background:#0c0d10a0;
+  backdrop-filter:blur(12px);border:1px solid #ffffff27}
+.match-title {min-width:0;font-family:var(--display);letter-spacing:-.03em;font-size:18px;font-weight:750;text-align:left;
+  margin:0 auto 0 5px;text-shadow:0 1px 4px #0009;line-height:1.4}
+.match-footer {bottom:0;justify-content:space-between;gap:8px;background:linear-gradient(transparent,#080813db 35%,#080811fa);
+  padding:27px 15px calc(var(--b) + 12px)}
+.match-status {min-width:0;display:grid;gap:2px}
+.match-status strong {display:flex;align-items:center;gap:7px;font-size:16px;letter-spacing:-.035em}
+.match-status i {display:block;width:8px;height:8px;border-radius:50%;background:#ffd579;flex:none}
+.match-status i[data-active=true] {background:var(--accent)}
+.match-status span {font-size:12px;line-height:1.28;color:#ededf3;letter-spacing:-.01em}
+.match-footer .primary,.match-buttons button {min-height:40px;border-radius:999px;flex:none;padding:0 14px;font-size:13px}
+.match-retry {position:absolute;z-index:2;left:15px;right:15px;top:calc(65px + var(--t));display:flex;align-items:center;
+  justify-content:center;gap:8px;text-align:left;background:#4c1f32f5;font-size:13px;font-weight:650;padding:13px;border-radius:14px}
+.match-link {background:var(--base);padding:12px;border:1px solid var(--line);border-radius:12px;font-size:16px;display:block;width:100%}
+.match-buttons {display:flex;gap:10px}
+.match-buttons button {flex:1}
+.invite-preview,.match-track button {display:flex;gap:14px;align-items:center;text-align:left}
+.invite-preview .cover {flex:none;height:100px;width:77px;border-radius:13px;overflow:hidden}
+.invite-preview strong {font-size:20px;line-height:1.1;letter-spacing:-.04em;font-family:var(--display)}
+.invite-preview p {margin-top:6px;font-size:14px;line-height:1.4;color:var(--soft)}
+.recent-matches {margin:20px 0 22px}
+.recent-matches h2 {font-size:19px;margin-bottom:12px}
+.match-track {display:flex;overflow:auto;padding-bottom:7px;gap:10px;scrollbar-width:thin;scrollbar-color:var(--raised) transparent}
+.match-track button {gap:10px;background:var(--raised);border-radius:13px;padding:8px 16px 8px 8px;flex:none;max-width:220px}
+.match-track .cover {width:42px;height:53px;flex:none;border-radius:8px}
+.match-track strong {font-size:14px;display:block;letter-spacing:-.03em}
+.match-track button>span {min-width:0}
+.match-track small {display:block;font-size:12px;margin-top:4px;color:var(--muted)}
+.match-track small[data-active=true] {color:var(--accent)}
+.match-track button:focus-visible{outline-offset:-2px}
+@media(max-width:600px) and (orientation:portrait){
+  .match-stage {width:100vw;height:100dvh;border-radius:0;--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px)}
+}
+@media(max-height:660px){
+  .match-head {padding:calc(var(--t) + 6px) 8px 14px}
+  .match-title {font-size:15px}
+  .match-head .icon-btn {height:34px;width:34px}
+  .match-footer {padding:16px 11px calc(var(--b) + 7px)}
+  .match-status span {font-size:11px}
+}
+@media(orientation:landscape) and (max-height:550px){
+  .match-stage {height:100dvh;border-radius:0;min-width:0;width:min(100vw, max(295px,65dvh))}
+}

@@ -1,6 +1,6 @@
 # Eight starter games
 
-Every fresh install comes with these eight games. The public arcade loads 1,100 additional games from separate storage. That collection includes the next 100 originals and a further 1,000 across 22 categories. Their source files and covers are outside the app build.
+Every fresh install comes with these eight games. The public arcade loads a larger collection from separate storage, including 3D games, quick challenges and additional two-player games. Those game files and covers are outside the app build.
 
 | Game | First move | Link |
 | --- | --- | --- |
@@ -13,6 +13,6 @@ Every fresh install comes with these eight games. The public arcade loads 1,100 
 | [Nova Swarm](../public/games/nova/index.html) | Drag to steer. Your ship fires automatically. | `/g/nova` |
 | [Pocket Putt](../public/games/putt/index.html) | Tap a target or hold to adjust power. Release to putt. | `/g/putt` |
 
-[Slop Mix](../mix/) also makes playable variations on your device. [Studio](generation.md) can design games in the background or turn a player’s idea into a new game when you enable it.
+**Pocket Putt** includes [asynchronous matches](turns.md). Old [Slop Mix](../mix/) links and bookmarks still open, but swiping no longer creates a new variation. [Studio](generation.md) can design games in the background or turn a player’s idea into a new game when you enable it.
 
 Use the [creator guide](creators.md) to submit a game. See [Contributing](../CONTRIBUTING.md) to suggest a change to the app or a starter game.
