@@ -2,13 +2,19 @@
 
 # Slop
 
-**A free, swipeable arcade. Every swipe lands you in a game you can play.**
+**TikTok, but every swipe is a game you can play. Free, open source and built by prompting ChatGPT.**
 
-Steer through traffic, stack a burger or clear a miniature golf course. Slop is a free, swipeable arcade for phones and browsers. Play without an account or an install. The live feed starts with **1,108 games**, then adds AI designs and fresh Slop Mix challenges.
+**[Play Slop](https://slop.tradingstack.co.uk/)**　·　[Read the prompts](docs/build-chat.md)　·　[Host your own](#run-your-own-arcade)　·　[Submit a game](https://slop.tradingstack.co.uk/submit)
 
-This repository includes the app and [eight starter games](docs/games.md). The live arcade loads the other 1,100 from separate storage, so a fork starts small and has its own library.
+It started with one message:
 
-**[Play Slop](https://slop.tradingstack.co.uk/)**　·　[Try Slop Mix](https://slop.tradingstack.co.uk/mix)　·　[Play the first AI game](https://slop.tradingstack.co.uk/g/ai-021a2f6e144715d449f61e12)　·　[Submit yours](https://slop.tradingstack.co.uk/submit)　·　[Read the build chat](docs/build-chat.md)　·　[Get the prompt JSON](https://raw.githubusercontent.com/milandeepbassi/slop/main/docs/prompts.json)
+> Imagine Instagram Reels or TikTok, but for vibe coded slop games. That's it
+
+About three hours later, using Astra, there were **1,108 games**. The first eight took under an hour. You don't need an account or an install to play.
+
+- **Describe a game and AI designs it.** Claim a username, type an idea and play the result.
+- **See how it was made.** The [edited build chat](docs/build-chat.md) has 27 of the prompts, also as [JSON](https://raw.githubusercontent.com/milandeepbassi/slop/main/docs/prompts.json).
+- **Run your own.** This repository has the whole app and [eight starter games](docs/games.md). The live arcade loads the other 1,100 from separate storage, so your copy starts small and builds its own library.
 
 ## Start with a game
 
