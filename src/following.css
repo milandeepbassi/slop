@@ -20,3 +20,12 @@
   .player-page .player-title {flex:1 1 0}
   .player-page .follow {flex:1 0 100%}
 }
+/* Slop's own games keep the credit, Follow and Remix on one line beside Swipe up. */
+.follow-plus {display:none}
+@media(max-width:760px){
+  .meta-line .follow-small,.meta-line .follow-small.on {min-width:28px;min-height:28px;padding:0}
+  .meta-line .follow-plus {display:block}
+  .meta-line .follow-small span {display:none}
+}
+@media(max-width:385px){.mobile-meta .meta-line {gap:5px}.mobile-meta .meta-line .change-buttons svg {display:none}}
+@media(max-width:350px){.mobile-meta .meta-line .avatar {display:none}.mobile-meta .meta-line .change-buttons button {padding-inline:9px}}

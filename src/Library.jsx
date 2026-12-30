@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, Copy, Box, Users, Zap, History, Inbox, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sparkles, ThumbsUp, Trophy, X } from 'lucide-react'
 import { ProfilePanel, useProfile } from './Profile.jsx'
-import { Avatar, Cover, Dialog, Empty, FollowContext, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
+import { Avatar, Cover, Dialog, Empty, FollowContext, ErrorNote, Spinner } from './ui.jsx'
 import { copyText, post, read, write } from './api.js'
 import { searchGames, simpleNumber } from './model.js'
 import {twoPlayer} from './matches.js'
@@ -338,7 +338,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </div>}
         {mine && <button onClick={rest.submit} className="secondary"><Plus size={17}/>Submit a game</button>}
       </header>
-      {mine && <><ProfilePanel/><SiteCredit/><MatchList {...{games,visitMatch,hydrated}}/></>}
+      {mine && <><ProfilePanel/><MatchList {...{games,visitMatch,hydrated}}/></>}
       {mine && <div className="filters" aria-label="Profile sections">
         {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}{key==='following' && fresh > 0 && <span className="fresh-count" aria-label={fresh+' new'}>{fresh}</span>}{key==='created' && creating && <Spinner label=" (one being made)"/>}</button>)}
       </div>}

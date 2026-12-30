@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, ChevronRight, ChevronsUp, Globe, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react'
-import { Actions, Brand, Cover, Creator, IconBtn, SiteCredit, Swiping } from './ui.jsx'
+import { Actions, Brand, Cover, Creator, IconBtn, Swiping } from './ui.jsx'
 import { advanceWheel, around, simpleNumber, swipeDirection } from './model.js'
 import { Player, toFrame } from './Player.jsx'
 import { ChangeButtons, GenerationButton } from './Generation.jsx'
@@ -32,7 +32,6 @@ function Details({game,best,open,toggle,budget}) {
       {best > 0 && <div className="personal-best"><Trophy size={16}/><span>Best {simpleNumber(best)}</span></div>}
     </div>
     <GenerationButton {...{budget,open}}/>
-    <SiteCredit/>
   </section>
 }
 
@@ -305,7 +304,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
             {twoPlayer(game) && !beat && <InviteButton open={open}/>}
             {game.id.startsWith('fest-') && !beat && !twoPlayer(game) && <span className="touch-hint" data-swipe>{game.action}</span>}
             <button className="meta-title" data-swipe onClick={() => open('info')}>{game.title}</button>
-            {game.source==='seed' ? <div className="meta-line"><SiteCredit compact/><ChangeButtons {...{game,budget,open}}/></div>
+            {game.source==='seed' ? <div className="meta-line"><Creator game={game} full/><ChangeButtons {...{game,budget,open}}/></div>
               : <><Creator game={game} full/><ChangeButtons {...{game,budget,open}}/></>}
           </div>
         </div>

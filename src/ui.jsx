@@ -1,15 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef } from 'react'
-import { ArrowLeft, ArrowUpRight, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle, Trophy, UserPlus } from 'lucide-react'
+import { ArrowLeft, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle, Trophy, UserPlus } from 'lucide-react'
 import './following.css'
-
-export function SiteCredit({compact=false}) {
-  return <div className={'site-credit'+(compact?' compact':'')}>
-    {!compact && <span>Slop by</span>}
-    <a href="https://x.com/milanbassi" target="_blank" rel="noopener noreferrer" aria-label="Slop by @milanbassi on X">@milanbassi<ArrowUpRight size={13}/></a>
-    <span aria-hidden="true">·</span>
-    <a href="https://github.com/milandeepbassi/slop" target="_blank" rel="noopener noreferrer" aria-label="Slop on GitHub">GitHub<ArrowUpRight size={13}/></a>
-  </div>
-}
 
 export function Brand({ onClick }) {
   return <a className="brand" href="/" aria-label="Slop home" onClick={e => {
@@ -87,21 +78,23 @@ export function FollowButton({name,small=false,following}) {
   const on=follow.ready && follow.user ? follow.names.has(name) : !!following
   return <button type="button" data-swipe className={'follow '+(small ? 'follow-small' : on ? 'secondary' : 'primary')+(on ? ' on' : '')}
     aria-label={(on ? 'Unfollow @' : 'Follow @')+name} onClick={()=>follow.toggle(name,!on)}>
-    {on ? <Check size={small ? 13 : 17} strokeWidth={3}/> : !small && <UserPlus size={17}/>}{on ? !small && 'Following' : 'Follow'}
+    {on ? <Check size={small ? 13 : 17} strokeWidth={3}/> : !small && <UserPlus size={17}/>}{!on && small && <Plus className="follow-plus" size={15} strokeWidth={3}/>}{on ? !small && 'Following' : <span>Follow</span>}
   </button>
 }
+// Slop's own games belong to the person behind it.
+export const makerOf = game => game.owner || (game.source === 'seed' ? 'milanbassi' : null)
 
 export function Creator({ game, full = false }) {
+  const maker = makerOf(game)
   const by = <>
-    {full && <Avatar kind={game.owner || game.source === 'community' ? 'player' : 'slop'} color={game.color}/>}
-    <span className="one-line">{game.owner && full ? game.remixOf ? 'Remixed by ' : 'Made by ' : ''}{game.creator}</span>
+    {full && <Avatar kind={maker || game.source === 'community' ? 'player' : 'slop'} color={game.color}/>}
+    <span className="one-line">{maker && full ? game.remixOf ? 'Remixed by ' : 'Made by ' : ''}{maker ? '@' + maker : game.creator}</span>
   </>
   return <span className="creator">
-    {game.owner ? <PlayerLink name={'@' + game.owner}>{by}</PlayerLink> : by}
-    {game.source === 'seed' && full && <span className="verified" aria-label="Slop original"><Check size={10} strokeWidth={4}/></span>}
+    {maker ? <PlayerLink name={'@' + maker}>{by}</PlayerLink> : by}
     {game.source === 'mix' && full && <Sparkles size={15} color="#ccff38" aria-label="Generated on this device"/>}
     {game.source === 'ai' && full && <Sparkles size={15} color="#ccff38" aria-label="AI design"/>}
-    {game.owner && full && <FollowButton name={game.owner} small/>}
+    {maker && full && <FollowButton name={maker} small/>}
   </span>
 }
 
