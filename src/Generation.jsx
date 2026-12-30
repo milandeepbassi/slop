@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react'
 import {ArrowRight, Sparkles, Dices, Play, X, WandSparkles} from 'lucide-react'
-import {api} from './api.js'
+import {api, read, write} from './api.js'
 import {Cover, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
 import {simpleNumber} from './model.js'
@@ -134,6 +134,9 @@ export function PromptDialog({generation,generate,close}) {
   const {profile,ready}=useProfile()
   const {budget,creating,error,clearError,refresh}=generation
   const [idea,setIdea]=useState('')
+  const provider=budget?.provider || 'an AI provider'
+  // Ask again if the arcade starts using a different company.
+  const [agreed,setAgreed]=useState(()=>read('aiConsent',null)===provider)
   const input=useRef(null)
   const unavailable=!budget?.prompts ? 'AI generation is unavailable right now.' :
     budget.offline ? 'Reconnect to generate a game.' : stopped[budget.state]
@@ -182,9 +185,14 @@ export function PromptDialog({generation,generate,close}) {
           <WandSparkles size={15}/>Use example</button> : <button className="text-link prompt-clear"
             onClick={()=>{edit('');input.current.focus()}}><X size={15}/>Clear</button>}
       </div>
-      <p id="prompt-privacy" className="subtle">The AI provider sees your prompt. Your game is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}.</p>
+      <p id="prompt-privacy" className="subtle">Leave out personal details. Your game is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}.</p>
+      <label className="check-choice"><input type="checkbox" checked={agreed} onChange={e=>{
+          setAgreed(e.target.checked)
+          write('aiConsent',e.target.checked ? provider : null)
+        }}/><span>Send my idea to {provider} to make the game. <a href="/privacy.html#ai">How it’s used</a></span>
+      </label>
       <ErrorNote message={error || unavailable}/>
-      <button className="primary" disabled={!ready || !idea.trim() || !!unavailable} onClick={()=>generate(idea)}>
+      <button className="primary" disabled={!agreed || !ready || !idea.trim() || !!unavailable} onClick={()=>generate(idea)}>
         <Sparkles size={18}/>Generate
       </button>
     </div>}

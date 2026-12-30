@@ -1,8 +1,8 @@
 import {profileStore} from './profiles.mjs'
 import {ApiError,invalid} from './validation.mjs'
 
-const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
-export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:12}
+const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate|delete))?$/
+export const accountHourly={claim:8,login:40,rotate:12,logout:60,delete:6,prompt:12}
 const who=p=>p?{username:p.username}:null
 
 // A profile session is independent of the anonymous visitor cookie. In
@@ -30,6 +30,7 @@ export function accountSession(db,headers,secure) {
     const result=action==='claim'? await profiles.claim(json.username,cookie,secure)
       :action==='login'? await profiles.login(json.username,json.code,cookie,secure)
       :action==='rotate'? await profiles.rotate(cookie,secure)
+      :action==='delete'? await profiles.remove(cookie,secure)
       :await profiles.logout(cookie,secure)
     setCookie(result.cookie)
     return [{profile:who(result.profile),...(result.code?{code:result.code}:{})},action==='claim'?201:200]

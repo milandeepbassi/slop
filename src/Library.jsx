@@ -5,6 +5,7 @@ import { Avatar, Cover, Dialog, Empty, ErrorNote, SiteCredit, Spinner } from './
 import { copyText, post, read, write } from './api.js'
 import { searchGames, simpleNumber } from './model.js'
 import { newMix, canMix } from '../mix/index.mjs'
+import { unblock, useBlocked } from './blocks.js'
 
 export function storeReceipt(receipt, submission) {
   const others = read('receipts',[]).filter(r => r.receipt !== receipt)
@@ -229,6 +230,15 @@ function Tiles({games,bests,move,toggle}) {
   </div>
 }
 
+function Blocked() {
+  const blocked = useBlocked()
+  if (!blocked.length) return null
+  return <details className="blocked-list"><summary>Blocked players ({blocked.length})</summary>
+    <ul>{blocked.map(name => <li key={name}><span>@{name}</span>
+      <button className="text-link" aria-label={'Unblock @' + name} onClick={() => unblock(name)}>Unblock</button></li>)}</ul>
+  </details>
+}
+
 export default function Library({page,games,bests,recents,move,toggle,navigate,initialMode,prompt,checkingBudget,...rest}) {
   const scroll = useRef(null)
   const search = useRef(null)
@@ -313,7 +323,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </div>}
         {mine && <button onClick={rest.submit} className="secondary"><Plus size={17}/>Submit a game</button>}
       </header>
-      {mine && <><ProfilePanel/><SiteCredit/></>}
+      {mine && <><ProfilePanel/><Blocked/><SiteCredit full/></>}
       {mine && <div className="filters" aria-label="Profile sections">
         {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}</button>)}
       </div>}

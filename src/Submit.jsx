@@ -201,7 +201,7 @@ export default function Submit({close,status,draft}) {
         <label className="field"><span>How to play</span><input value={form.controls} name="controls" onChange={patch} placeholder="Hold to fly, release to fall." required maxLength={120}/></label>
         <CoverInput value={coverData} change={setCoverData} onBusy={setProcessing}/>
         <label className="check-choice"><input type="checkbox" required checked={permission} onChange={e => setPermission(e.target.checked)}/>
-          <span>I have permission to share this game. It’s free to play and works in portrait.</span>
+          <span>I have permission to share this game. It’s free to play, works in portrait and is suitable for ages 13 and up.</span>
         </label>
         <div ref={errorRef}><ErrorNote message={error}/></div>
         <button className="primary" disabled={!permission || !canPreview || busy || processing}>{busy ? <Spinner/> : <>Submit for review <ArrowRight size={17}/></>}</button>

@@ -1,12 +1,13 @@
 import React, { useEffect, useRef } from 'react'
 import { ArrowLeft, ArrowUpRight, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle } from 'lucide-react'
 
-export function SiteCredit({compact=false}) {
+export function SiteCredit({compact=false,full=false}) {
   return <div className={'site-credit'+(compact?' compact':'')}>
     {!compact && <span>Slop by</span>}
     <a href="https://x.com/milanbassi" target="_blank" rel="noopener noreferrer" aria-label="Slop by @milanbassi on X">@milanbassi<ArrowUpRight size={13}/></a>
     <span aria-hidden="true">·</span>
     <a href="https://github.com/milandeepbassi/slop" target="_blank" rel="noopener noreferrer" aria-label="Slop on GitHub">GitHub<ArrowUpRight size={13}/></a>
+    {full && <><span aria-hidden="true">·</span><a href="/privacy.html">Privacy and rules</a></>}
   </div>
 }
 

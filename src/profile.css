@@ -41,7 +41,7 @@
 .profile-sheet .profile-manage .body-copy {margin-bottom:5px}
 .profile-sheet .profile-manage .row-action {padding:16px 0 7px;min-height:48px;color:var(--ink)}
 .profile-sheet .profile-manage .row-action:last-child {color:#fbb4af}
-.profile-sheet .profile-manage .row-action:last-child svg {margin-left:0}
+.profile-sheet .profile-manage .row-action svg:first-child {margin-left:0}
 .profile-sheet .profile-confirm {display:grid;gap:9px}
 .profile-sheet .danger {background:#ffb3ad;color:#320907}
 @media(hover:hover){.profile-sheet .danger:hover:not(:disabled){background:#ffc2bb}}

@@ -10,6 +10,7 @@ const game={...meta,id:'ai-1234567890abcdef12345678',source:'ai',owner:profile.u
 const older={...game,id:'ai-000000000000000000000000',createdAt:'2026-06-01T00:00:00Z'}
 const other={...game,id:'ai-111111111111111111111111',owner:'someoneelse',creator:'@someoneelse'}
 const button=(page,name)=>page.getByRole('button',{name,exact:true})
+const consent=page=>page.getByRole('checkbox',{name:/Send my idea to OpenAI/})
 
 // Exercise the actual app, catalog and player with a local recipe. The paid
 // request is intercepted and only resolves once the test releases it.
@@ -17,7 +18,7 @@ const test=base.extend({
   studio:async({page},use)=>{
     const app=createArcade({port:0,dataDir:':memory:'})
     const home='http://127.0.0.1:'+(await app.listen()).port
-    const budget={visible:true,prompts:true,state:'ready',totalGames:2,
+    const budget={visible:true,prompts:true,provider:'OpenAI',state:'ready',totalGames:2,
       day:{games:1,limitMicros:8050000,remainingMicros:7900000},
       month:{games:2,limitMicros:250000000,remainingMicros:249950000}}
     const studio={home,budget,requests:[],profile,fail:null,done:false,catalogReads:0}
@@ -76,6 +77,8 @@ test('Explore lets players edit an example and publish once after claiming a use
   await expect(idea).toHaveValue(/bunny.*meteors.*bat/)
   const prompt=(await idea.inputValue()).replace('bunny','tiger')
   await idea.fill(prompt)
+  await expect(submit).toBeDisabled()
+  await consent(page).check()
   await submit.click()
   const claim=page.locator('dialog.profile-sheet[open]')
   await button(claim,'Close').click()
@@ -112,6 +115,7 @@ test.describe('Touch prompt',()=>{
     const prompt='Dodge ghosts in a haunted maze'
     const idea=page.getByLabel('Describe your game')
     await idea.fill(prompt)
+    await consent(page).check()
     await button(page,'Generate').tap()
     await expect(page.getByRole('alert')).toHaveText(studio.fail)
     await expect(idea).toHaveValue(prompt)
@@ -157,6 +161,7 @@ test('an expired session preserves the draft and never automatically retries',as
   studio.failStatus=401
   const idea=page.getByLabel('Describe your game')
   const prompt='Jump over moon craters'
+  await consent(page).check()
   await idea.fill('   ')
   await expect(button(page,'Generate')).toBeDisabled()
   await idea.fill(prompt)

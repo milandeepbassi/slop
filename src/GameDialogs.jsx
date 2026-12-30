@@ -1,11 +1,14 @@
 import React, { useState } from 'react'
-import { Copy, Flag, Gamepad2, Share2, Check, Trophy, Globe2, ChevronRight, Play } from 'lucide-react'
+import { Ban, Copy, Flag, Gamepad2, Share2, Check, Trophy, Globe2, ChevronRight, Play } from 'lucide-react'
 import { Cover, Creator, Dialog, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
 import { gameLink, copyText, post } from './api.js'
 import { simpleNumber } from './model.js'
+import { useProfile } from './Profile.jsx'
+import { block } from './blocks.js'
 import { GenerationButton } from './Generation.jsx'
 
 export default function GameDialogs({game,modal,close,open,best,notify,unavailable,budget}) {
+  const { profile } = useProfile()
   const [reason, setReason] = useState('Game won’t load')
   const [details, setDetails] = useState('')
   const [message, setMessage] = useState('')
@@ -93,6 +96,9 @@ export default function GameDialogs({game,modal,close,open,best,notify,unavailab
         </div></div>
       </>}
       <button className="row-action" onClick={() => open('report')}><Flag size={17}/><span>Report game</span><ChevronRight size={16}/></button>
+      {game.owner && game.owner !== profile?.username && <button className="row-action" onClick={() => {
+        block(game.owner);close();notify('@' + game.owner + ' blocked. Unblock from You.')
+      }}><Ban size={17}/><span>Block @{game.owner}</span></button>}
       <GenerationButton {...{budget,open}}/>
       <SiteCredit/>
     </div>

@@ -35,6 +35,7 @@ export function budgetConfig(env) {
 // one outstanding hold and the same publication and validation path.
 export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   const db=store.generationDb
+  const provider={anthropic:'Anthropic',bedrock:'Amazon Web Services'}[env.SLOP_AI_PROVIDER] || 'OpenAI'
   let config
   try {config=budgetConfig(env)} catch {}
   const show=env.SLOP_SHOW_BUDGET==='1' || env.SLOP_AI_ENABLED==='1'
@@ -69,7 +70,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       return {limitMicros,remainingMicros,heldMicros,games,resetAt}
     }
     return {visible:true,state,totalGames,day:safe(day),month:safe(month),
-      ...(requests && maxMicros>0 && {prompts:true})}
+      ...(requests && maxMicros>0 && {prompts:true,provider})}
   }
 
   async function notePlay() {
