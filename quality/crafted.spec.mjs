@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
 import {createArcade} from '../server/index.mjs'
-import {catcher,tarot} from './fixtures/crafted.mjs'
+import {catcher,shooter3d,tarot,tarot3d} from './fixtures/crafted.mjs'
 
 // Sample replies travel the real path: prompt, checks, storage, feed, frame.
 async function arcade(page,craft) {
@@ -114,4 +114,61 @@ test('a broken game offers a way out, and cannot freeze or read the page',async(
   const other=await arcade(page,{...tarot,code:'const g=start.constructor("return this")();function start(){g.document.title="x"}return {start,draw(){}}'})
   try {await expect(page.getByRole('heading',{name:'This game hit a bug'})).toBeVisible()}
   finally {await other.app.close()}
+})
+
+// Reads the scene's own canvas, which sits under the flat one.
+const colours=frame=>frame.locator('canvas[aria-hidden]').evaluate(scene=>new Promise(done=>requestAnimationFrame(()=>{
+  const c=document.createElement('canvas'),x=c.getContext('2d')
+  c.width=c.height=32
+  x.drawImage(scene,0,0,32,32)
+  const {data}=x.getImageData(0,0,32,32),seen=new Set()
+  for(let i=0;i<data.length;i+=4)seen.add((data[i]>>4)+','+(data[i+1]>>4)+','+(data[i+2]>>4))
+  done(seen.size)
+})))
+
+for(const [name,size] of [['phone',{width:390,height:844}],['desktop',{width:1366,height:768}]])
+test('a 3D card table can be played to the end on a '+name,async({page},info)=>{
+  await page.setViewportSize(size)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  const {app,frame,live}=await arcade(page,tarot3d)
+  const shot=async step=>info.attach(step,{body:await page.screenshot(),contentType:'image/png'})
+  const tap=async(x,y)=>{await page.mouse.click(...await spot(live,x,y));await page.waitForTimeout(900)}
+  try {
+    await expect(live).toBeVisible()
+    await expect.poll(()=>colours(frame)).toBeGreaterThan(8)
+    await begin(page,frame,live)
+    const status=()=>frame.locator('#status').textContent()
+    // Taps are ignored while a card moves, and slow machines draw few frames.
+    for(let round=0;round<8 && !/^Your reading/.test(await status());round++) {
+      await tap(180,440)
+      for(let i=0;i<3;i++)await tap(72+i*108,280)
+      if(round===2)await shot('spread')
+      await tap(180,557)
+    }
+    await expect(frame.locator('#status')).toContainText(/Your reading\. Past: .+Present: .+Future: /s)
+    expect(errors).toEqual([])
+  } finally {await app.close()}
+})
+
+test('a 3D game follows a drag, is listed as 3D and starts again cleanly',async({page})=>{
+  await page.setViewportSize({width:1366,height:768})
+  const probe=shooter3d.code.replace('start, update,','start, update, probe:0,').replace('S.text(String(score)','S.ctx.canvas.dataset.x=ship.position.x.toFixed(2);S.ctx.canvas.dataset.n=S.scene.children.length;S.text(String(score)')
+  const {app,frame,live}=await arcade(page,{...shooter3d,code:probe})
+  const flat=frame.locator('canvas[role=application]:visible'),x=async()=>Number(await flat.getAttribute('data-x'))
+  try {
+    await expect(live).toBeVisible()
+    await expect(page.getByText('Action · 3D')).toBeVisible()
+    const fresh=await flat.getAttribute('data-n')
+    await begin(page,frame,live)
+    await page.mouse.move(...await spot(live,180,440))
+    await page.mouse.down()
+    await page.mouse.move(...await spot(live,60,440),{steps:6})
+    await expect.poll(x).toBeLessThan(-1)
+    await page.mouse.move(...await spot(live,300,440),{steps:6})
+    await expect.poll(x).toBeGreaterThan(1)
+    await page.mouse.up()
+    await page.getByRole('button',{name:'Restart game',exact:true}).click()
+    await expect.poll(()=>flat.getAttribute('data-n')).toBe(fresh)
+  } finally {await app.close()}
 })

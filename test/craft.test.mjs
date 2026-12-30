@@ -1,10 +1,12 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {craftGame,craftInstructions,craftPoster,craftSchema,describeCraft,prepareCode,storedCraft,studioAPI} from '../server/gen/craft.mjs'
+import {readFile} from 'node:fs/promises'
+import {changeInstructions,craftGame,craftInstructions,craftPoster,craftSchema,describeCraft,prepareCode,sceneAPI,sourceCode,storedCraft,studioAPI} from '../server/gen/craft.mjs'
+import {threeNames} from '../server/gen/three-names.mjs'
 import {providerFor} from '../server/gen/providers.mjs'
 import {playerBrief} from '../server/gen/player-idea.mjs'
-import {generatedRecord} from '../server/validation.mjs'
-import {catcher,tarot} from '../quality/fixtures/crafted.mjs'
+import {generatedMetadata,generatedRecord} from '../server/validation.mjs'
+import {catcher,shooter3d,tarot,tarot3d} from '../quality/fixtures/crafted.mjs'
 
 const game='return {start(){},draw(){}}'
 
@@ -15,7 +17,7 @@ test('the longest player request fits the existing price ceiling',()=>{
       .prepare({schema:craftSchema,brief:playerBrief('飛'.repeat(240)),instructions:craftInstructions,effort:'low'})
     if(provider==='openai')assert.equal(job.maxMicros,16_384*8+9000*40)
   }
-  for(const name of studioAPI)assert.ok(craftInstructions.includes('S.'+name) || ['w','h'].includes(name),name)
+  for(const name of [...studioAPI,...sceneAPI])assert.ok(craftInstructions.includes('S.'+name) || ['w','h'].includes(name),name)
 })
 
 test('every loop gets a budget without changing what the code does',()=>{
@@ -60,9 +62,42 @@ test('display text and cover values are cleaned rather than wasting a finished g
 test('covers draw every shape as self-contained artwork',()=>{
   const every=craftSchema.properties.cover.items.properties.shape.enum
     .map((shape,i)=>({shape,x:50,y:10+i*18,w:20,h:15,angle:i*20,color:'#ff8800'}))
-  for(const recipe of [craftGame(tarot),craftGame(catcher),craftGame({...tarot,cover:every})])for(const wide of [false,true]) {
+  for(const recipe of [craftGame(tarot),craftGame(catcher),craftGame({...tarot,cover:every}),craftGame({...tarot3d,cover:every})])for(const wide of [false,true]) {
     const svg=craftPoster(recipe,wide)
     assert.match(svg,wide?/width="1200" height="630"/:/width="720" height="1080"/)
     assert.ok(!/href|<script|<style|<text|<image|<foreignObject|NaN|Infinity|undefined|url\((?!#g\d+\))/i.test(svg))
   }
+})
+
+test('3D code may use the scene and three.js, and only names the frame really has',async()=>{
+  const use=line=>line+';'+game
+  for(const line of ['S.mesh("ball",[1])','S.card("a","b")','new THREE.Vector3()','const {Color}=THREE']) {
+    prepareCode(use(line),'3d')
+    assert.throws(()=>prepareCode(use(line)),TypeError,line)
+  }
+  for(const line of ['new THREE.OrbitControls()','new THREE.TextureLoader()','new THREE.WebGLRenderer()','S.sprite()'])
+    assert.throws(()=>prepareCode(use(line),'3d'),TypeError,line)
+  assert.throws(()=>prepareCode(game,'4d'),TypeError)
+  // The vendored file is a classic script that sets one global.
+  const library=await readFile(new URL('../public/games/studio/three.js',import.meta.url),'utf8')
+  const THREE=new Function(library+';return THREE')()
+  assert.equal(THREE.REVISION,'180')
+  assert.deepEqual([...threeNames].filter(name=>!(name in THREE)),[])
+})
+
+test('the view decides how a game is stored, listed and changed',()=>{
+  for(const [data,view,render] of [[tarot3d,'3d','webgl'],[shooter3d,'3d','webgl'],[tarot,'2d'],[{...tarot,view:undefined},undefined]]) {
+    const craft=craftGame(data)
+    assert.equal(craft.view,view)
+    assert.deepEqual(storedCraft(JSON.parse(JSON.stringify(craft))),craft)
+    assert.deepEqual(craftGame({...craft,code:sourceCode(craft.code)}),craft)
+    const meta={id:'ai-'+'a'.repeat(24),...describeCraft(craft)},version='ai-'+'b'.repeat(24),remixOf='ai-'+'c'.repeat(24)
+    for(const links of [{},{version},{remixOf},{version,remixOf}]) {
+      const listed=generatedMetadata(generatedRecord({...meta,...links}))
+      assert.deepEqual([listed.render,listed.version,listed.remixOf],[render,links.version,links.remixOf])
+    }
+    assert.throws(()=>generatedRecord({...meta,render:'canvas'}))
+  }
+  assert.throws(()=>craftGame({...tarot,view:'vr'}),TypeError)
+  for(const text of Object.values(changeInstructions))assert.match(text,/rebuild it in 3D/)
 })

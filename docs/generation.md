@@ -5,7 +5,7 @@ Studio can request new game designs in the background. **Model calls cost money 
 There are two kinds of AI game:
 
 - **Scheduled games** use Slop's own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three arcade stages. Slop rejects code, URLs and unknown fields.
-- **Player prompts** become [crafted games](../server/gen/craft.mjs). The model writes the rules and drawing code for that idea, so a tarot prompt can deal and turn cards.
+- **Player prompts** become [crafted games](../server/gen/craft.mjs). The model writes the rules and drawing code for that idea, so a tarot prompt can deal and turn cards. They are 3D unless the player asks for 2D.
 
 ## Player prompts
 
@@ -13,17 +13,19 @@ Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in playe
 
 Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the checked game and the creator’s username.
 
+A 3D game draws with [three.js](../public/games/studio/three.js) in a scene that the studio frame lights, frames and scales. Its flat text and buttons sit on top. Players need WebGL 2, and the feed skips these games on devices without it. The recipe's `view` is `3d` or `2d`. Games made before 3D have none.
+
 Before publishing, the server parses the code, rejects syntax errors, unknown names and imports, and adds a limit to every loop. It cannot run the game or judge whether it is fun. The code runs only in the browser, inside the [studio frame](../public/games/studio/crafted.js). That frame is sandboxed with an opaque origin. Its policy blocks `eval`, and it cannot read the page, cookies or the API. Treat a crafted game like a community game: it is public immediately, and one report hides it until review. Failed attempts still cost money. Player requests pause after 12 failures in a UTC day, and scheduled games after three.
 Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
 
 ## Improve and remix
 
-Every AI game can be changed with another prompt, including older and scheduled ones that have no code. Those are rebuilt as crafted games.
+Every AI game can be changed with another prompt, including older and scheduled ones. Games made before 3D are rebuilt in 3D, unless the request asks to keep them 2D.
 
 - **Improve** is for the player who made the game. The new version replaces the old one, and keeps its name, address, votes, plays and comments. Each version stays in storage, so its creator can undo one improvement at a time for free.
 - **Remix** is for everyone. It publishes a new game under the remixer's username and credits the original. Later changes to either game do not affect the other.
 
-The model receives the player's text and the current game, without usernames. A larger game costs more to send, so each of these requests reserves its own maximum: at most $0.90 on the default OpenAI model. Actual usage is charged as usual. If the game is reported, undone or improved again while the model works, the improvement is discarded but its cost still counts.
+The model receives the player's text and the current game, without usernames. A larger game costs more to send, so each of these requests reserves its own maximum: at most $0.91 on the default OpenAI model. Actual usage is charged as usual. If the game is reported, undone or improved again while the model works, the improvement is discarded but its cost still counts.
 
 `POST /api/generation` accepts `{prompt}`, `{prompt, improve: id}`, `{prompt, remix: id}` or `{undo: id}`.
 
