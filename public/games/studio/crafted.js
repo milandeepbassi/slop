@@ -15,7 +15,7 @@
   let steps=0,clock=0,shaking=0,over=null,overAt=0
   let tweens=[],timers=[],motes=[],buttons=[],click=null,press=null
   let audio,master,stage
-  let slipped=false,failing=0,strikes=0
+  let slipped=null,failing=0,strikes=0
 
   function crash(error) {
     if(broken)return
@@ -42,14 +42,14 @@
     try {return run()} catch(error) {
       if(state==='idle'||steps>loopBudget||(input&&++strikes>4))return crash(error)
       if(!input&&!failing&&!slipped)console.warn('This game slipped:',error?.message||error)
-      slipped=true
+      slipped=error||Error('Unknown error')
     }
   }
   function settle(seconds) {
     // A finished game keeps showing its result.
     failing=slipped&&state!=='over'?failing+min(seconds,.25):0
-    if(failing>1.5)crash(Error('The game kept failing'))
-    slipped=false
+    if(failing>1.5)crash(slipped)
+    slipped=null
   }
   function tick() {if(++steps>loopBudget)throw Error('Loop limit')}
 
@@ -430,7 +430,7 @@
     tweens=[];timers=[];motes=[];buttons=[]
     click=press=over=null
     clock=shaking=failing=strikes=0
-    slipped=false
+    slipped=null
     safely(()=>{stage?.reset();game.start()})
   }
   function begin() {

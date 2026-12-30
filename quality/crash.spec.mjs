@@ -45,3 +45,29 @@ test.describe(name,()=>{
     } finally {await creator.dispose();await app.close()}
   })
 })
+
+test('a game that keeps failing reports the error behind it',async({page})=>{
+  const objects=new Map(),code='return {start(){},\nupdate(){\nnull.speed},\ndraw(){}}'
+  const app=createArcade({port:0,dataDir:':memory:',adminKey,generation:{
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>Date.UTC(2028,0,1,8),
+    makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:{...tarot,code}})})}),
+    assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
+  }})
+  const home='http://127.0.0.1:'+(await app.listen()).port,headers={origin:home}
+  const panel=page.locator('.slide.live .player-error'),live=page.locator('.slide.live iframe:not(.waiting)')
+  try {
+    await page.request.post(home+'/api/profile/claim',{headers,data:{username:'space_fox'}})
+    const {id}=await (await page.request.post(home+'/api/generation',{headers,data:{prompt:'A tarot game'}})).json()
+    await page.goto(home+'/g/'+id)
+    await expect(live).toBeVisible()
+    // The first press on a new frame can be missed.
+    await expect(async()=>{
+      if(!await panel.isVisible())await live.click()
+      await expect(panel).toBeVisible({timeout:3000})
+    }).toPass()
+    await panel.getByRole('button',{name:'Report this bug'}).click()
+    await expect(panel.getByRole('button',{name:'Reported, thank you'})).toBeVisible()
+    const {reports}=await (await page.request.get(home+'/api/admin/queue',{headers:{authorization:'Bearer '+adminKey}})).json()
+    expect(reports[0].details).toMatch(/null.*\(line 3\)/)
+  } finally {await app.close()}
+})

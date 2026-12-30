@@ -18,7 +18,7 @@ Each copy of Slop has its own SQLite database. The standalone server binds to th
 | Bundled game or legacy Mix challenge | Report added to the queue | Reproduce the problem using its game ID, fix the source and resolve the report. |
 | Comment | Removed from the public thread pending review | Restore or permanently remove it in **Comments**. |
 
-When a game crashes or never loads, its error screen has a report button. Players who hit the same crash in the same version share one open report, which stores nothing about their browser. A game can have five open crash reports at once. A creator also sees **Fix with AI** on their own game. It opens Improve with the error filled in and spends nothing until they press Improve.
+When a game crashes or never loads, its error screen has a report button. Players who hit the same crash in the same version share one open report, which stores nothing about their browser. A game can have five open crash reports at once. A creator also sees **Fix with AI** on their own game. It opens Improve with the error filled in and spends nothing until they press Improve. Slop can also [repair crashes by itself](generation.md#automatic-repairs). The report says whether it tried.
 
 Resolving a report leaves a hidden game hidden. A repeat report from the same browser cannot take the restored item down again. A single malicious reporter can still interrupt availability. Reports are a reason to check an item, never proof of wrongdoing.
 
