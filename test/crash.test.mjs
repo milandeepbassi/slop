@@ -43,7 +43,12 @@ test('anyone can report a crash once per version, and the game stays up',async t
   // A fix makes a new version, so the same crash there is news again.
   sim.clock+=2000
   assert.equal((await call('generation',{body:{prompt:'Fix it',improve:id},cookie})).status,201)
-  await call('generation',{body:{crash:id,error}})
+  // Someone still on the old version says nothing about the new one.
+  const {version}=(await call('games/'+id+'/recipe')).data
+  assert.notEqual(version,id)
+  assert.equal((await call('generation',{body:{crash:id,error,version:id}})).status,201)
+  assert.equal((await reports()).length,1)
+  await call('generation',{body:{crash:id,error,version}})
   assert.equal((await reports()).length,2)
   await call('admin/reports/'+report.id+'/resolve',{body:{},key:adminKey})
   assert.equal((await reports()).length,1)
@@ -55,7 +60,7 @@ test('anyone can report a crash once per version, and the game stays up',async t
 
 test('crash reports are checked and cannot flood the queue',async t=>{
   const {call,id,reports}=await arcade(t)
-  for(const body of [{crash:id},{crash:id,error:' '},{crash:id,error:'x'.repeat(301)},{crash:id,error:7},
+  for(const body of [{crash:id},{crash:id,error:' '},{crash:id,error:'x'.repeat(301)},{crash:id,error:7},{crash:id,error:'x',version:'old'},
     {crash:'rush',error:'x'},{crash:id,error:'x',prompt:'A game'},{crash:id,error:'x',improve:id}])
     assert.equal((await call('generation',{body})).status,400,JSON.stringify(body))
   assert.equal((await call('generation',{body:{crash:'ai-'+'0'.repeat(24),error:'x'}})).status,404)

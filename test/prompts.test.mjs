@@ -73,7 +73,7 @@ test('only authenticated POST can turn the quoted idea into a credited public ga
   assert.equal(game.owner,'space_fox')
   assert.equal(budget.totalGames,1)
   assert.equal(budget.day.remainingMicros,100_000-sim.cost)
-  assert.deepEqual(await request('games/'+id+'/recipe'),{recipe:craftGame(tarot)})
+  assert.deepEqual(await request('games/'+id+'/recipe'),{recipe:craftGame(tarot),version:id})
   assert.equal(sim.runs,1)
   assert.equal(sim.last.schema,craftSchema)
   assert.equal(sim.last.instructions,craftInstructions)

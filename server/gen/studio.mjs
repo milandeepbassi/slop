@@ -189,8 +189,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   // A crash joins the review queue but, unlike a player's complaint, leaves the
   // game up. Players who hit the same crash share one open report, so its key
   // describes the crash and holds nothing about the browser that sent it.
-  async function crashed(id,error) {
+  async function crashed(id,error,version) {
     const {game,files}=await published(id)
+    // The creator has already replaced the version this player had open.
+    if(version && version!==files)return
     const key=createHash('sha256').update('crash:'+files+':'+error).digest('hex')
     const titled=await gamesTable()==='submissions'
     await db.prepare(`INSERT OR IGNORE INTO reports (id,game_id,${titled ? 'title,' : ''}browser_hash,reason,details,created_at)
@@ -379,10 +381,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const game=gameId.test(id) && assets && await store.generated(id)
     if(!game) throw unavailable()
     try {
-      const recipe=await stored(game.version ?? id)
+      const version=game.version ?? id,recipe=await stored(version)
       // A moderator or report can hide the game while storage is responding.
       if(!await store.generated(id)) throw unavailable()
-      return {recipe}
+      return {recipe,version}
     } catch {throw unavailable()}
   }
   return {status,notePlay,tick,prompt,undo,recipe,crashed}

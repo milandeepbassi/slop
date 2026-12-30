@@ -41,10 +41,11 @@ export async function requestGame(context,studio,store,body,consume,browser) {
   const input=await body()
   // Anyone who hits a crash can report it. This never asks the AI for anything.
   if(Object.hasOwn(input,'crash')) {
-    if(Object.keys(input).some(key=>!['crash','error'].includes(key)) || !isGeneratedId(input.crash))throw invalid('Choose one game to report.')
+    if(Object.keys(input).some(key=>!['crash','error','version'].includes(key)) || !isGeneratedId(input.crash) ||
+       (input.version!==undefined && !isGeneratedId(input.version)))throw invalid('Choose one game to report.')
     const error=text(input.error,'Error',300)
     await consume('crash')
-    await studio.crashed(input.crash,error)
+    await studio.crashed(input.crash,error,input.version)
     return {ok:true}
   }
   const profile=await context.requireProfile()

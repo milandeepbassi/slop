@@ -255,7 +255,7 @@ test('a report hides the game and its recipe until explicit restoration, without
   assert.equal(game.source, 'ai');
   assert.equal(game.url, '/games/studio/index.html');
   assert.equal(game.playCount, 0);
-  assert.deepEqual(await api(path + '/recipe'), { recipe: example(1) });
+  assert.deepEqual(await api(path + '/recipe'), { recipe: example(1), version: path.split('/').at(-1) });
   assert.ok(!JSON.stringify(game).includes(file(id)));
   assert.deepEqual(await api(path + '/report', { body: { reason: 'Unplayable' } }), { ok: true, quarantined: true });
   const reads = sim.reads;
@@ -272,7 +272,7 @@ test('a report hides the game and its recipe until explicit restoration, without
     method: 'PATCH', owner: true,
     body: { status: 'approved', expectedUpdatedAt: blocked.submissions[0].updatedAt },
   });
-  assert.deepEqual(await api(path + '/recipe'), { recipe: example(1) });
+  assert.deepEqual(await api(path + '/recipe'), { recipe: example(1), version: path.split('/').at(-1) });
   assert.deepEqual(await api(path + '/report', { body: { reason: 'Duplicate' } }), { ok: true });
   assert.equal((await games())[0].id, id);
   assert.deepEqual(await status(), counter);
@@ -298,7 +298,7 @@ test('a missing, invalid, oversized or mismatched recipe fails closed', async t 
     await api(route, { expected: 404 });
   }
   sim.objects.set(key, saved);
-  assert.deepEqual(await api(route), { recipe: example(1) });
+  assert.deepEqual(await api(route), { recipe: example(1), version: id });
   assert.equal(sim.runs, 1);
 });
 
@@ -411,7 +411,7 @@ test('a duplicate generated title cannot overwrite the first recipe or double-co
   sim.clock += minute;
   assert.deepEqual(await tick(), { state: 'failed', reason: 'publish' });
   assert.deepEqual((await games()).map(game => game.id), [first.id]);
-  assert.deepEqual(await api('games/' + first.id + '/recipe'), { recipe: example(5) });
+  assert.deepEqual(await api('games/' + first.id + '/recipe'), { recipe: example(5), version: first.id });
   const s = await status();
   assert.equal(s.totalGames, 1);
   assert.equal(s.day.games, 1);

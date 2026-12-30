@@ -18,12 +18,12 @@ export function toFrame(frame, action, extra) {
 
 // AI games take a route that keeps them in the feed. Reports on Slop's own
 // games never hide them.
-function CrashPanel({game,crashed,error,retry,skip,open,budget}) {
+function CrashPanel({game,crashed,error,version,retry,skip,open,budget}) {
   const [report,setReport] = useState('')
   async function send() {
     setReport('sending')
     try {
-      if(game.source==='ai')await post('/generation',{crash:game.id,error})
+      if(game.source==='ai')await post('/generation',{crash:game.id,error,version})
       else await post('/games/'+game.id+'/report',{reason:'Game won’t load',details:error})
       setReport('sent')
     } catch {setReport('failed')}
@@ -48,6 +48,8 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
   const [ready, setReady] = useState(false)
   const [broken, setBroken] = useState(false)
   const [error, setError] = useState('')
+  // The version that is running, which can be newer than the one in the feed.
+  const [version, setVersion] = useState()
   const [lite,setLite] = useState(!!game.liteMode)
   const canRetryLite = game.render==='webgl' && game.fallback && !lite
   const [bridged, setBridged] = useState(false)
@@ -103,6 +105,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     setReady(false)
     setBridged(false)
     setBroken(false)
+    setVersion()
     let seen = false
     let disposed = false
     let focusTimer
@@ -118,7 +121,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       if(msg.type==='slop:lite' && canRetryLite){setLite(true);return}
       if(msg.type==='slop:recipe' && (game.source==='mix'||game.source==='ai')) {
         const design=game.source==='mix' ? recipeFor(game.id)
-          : api('/games/'+game.id+'/recipe').then(response=>response.recipe)
+          : api('/games/'+game.id+'/recipe').then(({recipe,version})=>{if(!disposed)setVersion(version);return recipe})
         design.then(recipe=>{
           if(!disposed) {configure();toFrame(frame.current,'build',{recipe})}
         }).catch(error=>{
@@ -193,7 +196,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       <button className="primary" onClick={()=>setActivated(true)}><Play size={18} fill="currentColor"/>Play game</button>
       <p>{remote==='failed'?'Couldn’t check availability. Tap to try again.':'Hosted by '+new URL(game.url).hostname}</p>
     </div>}
-    {active && broken && <CrashPanel {...{game,retry,skip,open,budget}} crashed={broken==='crashed'}
+    {active && broken && <CrashPanel {...{game,version,retry,skip,open,budget}} crashed={broken==='crashed'}
       error={broken==='crashed' ? error : 'The game did not finish loading'}/>}
   </div>
 }
