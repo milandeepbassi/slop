@@ -3,6 +3,7 @@ import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
 import { changeBrief, playerBrief } from './player-idea.mjs'
 import { changeInstructions, craftGame, craftInstructions, craftSchema, describeCraft, isCrafted, sourceCode, storedCraft } from './craft.mjs'
+import { changedGame, editInstructions, editSchema } from './edits.mjs'
 import { mixGame } from '../../mix/index.mjs'
 import { ApiError, generatedMetadata, generatedRecord, isGeneratedId, titleKey } from '../validation.mjs'
 
@@ -198,6 +199,9 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     // Older designs have no code. Their tokens still describe the whole game.
     const source=isCrafted(recipe) ? {...recipe,title,code:sourceCode(recipe.code)}
       : {title,description,controls,action,design:recipe}
+    // Games from before 3D have no view. They are rebuilt, so they become 3D.
+    if(recipe.view)return {kind,target,accept:data=>craftGame(changedGame(recipe,data)),
+      request:{schema:editSchema,brief,source:JSON.stringify(source),instructions:editInstructions[kind],effort:'low'}}
     return {kind,target,request:{schema:craftSchema,brief,source:JSON.stringify(source),
       instructions:changeInstructions[kind],effort:'low'}}
   }
@@ -283,7 +287,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(!Number.isSafeInteger(billed.costMicros)||billed.costMicros<0||billed.costMicros>job.maxMicros) throw Error('Usage unavailable')
       actualMicros=billed.costMicros
       reason='design'
-      const accepted=kind.accept(billed.data)
+      const accepted=(changing?.accept ?? kind.accept)(billed.data)
       if(improved)accepted.title=improved.game.title
       else if(kind===crafted)accepted.title=await freeTitle(accepted.title,changing?.target.game.title)
       const meta={id,...kind.describe(accepted),...(changing && !improved && {remixOf:changing.target.game.id})}
