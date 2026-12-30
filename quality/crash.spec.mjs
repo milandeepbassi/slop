@@ -11,7 +11,7 @@ test.describe(name,()=>{
     const objects=new Map(),code='return {start(){},\ndraw(){\nconst deck=[];\ndeck[0].name.trim()}}'
     let runs=0
     const app=createArcade({port:0,dataDir:':memory:',adminKey,generation:{
-      env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>Date.UTC(2028,0,1,8),
+      env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'60'},schedule:false,now:()=>Date.UTC(2028,0,1,8),
       makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>{runs++;return {costMicros:150000,data:{...tarot,code}}}})}),
       assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
     }})
@@ -49,7 +49,7 @@ test.describe(name,()=>{
 test('a game that keeps failing reports the error behind it',async({page})=>{
   const objects=new Map(),code='return {start(){},\nupdate(){\nnull.speed},\ndraw(){}}'
   const app=createArcade({port:0,dataDir:':memory:',adminKey,generation:{
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>Date.UTC(2028,0,1,8),
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'60'},schedule:false,now:()=>Date.UTC(2028,0,1,8),
     makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:{...tarot,code}})})}),
     assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
   }})

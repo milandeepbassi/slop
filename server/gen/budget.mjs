@@ -2,10 +2,13 @@
 // and counts from its predecessor, so a public snapshot reads just one row.
 // Only one row can be open, and only that row can ever be settled.
 const leaseMs = 5 * 60_000;
+const dayMs = 24 * 3600_000;
 const latest = 'SELECT * FROM generation_budget ORDER BY seq DESC LIMIT 1';
 
 // Both costs and results belong to the UTC period in which the job started.
 // The newest row's used amounts include the full reservation until settlement.
+// One limit covers each week, from Monday. It used to be a month, so the week's
+// running balance is kept in the columns that are still named month_*.
 const reserveSQL = `
   INSERT INTO generation_budget (
     job_id, started_ms, reserved_micros, day_used, month_used,
@@ -13,19 +16,18 @@ const reserveSQL = `
   )
   SELECT r.id, r.clock, r.cost,
     r.cost + CASE WHEN p.started_ms >= r.day_start THEN p.day_used ELSE 0 END,
-    r.cost + CASE WHEN p.started_ms >= r.month_start THEN p.month_used ELSE 0 END,
+    r.cost + CASE WHEN p.started_ms >= r.week_start THEN p.month_used ELSE 0 END,
     CASE WHEN p.started_ms >= r.day_start THEN p.day_games ELSE 0 END,
-    CASE WHEN p.started_ms >= r.month_start THEN p.month_games ELSE 0 END,
+    CASE WHEN p.started_ms >= r.week_start THEN p.month_games ELSE 0 END,
     COALESCE(p.total_games, 0),
     CASE WHEN p.started_ms >= r.day_start THEN p.day_failures ELSE 0 END,
-    CASE WHEN p.started_ms >= r.month_start THEN p.month_failures ELSE 0 END,
+    CASE WHEN p.started_ms >= r.week_start THEN p.month_failures ELSE 0 END,
     COALESCE(p.total_failures, 0)
-  FROM (SELECT ? AS id, ? AS clock, ? AS cost, ? AS day_start, ? AS month_start,
-               ? AS day_limit, ? AS month_limit, ? AS cooldown) r
+  FROM (SELECT ? AS id, ? AS clock, ? AS cost, ? AS day_start, ? AS week_start,
+               ? AS week_limit, ? AS cooldown) r
   LEFT JOIN (${latest}) p ON 1
   WHERE (p.seq IS NULL OR p.finished_ms <= r.clock - r.cooldown)
-    AND r.cost <= r.day_limit - CASE WHEN p.started_ms >= r.day_start THEN p.day_used ELSE 0 END
-    AND r.cost <= r.month_limit - CASE WHEN p.started_ms >= r.month_start THEN p.month_used ELSE 0 END
+    AND r.cost <= r.week_limit - CASE WHEN p.started_ms >= r.week_start THEN p.month_used ELSE 0 END
   ON CONFLICT(job_id) DO NOTHING
   RETURNING job_id`;
 
@@ -60,25 +62,14 @@ function validateId(id) {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id)) throw new TypeError('Invalid generation job ID.');
 }
 
-function period(clock, monthlyMicros, cooldownMs) {
-  const date = new Date(integer(clock, 'clock'));
-  const y = date.getUTCFullYear(), m = date.getUTCMonth(), day = date.getUTCDate();
-  if (!Number.isFinite(Date.UTC(y, m + 1, 1)) || !Number.isFinite(new Date(clock + leaseMs + cooldownMs).getTime())) {
+function period(clock, weeklyMicros, cooldownMs) {
+  const dayStart = Math.floor(integer(clock, 'clock') / dayMs) * dayMs;
+  // The epoch fell on a Thursday.
+  const weekStart = dayStart - (dayStart / dayMs + 3) % 7 * dayMs;
+  if (!Number.isFinite(new Date(weekStart + 7 * dayMs).getTime()) || !Number.isFinite(new Date(clock + leaseMs + cooldownMs).getTime())) {
     throw new RangeError('The generation time or cooldown is outside the supported date range.');
   }
-  const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
-  // Apportion whole cents when every date can receive at least one. Small
-  // or fractional-cent limits keep microdollar precision. Earlier dates get
-  // the remainder and nothing rolls over to the next day.
-  const cent = 10_000;
-  const unit = monthlyMicros >= 31 * cent && monthlyMicros % cent === 0 ? cent : 1;
-  const units = monthlyMicros / unit;
-  const dailyMicros = (Math.floor(units / days) + Number(day <= units % days)) * unit;
-  return {
-    clock, dailyMicros, monthlyMicros,
-    dayStart: Date.UTC(y, m, day), dayEnd: Date.UTC(y, m, day + 1),
-    monthStart: Date.UTC(y, m, 1), monthEnd: Date.UTC(y, m + 1, 1),
-  };
+  return { clock, weeklyMicros, dayStart, dayEnd: dayStart + dayMs, weekStart, weekEnd: weekStart + 7 * dayMs };
 }
 
 function snapshotFor(row, span, cooldownMs) {
@@ -89,7 +80,8 @@ function snapshotFor(row, span, cooldownMs) {
   // immediately, even before the next mutation persists that transition.
   const expired = Number(open && !busy);
   const retry = finish == null ? 0 : finish + cooldownMs;
-  function credits(key, start, end, limitMicros) {
+  function credits(key, start, end) {
+    const limitMicros = span.weeklyMicros;
     const current = row && row.started_ms >= start && row.started_ms < end;
     const used = current ? row[key + '_used'] : 0;
     const heldMicros = current && busy ? row.reserved_micros : 0;
@@ -102,8 +94,9 @@ function snapshotFor(row, span, cooldownMs) {
     };
   }
   return {
-    day: credits('day', span.dayStart, span.dayEnd, span.dailyMicros),
-    month: credits('month', span.monthStart, span.monthEnd, span.monthlyMicros),
+    // A day has no limit of its own. It counts failures and today's games.
+    day: credits('day', span.dayStart, span.dayEnd),
+    week: credits('month', span.weekStart, span.weekEnd),
     totalGames: row?.total_games ?? 0, totalFailures: (row?.total_failures ?? 0) + expired,
     busy, nextAttemptAt: retry > span.clock ? new Date(retry).toISOString() : null,
   };
@@ -111,11 +104,11 @@ function snapshotFor(row, span, cooldownMs) {
 
 // The host supplies limits, a clock in epoch milliseconds, and an adapter whose
 // batch() runs all statements in order in a single SQLite transaction.
-export function createBudget(db, { monthlyMicros = 250_000_000, cooldownMs = 60_000, now = Date.now } = {}) {
-  integer(monthlyMicros, 'monthlyMicros');
+export function createBudget(db, { weeklyMicros = 60_000_000, cooldownMs = 60_000, now = Date.now } = {}) {
+  integer(weeklyMicros, 'weeklyMicros');
   integer(cooldownMs, 'cooldownMs', 1);
   const query = (sql, ...values) => db.prepare(sql).bind(...values);
-  const time = () => period(now(), monthlyMicros, cooldownMs);
+  const time = () => period(now(), weeklyMicros, cooldownMs);
   function settlement(id, span, success, actualMicros, condition = null, games = Number(success)) {
     const bad = Number(!success);
     const guard = condition ? ' AND (' + condition[0] + ')' : '';
@@ -150,11 +143,10 @@ export function createBudget(db, { monthlyMicros = 250_000_000, cooldownMs = 60_
       // All admission checks live inside the conditional INSERT. Even a stale
       // read elsewhere cannot grant a second caller permission to start work.
       const { changed, outcome, budget } = await mutate(span, id,
-        query(reserveSQL, id, span.clock, maxMicros, span.dayStart, span.monthStart,
-          span.dailyMicros, monthlyMicros, cooldownMs));
+        query(reserveSQL, id, span.clock, maxMicros, span.dayStart, span.weekStart,
+          weeklyMicros, cooldownMs));
       if (changed) return { ok: true, id, budget };
-      const code = outcome ? 'DUPLICATE' : budget.busy ? 'BUSY' : budget.nextAttemptAt ? 'COOLDOWN' :
-        maxMicros > budget.month.remainingMicros ? 'MONTH_LIMIT' : 'DAY_LIMIT';
+      const code = outcome ? 'DUPLICATE' : budget.busy ? 'BUSY' : budget.nextAttemptAt ? 'COOLDOWN' : 'WEEK_LIMIT';
       return { ok: false, code, budget };
     },
 

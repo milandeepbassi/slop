@@ -7,7 +7,7 @@ const adminKey='k'.repeat(32)
 async function arcade(t) {
   const objects=new Map(),sim={clock:Date.UTC(2028,0,1,12),runs:0}
   const app=createArcade({port:0,dataDir:':memory:',adminKey,generation:{
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>sim.clock,
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'60'},schedule:false,now:()=>sim.clock,
     makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>{sim.runs++;return {costMicros:150000,data:{...tarot,edits:[]}}}})}),
     assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
   }})
