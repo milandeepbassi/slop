@@ -16,7 +16,7 @@ function fixture(t) {
   t.after(() => sql.close());
   function migrate() {
     for (const s of schema.split(';').map(s => s.trim()).filter(Boolean)) {
-      assert.match(s, /^CREATE (?:TABLE|(?:UNIQUE )?INDEX) IF NOT EXISTS /i);
+      assert.match(s, /^CREATE (?:TABLE|INDEX) IF NOT EXISTS /i);
       sql.exec(s);
     }
   }
@@ -27,6 +27,7 @@ function fixture(t) {
     return {
       bind: (...values) => prepare(text, values),
       first: async () => sql.prepare(text).get(...params) ?? null,
+      all: async () => ({ results: sql.prepare(text).all(...params) }),
       execute: () => ({ success: true, results: sql.prepare(text).all(...params) }),
     };
   }
@@ -50,6 +51,7 @@ function fixture(t) {
     },
   };
   return {
+    sql,
     ledger: options => createBudget(db, { now: () => clock, ...options }),
     at: ms => { clock = ms; },
     tick: ms => { clock += ms; },
@@ -294,4 +296,62 @@ test('invalid amounts, identifiers, outcomes, clocks and backward time cannot by
   assert.equal((await ledger.reserve(1)).code, 'COOLDOWN');
   f.tick(dayMs + 60_000);
   assert.equal((await ledger.snapshot()).day.spentMicros, 30);
+});
+
+test('attempts that overlap add up exactly, whatever order they finish, time out or cross midnight in', async t => {
+  const limit = 1000, most = 6;
+  for (let seed = 1; seed <= 25; seed++) {
+    const f = fixture(t);
+    let n = seed;
+    const random = max => { n = n * 48271 % 2147483647; return n % max; };
+    const ledger = f.ledger({ weeklyMicros: limit, most });
+    const jobs = [];
+    let clock = Date.UTC(2028, 0, 2, 22) + random(3600_000);
+    const day = ms => Math.floor(ms / dayMs), week = ms => Math.floor((day(ms) + 3) / 7);
+    async function check() {
+      for (const job of jobs) if (job.state === 'held' && job.at <= clock - 300_000) { job.state = 'failed'; job.cost = job.hold; }
+      const s = await ledger.snapshot();
+      for (const [key, same] of [['day', day], ['week', week]]) {
+        const now = jobs.filter(job => same(job.at) === same(clock));
+        const sum = (state, field) => now.filter(job => job.state === state).reduce((total, job) => total + job[field], 0);
+        assert.equal(s[key].heldMicros, sum('held', 'hold'));
+        assert.equal(s[key].spentMicros, sum('success', 'cost') + sum('failed', 'cost'));
+        assert.equal(s[key].games, now.filter(job => job.state === 'success').length);
+        assert.equal(s[key].failures, now.filter(job => job.state === 'failed').length);
+      }
+      assert.equal(s.active, jobs.filter(job => job.state === 'held').length);
+      assert.equal(s.totalGames, jobs.filter(job => job.state === 'success').length);
+      assert.equal(s.totalFailures, jobs.filter(job => job.state === 'failed').length);
+      assert.ok(s.week.spentMicros + s.week.heldMicros <= limit);
+      return s;
+    }
+    for (let step = 0; step < 60; step++) {
+      f.at(clock += random(4) ? random(60_000) : random(400_000));
+      const before = await check(), open = jobs.filter(job => job.state === 'held');
+      if (random(2) && open.length) {
+        const job = open[random(open.length)], success = !!random(3), cost = random(job.hold + 1);
+        assert.ok((await ledger.settle(job.id, { success, actualMicros: cost })).ok);
+        Object.assign(job, { state: success ? 'success' : 'failed', cost });
+      } else {
+        const hold = 1 + random(120), id = 'job-' + step;
+        const result = await ledger.reserve(hold, id);
+        assert.equal(result.code, open.length >= most ? 'BUSY' : hold > before.week.remainingMicros ? 'WEEK_LIMIT' : undefined);
+        if (result.ok) jobs.push({ id, hold, at: clock, state: 'held' });
+      }
+      await check();
+    }
+  }
+});
+
+test('a host from before several games could run at once loses that limit on its next attempt', async t => {
+  const f = fixture(t);
+  f.sql.exec("CREATE UNIQUE INDEX generation_single_hold ON generation_budget(outcome) WHERE outcome = 'held'; DROP TABLE generation_players; DROP INDEX generation_holds");
+  const ledger = f.ledger({ most: 3 });
+  assert.equal((await ledger.snapshot()).active, 0);
+  const player = { username: 'fox', kind: 'new', since: start - 1, limit: 2 };
+  assert.ok((await ledger.reserve(5, 'one', player)).ok);
+  assert.ok((await ledger.reserve(5, 'two', player)).ok);
+  assert.equal((await ledger.reserve(5, 'three', player)).code, 'PLAYER_LIMIT');
+  assert.ok((await ledger.reserve(5, 'four', { ...player, username: 'frog' })).ok);
+  assert.deepEqual({ ...await ledger.player('fox', start - 1) }, { open: 2, made: 2, edited: 0 });
 });
