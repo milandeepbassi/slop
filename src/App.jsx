@@ -5,12 +5,13 @@ import { api, availableGames, loadCatalog, post, read, sessionId, write } from '
 import { routeFrom } from './model.js'
 import { mixGame, parseMix } from '../mix/index.mjs'
 import { useFeed } from './useFeed.js'
-import { Empty, OpenPlayer, Spinner, TopBar } from './ui.jsx'
+import { Empty, FollowContext, OpenPlayer, Spinner, TopBar } from './ui.jsx'
 import Feed from './Feed.jsx'
 import Library from './Library.jsx'
 import {useProfile} from './Profile.jsx'
 import PlayerProfile from './PlayerProfile.jsx'
 import GameDialogs from './GameDialogs.jsx'
+import {useFollowing} from './useFollowing.js'
 import {usePlayers} from './usePlayers.js'
 import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
@@ -75,6 +76,7 @@ export default function App() {
     noticeTimer.current = setTimeout(() => setNotice(null),2500)
   },[])
   const players=usePlayers(hydrated)
+  const follow=useFollowing(notify)
   // Already looking at that match, so there's no news to give.
   useEffect(()=>{if(players.found && players.found.id===invite.id)players.clearFound()},[players.found,players.clearFound,invite.id])
   const {mixState,toggle:reactTo,onComments}=useReactions({current,setGames,updated,pending,hydrated,notify})
@@ -361,8 +363,8 @@ export default function App() {
     {inviteDialog}
     {!modal && matchCard}
   </>
-  return <OpenPlayer value={openPlayer}>
-    <TopBar page={page} change={navigate} submit={() => submit()} create={create} online={players.online}/>
+  return <OpenPlayer value={openPlayer}><FollowContext value={follow}>
+    <TopBar page={page} change={navigate} submit={() => submit()} create={create} online={players.online} fresh={follow.fresh}/>
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
     : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
     : <>
@@ -372,7 +374,7 @@ export default function App() {
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
       {page === 'player' && <PlayerProfile key={player} {...{games,bests,play,navigate}} username={player} back={leavePlayer}
         toggle={(field,entry)=>{keep(entry);toggle(field,entry)}}/>}
-      {page !== 'feed' && page !== 'player' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt,visitMatch,hydrated}} creating={generation.creating} initialMode={libraryMode}/>}
+      {page !== 'feed' && page !== 'player' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt,visitMatch,hydrated,keep}} creating={generation.creating} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
@@ -388,5 +390,5 @@ export default function App() {
     {!modal && !notice && !readyGame && matchCard}
     {homeScreen.asking && game && page==='feed' && !modal && !notice && !readyGame && !matchCard && <HomeScreenCard {...homeScreen}/>}
     {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
-  </OpenPlayer>
+  </FollowContext></OpenPlayer>
 }

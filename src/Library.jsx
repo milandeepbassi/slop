@@ -1,10 +1,11 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, Copy, Box, Users, Zap, History, Inbox, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sparkles, ThumbsUp, Trophy, X } from 'lucide-react'
 import { ProfilePanel, useProfile } from './Profile.jsx'
-import { Avatar, Cover, Dialog, Empty, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
+import { Avatar, Cover, Dialog, Empty, FollowContext, ErrorNote, Spinner } from './ui.jsx'
 import { copyText, post, read, write } from './api.js'
 import { searchGames, simpleNumber } from './model.js'
 import {twoPlayer} from './matches.js'
+import {FollowingList} from './Following.jsx'
 import {MatchList} from './Match.jsx'
 import {MakingCard} from './Generation.jsx'
 
@@ -253,7 +254,7 @@ export function Tiles({games,bests,move,toggle}) {
   </div>
 }
 
-export default function Library({page,games,bests,recents,move,toggle,navigate,initialMode,prompt,visitMatch,hydrated,creating,...rest}) {
+export default function Library({page,games,bests,recents,move,toggle,navigate,initialMode,prompt,visitMatch,hydrated,creating,keep,...rest}) {
   const scroll = useRef(null)
   const search = useRef(null)
   const {profile}=useProfile()
@@ -261,7 +262,8 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
   const [term, setTerm] = useState(previous?.term || '')
   const [genre, setGenre] = useState(previous?.genre || '')
   const [tab, setMode] = useState(previous?.mode || initialMode)
-  const mode = tab==='created' && !profile ? 'recent' : tab
+  const {fresh} = useContext(FollowContext)
+  const mode = ['created','following'].includes(tab) && !profile ? 'recent' : tab
   const [position,setPosition] = useState(previous?.position || 0)
   const mine = page === 'me'
   const saved = page === 'saved'
@@ -313,8 +315,9 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
     mode === 'liked' ? [ThumbsUp,'No upvotes yet','Give a game a thumbs up to find it here.'] :
     [History,'Your first game is waiting','Jump into the feed and play something.']
   const receiptMode = mine && mode === 'submissions'
+  const ownView = receiptMode || (mine && mode === 'following')
   const tabs=[['recent','Recently played'],['liked','Upvoted'],['submissions','Submissions']]
-  if(profile)tabs.splice(1,0,['created','My games'])
+  if(profile)tabs.splice(1,0,['following','Following'],['created','My games'])
   return <main className="library" ref={scroll}>
     <div className="library-content">
       <header className="library-head">
@@ -335,12 +338,15 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </div>}
         {mine && <button onClick={rest.submit} className="secondary"><Plus size={17}/>Submit a game</button>}
       </header>
-      {mine && <><ProfilePanel/><SiteCredit/><MatchList {...{games,visitMatch,hydrated}}/></>}
+      {mine && <><ProfilePanel/><MatchList {...{games,visitMatch,hydrated}}/></>}
       {mine && <div className="filters" aria-label="Profile sections">
-        {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}{key==='created' && creating && <Spinner label=" (one being made)"/>}</button>)}
+        {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}{key==='following' && fresh > 0 && <span className="fresh-count" aria-label={fresh+' new'}>{fresh}</span>}{key==='created' && creating && <Spinner label=" (one being made)"/>}</button>)}
       </div>}
       {mine && mode==='created' && creating && <MakingCard creating={creating}/>}
-      {!receiptMode && (explore || pages > 1) && <div className="library-tools">
+      {mine && mode==='following' && <FollowingList games={games} explore={()=>navigate('explore')}>{made=>
+        <Tiles games={made} bests={bests} move={id=>{keep(made.find(g=>g.id===id));play(id)}} toggle={(field,entry)=>{keep(entry);toggle(field,entry)}}/>}
+      </FollowingList>}
+      {!ownView && (explore || pages > 1) && <div className="library-tools">
         {explore && <Categories games={ordered} matches={matches} genre={genre} choose={tag => filter(term,tag)}/>}
         <div className="library-results">
           <span className="library-count" role="status">{gameCount(list.length)}</span>
@@ -351,12 +357,12 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
           {pages > 1 && <Pager {...{index,pages,jump}}/>}
         </div>
       </div>}
-      {receiptMode ? <SubmissionList {...rest} move={move}/> : list.length ? <Tiles games={visible} move={play} {...{bests,toggle}}/> :
+      {mine && mode==='following' ? null : receiptMode ? <SubmissionList {...rest} move={move}/> : list.length ? <Tiles games={visible} move={play} {...{bests,toggle}}/> :
         mine && mode==='created' && creating ? null :
         mine && mode==='created' && prompt ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Generate a game" onAction={prompt}/> :
         mine || saved ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Explore games" onAction={() => navigate('explore')}/> :
         <Empty icon={Search} title="No games found" copy="Try a different title or category." action="Show all games" onAction={() => filter('','')}/>}
-      {!receiptMode && pages > 1 && <div className="library-more">
+      {!ownView && pages > 1 && <div className="library-more">
         <button className="secondary" disabled={!index} onClick={() => jump(index - 1)}><ChevronLeft size={17}/>Previous</button>
         <span>{index + 1} / {pages}</span>
         <button className="secondary" disabled={index + 1 === pages} onClick={() => jump(index + 1)}>Next<ChevronRight size={17}/></button>

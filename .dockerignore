@@ -40,6 +40,7 @@
 !server/gen/player-idea.mjs
 !server/community.mjs
 !server/cover.mjs
+!server/follows.mjs
 !server/index.mjs
 !server/schema.sql
 !server/scores.mjs

@@ -1,10 +1,10 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react'
-import {AlertTriangle, ArrowLeft, Gamepad2, Play, ThumbsUp, Trophy, UserX} from 'lucide-react'
+import React, {useCallback, useContext, useEffect, useMemo, useState} from 'react'
+import {AlertTriangle, ArrowLeft, Gamepad2, Play, ThumbsUp, Trophy, UserX, Users} from 'lucide-react'
 import {api, availableGames} from './api.js'
 import {colorFor} from './Comments.jsx'
 import {Tiles} from './Library.jsx'
 import {simpleNumber} from './model.js'
-import {Avatar, Cover, Empty, Spinner} from './ui.jsx'
+import {Avatar, Cover, Empty, FollowButton, FollowContext, Spinner} from './ui.jsx'
 import {mixGame} from '../mix/index.mjs'
 import './player-profile.css'
 
@@ -40,6 +40,10 @@ export default function PlayerProfile({username,games,bests,play,toggle,navigate
       .filter(s=>s.entry && s.version===(s.entry.version || '')).slice(0,shownScores)
   },[player,known,made])
   const total=field=>made.reduce((n,g)=>n+(g[field] || 0),0)
+  const follow=useContext(FollowContext)
+  // The count loaded with the page doesn't know about a tap made since.
+  const now=player && follow.ready && follow.user && follow.user!==username ? follow.names.has(username) : player?.following
+  const followers=player ? player.followers-Number(player.following)+Number(now) : 0
   const start=id=>play(made.find(g=>g.id===id))
   return <main className="library player-page">
     <div className="library-content">
@@ -52,8 +56,10 @@ export default function PlayerProfile({username,games,bests,play,toggle,navigate
             <span><Gamepad2 size={16}/>{count(made.length,'game','games')}</span>
             {made.length>0 && <><span><Play size={15}/>{count(total('playCount'),'play','plays')}</span>
               <span><ThumbsUp size={15}/>{count(total('likeCount'),'upvote','upvotes')}</span></>}
+            <span><Users size={15}/>{count(followers,'follower','followers')}</span>
           </p>}
         </div>
+        {player && <FollowButton name={username} following={player.following}/>}
       </header>
       {error ? error.status===404 ?
         <Empty icon={UserX} title="Player not found" copy={error.message} action="Explore games" onAction={()=>navigate('explore')}/> :

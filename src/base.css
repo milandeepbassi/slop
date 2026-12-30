@@ -46,7 +46,7 @@ h1,h2,h3 {font-family:var(--display);letter-spacing:-.04em;line-height:1.06}
 .brand img {width:43px;height:auto}
 .brand span {display:inline-block;color:#fafafc;font:900 39px/.97 var(--display);letter-spacing:-.073em;transform:skewX(-8deg) translateY(-2px);font-stretch:111%}
 .top nav {display:flex;gap:9px;align-items:center}
-.top nav button,.top-end,.primary,.secondary,.plain,.text-link,.small-icon,.row-action,.icon-btn,.creator,.verified {
+.top nav button,.top-end,.primary,.secondary,.plain,.text-link,.small-icon,.row-action,.icon-btn,.creator {
   display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
 }
 .top nav button {gap:9px;color:var(--muted);padding:11px 18px;border-radius:14px;line-height:20px;font-size:15px;font-weight:600;letter-spacing:-.025em}
@@ -60,8 +60,6 @@ h1,h2,h3 {font-family:var(--display);letter-spacing:-.04em;line-height:1.06}
 .official img {width:74%}
 .creator {gap:8px;justify-content:flex-start;max-width:100%;min-width:0;font-size:14px;letter-spacing:-.02em;font-weight:600}
 .creator .avatar {width:29px;height:29px}
-.verified {width:15px;height:15px;color:var(--base);background:var(--accent);clip-path:polygon(50% 0,63% 9%,79% 8%,86% 22%,98% 31%,96% 48%,100% 62%,87% 72%,81% 89%,64% 90%,50% 100%,35% 90%,18% 90%,12% 74%,0 63%,4% 48%,1% 32%,15% 21%,21% 7%,37% 10%)}
-.verified svg {stroke-width:3.5}
 .primary,.secondary,.plain {
   min-height:45px;padding:0 19px;gap:8px;border-radius:13px;font-size:14px;font-weight:660;letter-spacing:-.025em;
 }

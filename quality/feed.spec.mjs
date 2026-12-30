@@ -260,8 +260,8 @@ test.describe('portrait interactions', () => {
       expect(box.x+box.width).toBeLessThan((await btn(page,'Pause game').boundingBox()).x)
       expect(await badge.locator('span').evaluate(s=>s.scrollWidth<=s.clientWidth)).toBe(true)
     }
-    await expect(page.getByRole('link',{name:'Slop by @milanbassi on X'})).toHaveAttribute('href','https://x.com/milanbassi')
-    await expect(page.getByRole('link',{name:'Slop on GitHub'})).toHaveAttribute('href','https://github.com/milandeepbassi/slop')
+    await expect(btn(page,'View @milanbassi’s profile')).toBeInViewport({ratio:1})
+    await expect(page.getByRole('link',{name:/GitHub| on X/})).toHaveCount(0)
     await active(page).tap({position:{x:40,y:330}})
     const challenge=btn(page,'Challenge a friend')
     await expect(challenge).toBeVisible({timeout:18000})

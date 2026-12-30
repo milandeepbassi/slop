@@ -1,14 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef } from 'react'
-import { ArrowLeft, ArrowUpRight, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle, Trophy } from 'lucide-react'
-
-export function SiteCredit({compact=false}) {
-  return <div className={'site-credit'+(compact?' compact':'')}>
-    {!compact && <span>Slop by</span>}
-    <a href="https://x.com/milanbassi" target="_blank" rel="noopener noreferrer" aria-label="Slop by @milanbassi on X">@milanbassi<ArrowUpRight size={13}/></a>
-    <span aria-hidden="true">·</span>
-    <a href="https://github.com/milandeepbassi/slop" target="_blank" rel="noopener noreferrer" aria-label="Slop on GitHub">GitHub<ArrowUpRight size={13}/></a>
-  </div>
-}
+import { ArrowLeft, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle, Trophy, UserPlus } from 'lucide-react'
+import './following.css'
 
 export function Brand({ onClick }) {
   return <a className="brand" href="/" aria-label="Slop home" onClick={e => {
@@ -38,7 +30,8 @@ export function Swiping({ online }) {
   return online > 1 ? <span className="swiping"><i/>{online.toLocaleString('en')} people swiping</span> : null
 }
 
-export function TopBar({ page, change, submit, create, online }) {
+export function TopBar({ page, change, submit, create, online, fresh = 0 }) {
+  const you = fresh > 0 ? 'Your profile, new games from players you follow' : 'Your profile'
   const tabs = [['feed', 'Feed', Gamepad2], ['explore','Explore',Compass], ['saved','Saved',Bookmark]]
   return <>
     <header className="top">
@@ -49,14 +42,14 @@ export function TopBar({ page, change, submit, create, online }) {
       <div className="top-end">
         <Swiping online={online}/>
         <button onClick={create || submit} className="primary submit"><Plus size={19} strokeWidth={2.6}/>{create ? 'Make a game' : 'Submit game'}</button>
-        <button onClick={() => change('me')} className="account" aria-label="Your profile" aria-current={page === 'me' ? 'page' : undefined}><Avatar/></button>
+        <button onClick={() => change('me')} className="account" aria-label={you} aria-current={page === 'me' ? 'page' : undefined}><Avatar/>{fresh > 0 && <i className="fresh-dot"/>}</button>
       </div>
     </header>
     <nav className="bottom-nav" aria-label="Mobile navigation">
       {[...tabs.slice(0,2), ['create','Create',Plus],tabs[2],['me','You']].map(([id,label,Icon]) =>
         <button key={id} onClick={() => id === 'create' ? (create || submit)() : change(id)} aria-current={page === id ? 'page' : undefined}
-          aria-label={id === 'create' ? create ? 'Make a game' : 'Submit game' : id === 'me' ? 'Your profile' : label} className={id === 'create' ? 'plus' : ''}>
-          {id === 'me' ? <Avatar/> : id === 'create' ? <span><Icon size={23} strokeWidth={2.5}/></span> : <Icon size={22}/>}
+          aria-label={id === 'create' ? create ? 'Make a game' : 'Submit game' : id === 'me' ? you : label} className={id === 'create' ? 'plus' : ''}>
+          {id === 'me' ? <span className="avatar-wrap"><Avatar/>{fresh > 0 && <i className="fresh-dot"/>}</span> : id === 'create' ? <span><Icon size={23} strokeWidth={2.5}/></span> : <Icon size={22}/>}
           {id !== 'create' && <span>{label}</span>}
         </button>
       )}
@@ -76,16 +69,32 @@ export function PlayerLink({ name, children = name }) {
   return <button type="button" data-swipe className="player-link" aria-label={'View ' + name + '’s profile'} onClick={() => openPlayer(name.slice(1))}>{children}</button>
 }
 
+// Null until the app provides it, for example in moderation.
+export const FollowContext = createContext(null)
+// Guests can press Follow too. It asks them to claim a username first.
+export function FollowButton({name,small=false,following}) {
+  const follow=useContext(FollowContext)
+  if(!follow || follow.user===name)return null
+  const on=follow.ready && follow.user ? follow.names.has(name) : !!following
+  return <button type="button" data-swipe className={'follow '+(small ? 'follow-small' : on ? 'secondary' : 'primary')+(on ? ' on' : '')}
+    aria-label={(on ? 'Unfollow @' : 'Follow @')+name} onClick={()=>follow.toggle(name,!on)}>
+    {on ? <Check size={small ? 13 : 17} strokeWidth={3}/> : !small && <UserPlus size={17}/>}{!on && small && <Plus className="follow-plus" size={15} strokeWidth={3}/>}{on ? !small && 'Following' : <span>Follow</span>}
+  </button>
+}
+// Slop's own games belong to the person behind it.
+export const makerOf = game => game.owner || (game.source === 'seed' ? 'milanbassi' : null)
+
 export function Creator({ game, full = false }) {
+  const maker = makerOf(game)
   const by = <>
-    {full && <Avatar kind={game.owner || game.source === 'community' ? 'player' : 'slop'} color={game.color}/>}
-    <span className="one-line">{game.owner && full ? game.remixOf ? 'Remixed by ' : 'Made by ' : ''}{game.creator}</span>
+    {full && <Avatar kind={maker || game.source === 'community' ? 'player' : 'slop'} color={game.color}/>}
+    <span className="one-line">{maker && full ? game.remixOf ? 'Remixed by ' : 'Made by ' : ''}{maker ? '@' + maker : game.creator}</span>
   </>
   return <span className="creator">
-    {game.owner ? <PlayerLink name={'@' + game.owner}>{by}</PlayerLink> : by}
-    {game.source === 'seed' && full && <span className="verified" aria-label="Slop original"><Check size={10} strokeWidth={4}/></span>}
+    {maker ? <PlayerLink name={'@' + maker}>{by}</PlayerLink> : by}
     {game.source === 'mix' && full && <Sparkles size={15} color="#ccff38" aria-label="Generated on this device"/>}
     {game.source === 'ai' && full && <Sparkles size={15} color="#ccff38" aria-label="AI design"/>}
+    {maker && full && <FollowButton name={maker} small/>}
   </span>
 }
 
