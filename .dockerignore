@@ -42,6 +42,7 @@
 !server/cover.mjs
 !server/index.mjs
 !server/schema.sql
+!server/scores.mjs
 !server/social.mjs
 !server/static.mjs
 !server/store.mjs

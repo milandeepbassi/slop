@@ -1,9 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { scoreHours, scoreMinutes, scoreRequest, scoreStore } from './scores.mjs';
 import { ApiError, invalid, text } from './validation.mjs';
 
-export const commentMinutes = { readComments: 120, postComment: 12, deleteComment: 36 };
-export const commentHours = { writeComments: 60, flagComment: 12 };
+export const commentMinutes = { readComments: 120, postComment: 12, deleteComment: 36, ...scoreMinutes };
+export const commentHours = { writeComments: 60, flagComment: 12, ...scoreHours };
 export const commentReviewPath = /^\/api\/admin\/comments\/([a-f0-9]{24})\/(restore|remove)$/;
 export const flaggedComments = `SELECT id, game_id AS gameId, title, author, text,
   created_at AS createdAt, reported_at AS reportedAt FROM game_comments
@@ -33,8 +34,8 @@ export function reactions(totals, state) {
   };
 }
 
-// Preserve the old alias format for internal fixtures. Public writes use
-// the account attached to the session and never accept a supplied name.
+// Guests on a leaderboard get one of these names. Public comments use the
+// account attached to the session and never accept a supplied name.
 const adjectives = 'Amber Aqua Arctic Bold Bright Calm Clever Cloudy Coral Cosmic Daring Dusky Emerald Frosty Gentle Golden Happy Jolly Lucky Lunar Merry Mint Misty Neon Noble Red Silver Solar Starry Sunny Swift Velvet'.split(' ');
 const animals = 'Badger Bat Bear Bee Bird Cat Crab Deer Dolphin Duck Falcon Finch Fox Frog Gecko Hare Hawk Koala Lynx Moth Otter Owl Panda Penguin Puffin Rabbit Raven Ray Seal Tiger Turtle Whale'.split(' ');
 function alias(key) {
@@ -83,16 +84,22 @@ export async function commentRequest(method, path, url, browser, readBody, charg
   const route = commentsPath.exec(path);
   if (!route) return;
   const [, id, commentId, report] = route;
+  // Leaderboards share this route because the hosted site serves a fixed list
+  // of routes. They have their own limits and storage.
+  if (method === 'GET' && !commentId && url.searchParams.has('scores')) {
+    return scoreRequest(method, id, { version: url.searchParams.get('version') }, browser, charge, store, profile);
+  }
   if (method === 'GET' && !commentId) {
     await charge('readComments');
     return [await store.comments(id, browser(), cursorFrom(url), profile), 200];
   }
   if (method === 'POST' && !commentId) {
+    const body = await readBody();
+    if (Object.hasOwn(body, 'score')) return scoreRequest(method, id, body, browser, charge, store, profile);
     await charge('postComment');
     if (!profile?.key || !profile.username) {
       throw new ApiError(401, 'PROFILE_REQUIRED', 'Claim a username or sign in to comment.');
     }
-    const body = await readBody();
     if (Object.keys(body).some(field => field !== 'text')) throw invalid('Send only the comment text.');
     const content = commentText(body.text);
     await charge('writeComments');
@@ -127,7 +134,13 @@ export function commentStore(batch, qualify) {
     const [query, ...args] = lookup;
     return { lookup, adjust, visible: `EXISTS (${query})`, args };
   }
+  // Guests get the same kind of random name that comments once used.
+  function people(id, browser, profile) {
+    const [key, guest] = viewerKeys(id, browser, profile);
+    return { key, guest, author: profile ? '@' + profile.username : alias(guest) };
+  }
   return {
+    ...scoreStore(batch, context, people),
     async comments(id, browser, cursor, profile = null) {
       const { lookup, visible, args } = context(id);
       const older = cursor ? 'AND (created_at,id) < (?,?)' : '';

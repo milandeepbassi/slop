@@ -56,7 +56,7 @@ function Queue({list,move,previous,next,navigate}) {
   </aside>
 }
 
-export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,best,target,toggle,open,navigate,unavailable,budget,swiped}) {
+export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,rankGame,rank,best,target,toggle,open,navigate,unavailable,budget,swiped}) {
   const deck = useRef(null)
   const activeFrame = useRef(null)
   const wheelState = useRef({last:-1000,total:0,until:0,consumed:false})
@@ -188,6 +188,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
     } else if (msg.type === 'slop:score') {
       if (Number.isSafeInteger(msg.score) && msg.score >= 0 && msg.score < 1e12) {
         score(game.id,msg.score)
+        rankGame(game,msg.score)
         setPlaying(false)
         setBeat(msg.score)
       }
@@ -285,9 +286,14 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
           <button onClick={() => open('info')}>Game not loading?</button>
           <button onClick={() => open('report')}>Report</button>
         </div>}
-        {beat > 0 && !playing && !paused && <button className="run-challenge" onClick={() => open('share',beat)}>
-          <Trophy size={17} strokeWidth={2.4}/>Challenge a friend
-        </button>}
+        {beat > 0 && !playing && !paused && <div className="run-end">
+          <button className="run-challenge" onClick={() => open('share',beat)}>
+            <Trophy size={17} strokeWidth={2.4}/>Challenge a friend
+          </button>
+          <button className="run-rank" aria-label={rank ? 'Leaderboard, you’re number '+rank : 'Leaderboard'} onClick={() => open('leaderboard')}>
+            {rank ? '#'+simpleNumber(rank) : 'Ranks'}
+          </button>
+        </div>}
         {paused && <div className="pause-pane">
           <h2>Paused</h2><span>{game.title}</span>
           <button className="primary" onClick={() => pause(false)}><Play size={18} fill="currentColor"/>Resume</button>
