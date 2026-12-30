@@ -6,15 +6,15 @@ import {profileStore} from '../server/profiles.mjs'
 import {studioFor} from '../server/gen/studio.mjs'
 import {example} from '../server/gen/design.mjs'
 import {craftGame,craftInstructions,craftSchema} from '../server/gen/craft.mjs'
-import {tarot} from '../quality/fixtures/crafted.mjs'
-import {playerBrief} from '../server/gen/player-idea.mjs'
+import {tarot,tarot3d} from '../quality/fixtures/crafted.mjs'
+import {houseIdea,playerBrief} from '../server/gen/player-idea.mjs'
 
 const idea='A bunny in space dodging meteors with a giant bat as the final boss'
 const january=Date.UTC(2028,0,1,12)
 function simulation() {
   const sim={
     clock:january,runs:0,max:25_000,cost:15_000,objects:new Map(),schedule:false,
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'3.10'},
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'3.10'},
     now:()=>sim.clock,
     assets:{
       async put(key,body){sim.objects.set(key,new TextEncoder().encode(body))},
@@ -258,4 +258,41 @@ test('titles that differ only in accented capitals or width are numbered',async 
     sim.clock+=2000
   }
   assert.deepEqual(new Set(store.games().map(g=>g.title)),new Set(['CAFÉ TAROT','Café Tarot 2','Ｃafé Tarot 3']))
+})
+
+test('Slop makes at most five of its own 3D games a day, spread out, whatever players make',async t=>{
+  const {sim,db,studio:arcade,submit,store}=await fixture(t)
+  assert.equal((await arcade.tick()).state,'published')
+  assert.notEqual(sim.last.schema,craftSchema)
+  sim.clock=Date.UTC(2028,0,2,0,1)
+  let n=0
+  sim.craft=()=>({...tarot3d,title:'Table '+ ++n})
+  sim.env.SLOP_AI_SCHEDULED='3d'
+  const studio=studioFor({...sim,store})
+  const made=[]
+  for(let hour=0;hour<24;hour++) {
+    if(hour===3){sim.clock+=5000;await submit();sim.clock+=5000}
+    await studio.notePlay()
+    for(let i=0;i<2;i++) {
+      const result=await studio.tick()
+      if(result.state==='published')made.push(hour)
+      sim.clock+=1800_000
+    }
+  }
+  assert.equal(made.length,5)
+  assert.ok(made.at(-1)>=18,String(made))
+  assert.equal(sim.last.schema,craftSchema)
+  assert.equal(sim.last.instructions,craftInstructions)
+  const row=await db.prepare('SELECT job_id FROM generation_budget ORDER BY seq DESC LIMIT 1').first()
+  assert.equal((await studio.recipe(row.job_id)).recipe.view,'3d')
+  assert.equal(store.generated(row.job_id).render,'webgl')
+  // Off unless the host asks, while players can still make games.
+  for(const SLOP_AI_SCHEDULED of [undefined,'off','yes']) {
+    const quiet=studioFor({...sim,store,env:{...sim.env,SLOP_AI_SCHEDULED}})
+    assert.deepEqual(await quiet.tick(),{state:'disabled'})
+    assert.equal((await quiet.status()).prompts,true)
+  }
+  const ideas=new Set(Array.from({length:500},(_,i)=>houseIdea(i*8589934)))
+  assert.ok(ideas.size>450)
+  for(const text of ideas)playerBrief(text)
 })

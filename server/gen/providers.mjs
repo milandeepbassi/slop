@@ -16,7 +16,8 @@ const requestBytes = 12_288
 const framingTokens = 4_096
 // Changing a game sends its current code too. That request reserves its own size.
 const sourceBytes = 48_000
-const changeBytes = requestBytes + sourceBytes
+// The extra room covers quotes and line breaks in the code, which grow in JSON.
+const changeBytes = requestBytes + sourceBytes + 4_096
 const outputLimit = 9_000 // Includes reasoning and non-visible formatting.
 const responseBytes = 256 * 1024
 const timeoutMs = 180_000 // Includes initial grammar compilation. Lease is 240s.

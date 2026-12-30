@@ -1,7 +1,7 @@
 import { createBudget } from './budget.mjs'
 import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
-import { changeBrief, playerBrief } from './player-idea.mjs'
+import { changeBrief, houseIdea, playerBrief } from './player-idea.mjs'
 import { changeInstructions, craftGame, craftInstructions, craftSchema, describeCraft, isCrafted, sourceCode, storedCraft } from './craft.mjs'
 import { ApiError, generatedMetadata, generatedRecord, titleKey } from '../validation.mjs'
 
@@ -15,6 +15,9 @@ const encoder = new TextEncoder()
 const unavailable = () => new ApiError(404,'NOT_FOUND','Game unavailable.')
 const utcReserveWindow = 5*60_000
 const promptCooldown = 2000
+// Slop's own 3D games cost as much as a player's, so only a few are made a day.
+const ownGamesDaily = 5
+const dayMs = 24*3600_000
 // Players' ideas miss more often than Slop's own briefs. The budget still caps
 // the cost, so a few odd requests should not close generation for everyone.
 const promptFailures = 12
@@ -82,6 +85,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   const show=env.SLOP_SHOW_BUDGET==='1' || env.SLOP_AI_ENABLED==='1'
   const enabled=!!config?.monthlyMicros && env.SLOP_AI_ENABLED==='1' && !!assets
   const ledger=createBudget(db,{...(config??{monthlyMicros:0}),now})
+  // Slop's own games are off unless the host asks for '3d' ones or the cheap '2d' arcade format.
+  const own=['3d','2d'].includes(env.SLOP_AI_SCHEDULED) ? env.SLOP_AI_SCHEDULED : 'off'
   const requests=enabled && env.SLOP_AI_PROMPTS==='1'
     ? createBudget(db,{...config,now,cooldownMs:promptCooldown}) : null
   async function prepare(input) {
@@ -125,8 +130,14 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       WHERE generation_activity.last_play_ms < excluded.last_play_ms-300000`).bind(time).run()
   }
 
+  // Players' games have an owner. Slop's own do not.
+  async function ownGamesSince(time) {
+    return db.prepare(`SELECT COUNT(*) AS made FROM generation_budget b LEFT JOIN game_owners o ON o.game_id=b.job_id
+      WHERE b.outcome='success' AND b.started_ms>=? AND o.game_id IS NULL`).bind(time).first('made')
+  }
+
   async function tick() {
-    if(!enabled) return {state:'disabled'}
+    if(!enabled || own==='off') return {state:'disabled'}
     const current=await ledger.snapshot()
     if(current.busy || current.nextAttemptAt) return {state:'waiting'}
     if(current.day.failures>=3) return {state:'paused'}
@@ -137,6 +148,16 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(!last || last.last_play_ms<now()-Math.max(config.cooldownMs,3600_000)) return {state:'quiet'}
     }
     const seed=crypto.getRandomValues(new Uint32Array(1))[0]
+    if(own==='3d') {
+      // Spread the day's games out instead of making them all after midnight.
+      const dayStart=Date.parse(current.day.resetAt)-dayMs
+      if(await ownGamesSince(dayStart)>(now()-dayStart)/dayMs*ownGamesDaily) return {state:'waiting'}
+      let job
+      try {
+        job=await prepare({schema:craftSchema,brief:playerBrief(houseIdea(seed)),instructions:craftInstructions,effort:'low'})
+      } catch {return {state:'unconfigured'}}
+      return generate(job,ledger,crafted)
+    }
     let job
     try {
       job=await prepare({schema,brief:brief(seed,current.totalGames ? await lastDesign() : null)})
