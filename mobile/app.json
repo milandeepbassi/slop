@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "Slop",
+    "slug": "slop",
+    "version": "1.0.0",
+    "scheme": "slop",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0c0d0f",
+    "platforms": ["ios", "android"],
+    "ios": {
+      "bundleIdentifier": "uk.co.tradingstack.slop",
+      "supportsTablet": false,
+      "associatedDomains": ["applinks:slop.tradingstack.co.uk"],
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "uk.co.tradingstack.slop",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive.png",
+        "monochromeImage": "./assets/monochrome.png",
+        "backgroundColor": "#0c0d0f"
+      },
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "slop.tradingstack.co.uk", "pathPrefix": "/g/" },
+            { "scheme": "https", "host": "slop.tradingstack.co.uk", "path": "/mix" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      ["expo-splash-screen", {
+        "image": "./assets/splash.png",
+        "imageWidth": 160,
+        "backgroundColor": "#0c0d0f"
+      }],
+      "expo-asset",
+      "expo-status-bar"
+    ]
+  }
+}

@@ -1,0 +1,95 @@
+name: Mobile
+on:
+  pull_request:
+    branches: [main]
+    paths: ['mobile/**', 'public/games/**', 'public/catalog.json', '.github/workflows/mobile.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  EXPO_NO_TELEMETRY: 1
+  CI: 1
+
+# Test builds only. Store builds are signed and submitted with EAS.
+jobs:
+  checks:
+    name: App checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, package-manager-cache: false }
+      - run: npm ci --no-audit --no-fund
+        working-directory: mobile
+      - run: npm run typecheck && npm test && npx expo-doctor
+        working-directory: mobile
+      - name: Play every offline game without a network
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+          PLAYWRIGHT="$PWD/node_modules/@playwright/test" node mobile/test/offline.check.mjs
+
+  android:
+    name: Android app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, package-manager-cache: false }
+      - run: npm ci --no-audit --no-fund
+        working-directory: mobile
+      - name: Build an installable test app
+        working-directory: mobile
+        run: |
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/slop-test.apk"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: slop-android-test-apk
+          path: ${{ runner.temp }}/slop-test.apk
+          if-no-files-found: error
+      - name: Open the app on an emulator
+        run: bash mobile/scripts/android-smoke.sh "$RUNNER_TEMP/slop-test.apk" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with: { name: android-screenshots, path: '${{ runner.temp }}/shots' }
+
+  ios:
+    name: iOS app
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 24, package-manager-cache: false }
+      - run: npm ci --no-audit --no-fund
+        working-directory: mobile
+      - name: Build for the simulator
+        working-directory: mobile
+        run: |
+          xcodebuild -version
+          npx expo prebuild --platform ios --no-install
+          (cd ios && pod install)
+          set -o pipefail
+          xcodebuild -workspace ios/Slop.xcworkspace -scheme Slop -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            | grep -E '(error|warning: unre|BUILD)' | tail -60
+      - name: Open the app on a simulator
+        run: bash mobile/scripts/ios-smoke.sh "$RUNNER_TEMP/build/Build/Products/Release-iphonesimulator/Slop.app" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with: { name: ios-screenshots, path: '${{ runner.temp }}/shots' }
