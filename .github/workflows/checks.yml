@@ -47,10 +47,11 @@ jobs:
       matrix:
         # Together the shards of each browser run every test once.
         include:
-          - {browser: chromium, shard: 1/4}
-          - {browser: chromium, shard: 2/4}
-          - {browser: chromium, shard: 3/4}
-          - {browser: chromium, shard: 4/4}
+          - {browser: chromium, shard: 1/5}
+          - {browser: chromium, shard: 2/5}
+          - {browser: chromium, shard: 3/5}
+          - {browser: chromium, shard: 4/5}
+          - {browser: chromium, shard: 5/5}
           - {browser: webkit, shard: 1/5}
           - {browser: webkit, shard: 2/5}
           - {browser: webkit, shard: 3/5}
