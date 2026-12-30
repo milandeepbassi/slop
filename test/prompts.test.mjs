@@ -249,3 +249,13 @@ test('titles are numbered on hosts that keep listings in a submissions table, an
   await make()
   assert.ok((await titles()).includes(tarot.title))
 })
+
+test('titles that differ only in accented capitals or width are numbered',async t=>{
+  const {sim,store,submit}=await fixture(t)
+  for(const title of ['CAFÉ TAROT','Café Tarot','Ｃafé Tarot']) {
+    sim.craft=()=>({...tarot,title})
+    await submit()
+    sim.clock+=2000
+  }
+  assert.deepEqual(new Set(store.games().map(g=>g.title)),new Set(['CAFÉ TAROT','Café Tarot 2','Ｃafé Tarot 3']))
+})

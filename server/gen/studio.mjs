@@ -175,13 +175,13 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
 
   // Two players can both ask for tarot. Number the later title instead of
   // discarding a finished game.
-  // Hosts keep listings in either table. Avoid LIKE, which D1 caps at 50 bytes.
+  // Hosts keep listings in either table. SQLite cannot fold every script the
+  // way titleKey does, so compare here.
   // Naming is a courtesy: publication still checks for duplicates itself.
   async function freeTitle(title) {
     try {
       const table=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('submissions','games') ORDER BY name DESC LIMIT 1").first('name')
-      const {results}=await db.prepare('SELECT title FROM '+(table==='submissions' ? table : 'games')+' WHERE lower(substr(title,1,?))=lower(?)')
-        .bind([...title].length,title).all()
+      const {results}=await db.prepare('SELECT title FROM '+(table==='submissions' ? table : 'games')).all()
       const taken=new Set(results.map(row=>titleKey(row.title)))
       let name=title
       for(let n=2;taken.has(titleKey(name));n++)name=title+' '+n
