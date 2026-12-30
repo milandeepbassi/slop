@@ -86,7 +86,7 @@ test('repairs are few, and only for reports that name a line in the current vers
   sim.clock+=hour
   await studio.prompt('Bigger cards',profile,{kind:'improve',id:ids[0]})
   assert.equal((await tick()).state,'disabled')
-  assert.equal((await reports()).filter(r=>r.resolved_at).length,3)
+  assert.equal((await reports()).filter(r=>r.resolved_at).length,1)
   assert.equal(repairs().length,0)
   // A hidden game stays as it is.
   await studio.crashed(ids[4],error)
@@ -131,4 +131,31 @@ test('a report cannot pass instructions to the model, or change anything but cod
   // The real provider accepts the request, within the usual price.
   const {maxMicros}=providerFor({SLOP_AI_ENABLED:'1',OPENAI_API_KEY:'fake'}).prepare(request)
   assert.ok(maxMicros<=910_000)
+})
+
+test('daily limits count from each attempt, however old the report',async t=>{
+  const {sim,studio,make,tick,repairs}=await fixture(t)
+  const ids=[]
+  for(let n=0;n<6;n++)ids.push(await make(n))
+  // No job runs until the first reports are almost a day old.
+  for(const id of ids.slice(0,3))await studio.crashed(id,error)
+  sim.clock+=23.2*hour
+  for(const id of ids.slice(3))await studio.crashed(id,error)
+  for(let n=0;n<20;n++)await tick()
+  assert.equal(repairs().length,3)
+})
+
+test('reports that cannot be repaired never hold up one that can',async t=>{
+  const {sim,db,studio,make,tick,reports,repairs}=await fixture(t)
+  const ids=[]
+  for(let n=0;n<6;n++)ids.push(await make(n))
+  for(const id of ids.slice(0,5))for(let n=0;n<5;n++)
+    await studio.crashed(id,n%2 ? 'Made up (line 90'+n+')' : 'The game did not finish loading '+n)
+  sim.clock+=60_000
+  await studio.crashed(ids[5],error)
+  assert.deepEqual(await tick(),{state:'published',id:ids[5]})
+  assert.equal(repairs().length,1)
+  const {n}=await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE reason='Game crashed, needs a person' AND resolved_at IS NULL").first()
+  assert.equal(n,10)
+  assert.equal((await reports()).length,26)
 })

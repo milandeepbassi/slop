@@ -31,6 +31,7 @@ const openCrashes = 5
 const repairsDaily = 3
 const repairsPerGame = 2
 const repairing = {started:'Game crashed, AI fix started',fixed:'Game crashed, fixed by AI',failed:'Game crashed, AI could not fix it'}
+const needsPerson = 'Game crashed, needs a person'
 const promptLimits = {
   BUSY:'A game is being made. Please try again in a moment.',
   COOLDOWN:'Give it a couple of seconds before making another game.',
@@ -199,7 +200,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     if(!requests || env.SLOP_AI_REPAIRS==='0')return null
     const since=new Date(now()-dayMs).toISOString()
     const {results:waiting}=await db.prepare(`SELECT r.id,r.game_id,r.details FROM reports r JOIN ${await gamesTable()} g ON g.id=r.game_id
-      WHERE r.reason=? AND r.resolved_at IS NULL AND r.created_at>? AND g.status='approved' ORDER BY r.created_at LIMIT 20`)
+      WHERE r.reason=? AND r.resolved_at IS NULL AND r.created_at>? AND r.details GLOB '* (line [0-9]*) · Version ai-*'
+      AND g.status='approved' ORDER BY r.created_at LIMIT 200`)
       .bind(crashReason,since).all()
     if(!waiting.length)return null
     const current=await requests.snapshot()
@@ -213,6 +215,9 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       const [,error,version]=/^(.+) · Version (ai-[a-f0-9]{24})$/s.exec(details) ?? []
       if(!version || tried.some(report=>report.details.endsWith(version)) ||
          recent.filter(report=>report.game_id===game_id).length>=repairsPerGame)continue
+      // The daily limits count from the attempt, so it becomes the report's time.
+      const mark=(reason,from,done=null)=>db.prepare('UPDATE reports SET reason=?,resolved_at=?,created_at=? WHERE id=? AND reason=? AND resolved_at IS NULL RETURNING id')
+        .bind(reason,done,new Date(now()).toISOString(),id,from).first()
       let target,plan,job
       try {
         target=await published(game_id)
@@ -222,11 +227,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
           continue
         }
         plan=repairRequest(await stored(version),error)
-        if(!plan)continue
+        // Set it aside, so it is not read again and cannot hold up the others.
+        if(!plan) {await mark(needsPerson,crashReason);continue}
         job=await prepare(plan.request)
       } catch {continue}
-      const mark=(reason,from,done=null)=>db.prepare('UPDATE reports SET reason=?,resolved_at=? WHERE id=? AND reason=? AND resolved_at IS NULL RETURNING id')
-        .bind(reason,done,id,from).first()
       if(!await mark(repairing.started,crashReason))return null
       const result=await generate(job,requests,crafted,null,{kind:'improve',target,accept:plan.accept})
       if(result.state==='published')await mark(repairing.fixed,repairing.started,new Date(now()).toISOString())

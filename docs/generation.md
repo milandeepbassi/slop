@@ -33,7 +33,7 @@ The model receives the player's text and the current game, without usernames. A 
 
 When player prompts are on, Slop also tries to fix [reported crashes](review.md#respond-to-reports) in 3D and newer 2D AI games. The scheduled job picks the oldest report from the last day that names a line in the game's current version. The model gets the error, that line and the game, and may only edit the code. The game keeps its name, look, address, votes and owner, who can undo the repair like any other improvement.
 
-Anyone can report a crash, and the server cannot run a game to confirm one, so repairs are limited. Each version gets one attempt, each game two a day and the whole site three a day, all inside the usual budget. Words in the error that are neither in the game's code nor in browsers' own error messages are removed before the model sees them. A successful repair closes the report. A failed one leaves it in the queue for a person, and still costs money.
+Anyone can report a crash, and the server cannot run a game to confirm one, so repairs are limited. Each version gets one attempt, each game two a day and the whole site three a day, all inside the usual budget. Words in the error that are neither in the game's code nor in browsers' own error messages are removed before the model sees them. A report that names no real line is left for a person. A successful repair closes the report. A failed one leaves it in the queue for a person, and still costs money.
 
 Set `SLOP_AI_REPAIRS=0` to turn repairs off.
 
