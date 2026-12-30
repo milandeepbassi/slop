@@ -24,7 +24,8 @@
     console.warn('This game stopped:',error?.message||error)
     // Name the line in the game's own code, so the report can be acted on.
     // Stored code starts with a "use strict" line that its source doesn't have.
-    const line=/slop-game\.js:(\d+)/.exec(error?.stack)?.[1]
+    // Safari ignores the script's own name and gives the page's instead.
+    const line=/(?:slop-game\.js|\/index\.html[^:\s]*):(\d+)/.exec(error?.stack)?.[1]
     post('failed',{error:String(error?.message||error).slice(0,250)+(line?' (line '+(line-1)+')':'')})
   }
   function safely(run) {
