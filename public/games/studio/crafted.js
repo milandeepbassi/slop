@@ -293,6 +293,13 @@
     press=null
     if(held && !held.button && state==='play')safely(()=>game.up?.(held.x,held.y))
   }
+  // A key let go while paused or outside the frame never sends its keyup.
+  const keys=new Set()
+  function release() {
+    const held=[...keys]
+    keys.clear()
+    if(state==='play')for(const name of held)safely(()=>game.key?.(name,false))
+  }
   function listen() {
     addEventListener('pointerdown',e=>{
       if(frozen||broken||e.button!==0||!e.isPrimary)return
@@ -320,13 +327,15 @@
       } else if(!done.moved&&(state==='idle'||overAt>1.1))begin()
     })
     addEventListener('pointercancel',e=>{if(press?.id===e.pointerId)drop()})
-    addEventListener('blur',drop)
+    addEventListener('blur',()=>{drop();release()})
     const names={arrowleft:'left',a:'left',arrowright:'right',d:'right',' ':'space',enter:'space'}
     for(const type of ['keydown','keyup'])addEventListener(type,e=>{
       const name=names[e.key.toLowerCase()],down=type==='keydown'
       if(!name||frozen||broken||e.altKey||e.metaKey||e.ctrlKey)return
       e.preventDefault()
       if(down&&e.repeat)return
+      if(down)keys.add(name)
+      else if(!keys.delete(name))return
       if(state==='play')safely(()=>game.key?.(name,down))
       else if(down&&name==='space'&&(state==='idle'||overAt>1.1))begin()
     })
@@ -373,6 +382,9 @@
       e.stopImmediatePropagation()
       if(!recipe) {recipe=e.data.recipe;build()}
     } else if(type==='slop:pause') {
+      // The feed repeats this message. Only a change may interrupt a press.
+      if(frozen===!!e.data.paused)return
+      if(e.data.paused&&game)release()
       frozen=!!e.data.paused
       soundLevel()
       playback()
@@ -380,6 +392,7 @@
       muted=e.data.muted!==false
       soundLevel()
     } else if(type==='slop:restart'&&game&&!broken) {
+      keys.clear()
       state='idle'
       reset()
       playback()

@@ -3,7 +3,7 @@ import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
 import { playerBrief } from './player-idea.mjs'
 import { craftGame, craftInstructions, craftSchema, describeCraft, isCrafted, storedCraft } from './craft.mjs'
-import { ApiError } from '../validation.mjs'
+import { ApiError, titleKey } from '../validation.mjs'
 
 const fileKey = id => 'games/'+id+'/v1/game.json'
 // Hosts read at most 16 KB per stored file, so a longer game spans several.
@@ -176,11 +176,12 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   // Two players can both ask for tarot. Number the later title instead of
   // discarding a finished game.
   async function freeTitle(title) {
-    for(let n=1;n<10;n++) {
-      const name=n===1 ? title : title+' '+n
-      if(!await db.prepare('SELECT 1 AS taken FROM games WHERE title=? COLLATE NOCASE LIMIT 1').bind(name).first())return name
-    }
-    return title
+    const {results}=await db.prepare("SELECT title FROM games WHERE title LIKE ? ESCAPE '!'")
+      .bind(title.replace(/[!%_]/g,'!$&')+'%').all()
+    const taken=new Set(results.map(row=>titleKey(row.title)))
+    let name=title
+    for(let n=2;taken.has(titleKey(name));n++)name=title+' '+n
+    return name
   }
 
   async function generate(job,funds,kind,username=null) {

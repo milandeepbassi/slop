@@ -197,6 +197,12 @@ test('repeat titles are numbered, and a player game never stops the scheduler',a
   sim.clock+=2000
   await submit()
   assert.deepEqual(store.games().map(g=>g.title).sort(),['Velvet Tarot','Velvet Tarot 2'])
+  sim.cost=100
+  for(let i=0;i<10;i++) {
+    sim.clock+=1900_000
+    await submit()
+  }
+  assert.ok(store.games().some(g=>g.title==='Velvet Tarot 12'))
   sim.clock+=3600_000
   await studio.notePlay()
   assert.equal((await studio.tick()).state,'published')

@@ -66,6 +66,26 @@ test('dragging plays the game and its score reaches the feed',async({page})=>{
   } finally {await app.close()}
 })
 
+test('a key let go while paused does not stay held',async({page})=>{
+  const code=`let held;return {start(){held=false},draw(){S.box(0,0,360,600,{fill:held?'#ff0000':'#0000ff'})},key(name,down){held=down}}`
+  const {app,frame,live}=await arcade(page,{...tarot,code})
+  const pixel=()=>frame.locator('canvas:visible').evaluate(c=>[...c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data].slice(0,3))
+  try {
+    await expect(live).toBeVisible()
+    // A frame that has only just appeared may not receive the first click yet.
+    await expect(async()=>{
+      await page.mouse.click(...await spot(live,180,300))
+      expect(await pixel()).toEqual([0,0,255])
+    }).toPass()
+    await page.keyboard.down('ArrowLeft')
+    await expect.poll(pixel).toEqual([255,0,0])
+    await page.getByRole('button',{name:/^Pause/}).first().click()
+    await page.keyboard.up('ArrowLeft')
+    await page.getByRole('button',{name:/^(Resume|Play|Continue)/}).first().click()
+    await expect.poll(pixel).toEqual([0,0,255])
+  } finally {await app.close()}
+})
+
 test('a broken game offers a way out, and cannot freeze or read the page',async({page})=>{
   const {app}=await arcade(page,{...tarot,code:'return {start(){while(true);},draw(){}}'})
   try {
