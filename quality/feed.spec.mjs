@@ -31,6 +31,34 @@ async function drag(page,x,y,dx,dy) {
   await page.mouse.up()
 }
 
+test('a game reacting on pointer down counts the tap and hold but ignores a swipe',async ({page,local})=>{
+  await page.goto(local.root)
+  await current(page,'rush')
+  // Simulate a game which starts its animation immediately on pointer down.
+  const frame=page.frames().find(f=>f.url().includes('/games/rush'))
+  await frame.evaluate(()=>{
+    addEventListener('pointerdown',()=>window.SlopFeed.play(),{capture:true})
+  })
+  await page.evaluate(()=>{
+    window.playSignals=0
+    addEventListener('message',e=>{if(e.data?.type==='slop:play')window.playSignals++})
+  })
+  const box=await active(page).boundingBox()
+  const x=box.x+box.width*.4,y=box.y+box.height*.56
+  await drag(page,x,y,0,-box.height*.35)
+  await current(page,'stack')
+  await page.waitForTimeout(360)
+  expect(await page.evaluate(()=>window.playSignals)).toBe(0)
+  const next=page.frames().find(f=>f.url().includes('/games/stack'))
+  await next.evaluate(()=>addEventListener('pointerdown',()=>window.SlopFeed.play(),{capture:true}))
+  await page.mouse.click(x,y)
+  await expect.poll(()=>page.evaluate(()=>window.playSignals)).toBeGreaterThan(0)
+  const signals=await page.evaluate(()=>window.playSignals)
+  await page.mouse.down()
+  await expect.poll(()=>page.evaluate(()=>window.playSignals)).toBeGreaterThan(signals)
+  await page.mouse.up()
+})
+
 test('sound plays as media only while it is on',async ({ page,local }) => {
   // Neither test browser has the iOS audio session API, so stand one in.
   await page.addInitScript(() => Object.defineProperty(navigator,'audioSession',{value:{type:'auto'}}))

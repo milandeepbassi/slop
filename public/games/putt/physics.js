@@ -85,3 +85,6 @@ const Putting = (() => {
   }
   return {radius, step, maximum, boundaries, shoot, advance, predict}
 })()
+
+// Share the same collision model between the game frame and the match rules.
+globalThis.PocketPuttPhysics = Putting

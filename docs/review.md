@@ -14,7 +14,7 @@ Each copy of Slop has its own SQLite database. The standalone server binds to th
 | --- | --- | --- |
 | Community game | Hidden from the feed, game endpoint and cover endpoint | Check the issue. Restore explicitly or reject the game. |
 | Slop AI game | Hidden from the feed, game endpoint and design endpoint | Review the report and metadata. Restore explicitly or reject the game. |
-| Bundled game or Slop Mix challenge | Report added to the queue | Reproduce the problem using its game ID, fix the source and resolve the report. |
+| Bundled game or legacy Mix challenge | Report added to the queue | Reproduce the problem using its game ID, fix the source and resolve the report. |
 | Comment | Removed from the public thread pending review | Restore or permanently remove it in **Comments**. |
 
 Resolving a report leaves a hidden game hidden. A repeat report from the same browser cannot take the restored item down again. A single malicious reporter can still interrupt availability. Reports are a reason to check an item, never proof of wrongdoing.
@@ -28,7 +28,7 @@ An external creator can change a page after review. It can display misleading co
 ## Data and limits
 
 - The server stores submissions, cover images, approvals, reports, public comments and anonymous game state in `.data/arcade.sqlite` by default. Keep the whole data directory private. Back up SQLite consistently, including any active write-ahead log.
-- Votes and saves belong to an anonymous browser cookie. A separate HTTP-only session identifies the author of new games and comments. Codes and session tokens are stored as digests.
+- Votes, saves and [friend match seats](turns.md) belong to an anonymous browser cookie. A separate HTTP-only session identifies the author of new games and comments. Codes and session tokens are stored as digests.
 - The browser stores recent games, personal scores, generated bookmarks, sound preference and submission receipts. Anyone with a receipt can check the corresponding submission.
 - Older comments keep their original aliases. New ones display the signed-in username. Authors can remove their own comments after signing in on another device.
 - When exposing a copy beyond localhost, configure the exact `PUBLIC_ORIGIN`, use HTTPS and keep review access private. Without a configured `ADMIN_KEY`, review is disabled for non-local servers. Keep secrets outside the working tree. Only enable `TRUST_PROXY` if your own reverse proxy removes untrusted forwarding headers and the application cannot be reached around it.

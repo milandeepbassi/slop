@@ -4,14 +4,23 @@ import { Actions, Brand, Cover, Creator, IconBtn, SiteCredit } from './ui.jsx'
 import { advanceWheel, around, simpleNumber, swipeDirection } from './model.js'
 import { Player, toFrame } from './Player.jsx'
 import { GenerationButton } from './Generation.jsx'
+import { Users } from 'lucide-react'
+import {twoPlayer} from './matches.js'
+
+function InviteButton({open}) {
+  return <button className="friend-action" onClick={()=>open('invite')} aria-haspopup="dialog">
+    <Users size={16}/>Play with a friend
+  </button>
+}
 
 function Details({game,best,open,toggle,budget}) {
   const steer = game.input === 'arrows'
   return <section key={game.id} className="details appear" aria-label="Now playing">
-    <div className="genre">{game.category}</div>
+    <div className="genre">{game.category}{game.render==='webgl' && !game.liteMode && ' · 3D'}</div>
     <h1 className={game.title.length > 22 ? 'long' : ''}>{game.title}</h1>
     <Creator game={game} full/>
     <p className="game-copy">{game.description}</p>
+    {twoPlayer(game) && <InviteButton open={open}/>}
     <Actions {...{game,toggle,open}}/>
     <div className="key-guide">
       {game.source !== 'community' ?
@@ -35,7 +44,7 @@ function Queue({list,move,previous,next,navigate}) {
     <div className="queue-list">
       {list.map(item => <button key={item.id} className="queue-row" onClick={() => move(item.id)}>
         <Cover game={item} loading="eager"><span className="play-cover"><Play size={19} fill="currentColor"/></span></Cover>
-        <span className="queue-text"><strong>{item.title}</strong><span>{item.source==='mix'?'Slop Mix · ':''}{item.category}</span></span>
+        <span className="queue-text"><strong>{item.title}</strong><span>{item.category}{twoPlayer(item)?' · 2 players':item.render==='webgl' && !item.liteMode?' · 3D':''}</span></span>
       </button>)}
     </div>
     <div className="paginate">
@@ -250,7 +259,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
       <Details {...{game,best,open,toggle,budget}}/>
       <section ref={deck} className="deck" tabIndex={-1} aria-label="Playable feed" {...gesture}>
         {frames.map(({item,slot}) => <Player key={item.id} game={item} slot={slot} cycle={cycles[item.id]||0}
-          play={!slot || seen.includes(item.id) || (slot === 1 && nextWarm && visible)}
+          play={!slot || (item.render!=='webgl' && (seen.includes(item.id) || (slot === 1 && nextWarm && visible)))}
           {...{muted,paused,activeFrame,unavailable}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
         <div className="deck-header">
           <div className="mobile-brand"><Brand onClick={() => setRevealed(v => !v)}/></div>
@@ -286,6 +295,8 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
         <div className="mobile-overlay">
           <Actions {...{game,toggle,open}} mobile/>
           <div className="mobile-meta">
+            {twoPlayer(game) && !beat && <InviteButton open={open}/>}
+            {game.id.startsWith('fest-') && !beat && !twoPlayer(game) && <span className="touch-hint" data-swipe>{game.action}</span>}
             <button className="meta-title" data-swipe onClick={() => open('info')}>{game.title}</button>
             {game.source==='seed' ? <SiteCredit compact/> : <Creator game={game} full/>}
           </div>

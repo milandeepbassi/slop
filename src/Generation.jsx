@@ -1,10 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react'
-import {ArrowRight, ChevronRight, Link2, Sparkles, Dices, Play, X, WandSparkles} from 'lucide-react'
+import {ChevronRight, Link2, Sparkles, Play, X, WandSparkles} from 'lucide-react'
 import {api} from './api.js'
 import {Cover, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
 import {simpleNumber} from './model.js'
-import {newMix} from '../mix/index.mjs'
 import './generation.css'
 
 const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'})
@@ -131,7 +130,7 @@ function Allowance({label,period:p}) {
   </section>
 }
 
-export function GenerationDialog({budget:b,close,move,prompt}) {
+export function GenerationDialog({budget:b,close,prompt}) {
   return <Dialog title="AI game budget" close={close}>
     <div className="sheet-body gen-sheet">
       {!b ? <p className="body-copy">The counter is unavailable right now.</p> : <>
@@ -142,10 +141,9 @@ export function GenerationDialog({budget:b,close,move,prompt}) {
         <Allowance label="Today" period={b.day}/>
         <Allowance label="This month" period={b.month}/>
         <p className="body-copy">Slop reserves the cost of each new game before it starts. If the next game won’t fit, generation stops. The daily budget resets at midnight UTC.</p>
-        <p className="subtle">These figures track Slop’s generation budget in USD. They include pending requests. Playing games and using Slop Mix are always free.</p>
+        <p className="subtle">These figures track Slop’s generation budget in USD. They include pending requests. Playing games is always free.</p>
       </>}
       {b?.prompts && <button className="primary" onClick={prompt}><Sparkles size={17}/>Generate a game</button>}
-      <button className="row-action" onClick={()=>move(newMix())}><Dices size={19}/><span>Play a fresh Slop Mix</span><ArrowRight size={17}/></button>
     </div>
   </Dialog>
 }

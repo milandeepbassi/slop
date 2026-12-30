@@ -51,8 +51,9 @@ test('a funded design is playable and shareable, and a report hides its recipe',
     expect((await page.request.get(home+'/api/games/'+result.id+'/recipe')).status()).toBe(404)
     await btn('Make a game').click()
     await budget.click()
-    await btn('Play a fresh Slop Mix').click()
-    await expect(page).toHaveURL(/\/g\/mix-/)
+    await expect(btn('Play a fresh Slop Mix')).toHaveCount(0)
+    await btn('Close').click()
+    await expect(page).not.toHaveURL(/\/g\/mix-/)
     await expect(active).toBeVisible()
     expect(errors).toEqual([])
   }finally{await app.close()}

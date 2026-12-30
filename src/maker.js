@@ -46,6 +46,3 @@ export function recipeFor(id) {
   }
   return job
 }
-export function warmUp(ids) {
-  for (const id of ids) recipeFor(id).catch(()=>{})
-}

@@ -9,6 +9,7 @@ import { mixGame } from '../mix/index.mjs';
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 const budgetSchema = new URL('./gen/budget.sql', import.meta.url);
 const profileSchema = readFileSync(new URL('./profiles.sql', import.meta.url), 'utf8');
+const matchSchema = readFileSync(new URL('./matches.sql', import.meta.url), 'utf8');
 const now = () => new Date().toISOString();
 const unavailable = () => new ApiError(404, 'NOT_FOUND', 'Game not found.');
 const duplicate = () => new ApiError(409, 'DUPLICATE_URL', 'This game URL is already listed or awaiting review.');
@@ -70,7 +71,7 @@ function validateCatalog(catalog) {
   });
 }
 
-// Expose the small D1 interface used by the generation ledger. Statement
+// Share a small database interface across the server modules. Statement
 // binding is immutable. Synchronous batch execution holds one SQLite write
 // transaction, including any conditional writes and their RETURNING rows.
 function generationDatabase(db, write) {
@@ -138,6 +139,7 @@ export function openStore(file, catalog) {
       }
       db.exec(schema);
       db.exec(profileSchema);
+      db.exec(matchSchema);
       if (existsSync(budgetSchema)) db.exec(readFileSync(budgetSchema, 'utf8'));
       if (version > 0 && version < 5) {
         const has = (table, column) => sql('PRAGMA table_info(' + table + ')').all().some(c => c.name === column);
