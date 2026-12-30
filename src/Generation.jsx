@@ -73,7 +73,7 @@ export function useGeneration(load) {
       if(!await ensureProfile()) return
       setCreating(change || {kind:'new'})
       const data={prompt,...(change && {[change.kind]:change.game.id})}
-      const result=await api('/generation',{method:'POST',data,timeout:195000})
+      const result=await api('/generation',{method:'POST',data,timeout:300000})
       const {id,game}=result
       if(!/^ai-[a-f0-9]{24}$/.test(id) || (change && (change.kind==='remix')===(id===change.game.id)) || game?.id!==id || game.source!=='ai' || game.url!=='/games/studio/index.html')
         throw Error('Slop couldn’t confirm the result. Check My games before trying again.')
@@ -230,7 +230,7 @@ export function PromptDialog({generation,generate,close,change}) {
   return <Dialog title={copy?.title || 'Generate a game'} className="prompt-sheet" close={close}>
     {creating ? <div className="sheet-body prompt-progress" role="status">
       <Spinner label="Generating"/><h3>{creating.kind==='undo' ? 'Going back…' : copy?.busy || 'Making your game…'}</h3>
-      {creating.kind!=='undo' && <p className="body-copy">This can take up to three minutes. Leave this open to play as soon as it’s ready, or keep browsing. {copy?.done || 'You’ll find it under You → My games.'}</p>}
+      {creating.kind!=='undo' && <p className="body-copy">This usually takes a minute or two. Leave this open to play as soon as it’s ready, or keep browsing. {copy?.done || 'You’ll find it under You → My games.'}</p>}
       <button className="secondary" onClick={close}>Keep browsing</button>
     </div> : <div className="sheet-body prompt-body">
       {change && <div className="mini-game"><Cover game={change.game}/><div><strong>{change.game.title}</strong><Creator game={change.game}/></div></div>}

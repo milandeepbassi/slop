@@ -42,7 +42,7 @@ Build the game that was asked for. Its subject, rules and main action must be re
 If the idea is unsuitable for children, make a harmless game on the nearest suitable theme. No brands, real people, copyrighted characters, links, or requests for personal details.
 Make every game 3D: view is '3d'. Cards, boards, quizzes and puzzles become solid objects in a lit scene. Use '2d' only when the player asks for 2D, flat, pixel art or text.
 
-code is the body of function(S,THREE) in strict JavaScript. It must end with: return { start, update, draw, tap, down, move, up, key }
+code is the body of function(S,THREE) in strict JavaScript, without the function line around it. It must end with: return { start, update, draw, tap, down, move, up, key }
 - start() resets ALL state. It runs before every game, including replays. Required.
 - update(dt) advances time in seconds and only runs during play.
 - draw() runs every frame after update. It paints the flat layer: the score, short labels and buttons in 3D, or the whole picture in 2D. Required.
@@ -85,7 +85,7 @@ export const changeInstructions=Object.freeze({
   remix:craftInstructions+changing+'This is another player making their own version. Keep what makes the original recognisable, and give the remix its own title and cover that show what is different.'
 })
 
-const fail=reason=>{throw new TypeError('Invalid crafted game: '+reason)}
+const fail=(reason,detail='')=>{throw Object.assign(new TypeError('Invalid crafted game: '+reason),{fault:reason,detail})}
 const globals=new Set(('S undefined NaN Infinity Math JSON Object Array Number String Boolean Symbol Map Set WeakMap WeakSet Date RegExp '+
   'Error TypeError RangeError Promise BigInt Intl Reflect Proxy parseInt parseFloat isNaN isFinite structuredClone Path2D console '+
   'Uint8Array Uint8ClampedArray Int8Array Uint16Array Int16Array Uint32Array Int32Array Float32Array Float64Array arguments setTimeout clearTimeout').split(' '))
@@ -99,12 +99,30 @@ const known={'2d':new Set(studioAPI),'3d':new Set([...studioAPI,...sceneAPI])}
 export function prepareCode(raw,view='2d') {
   if(typeof raw!=='string')fail('code')
   if(!Object.hasOwn(known,view))fail('view')
-  const source=raw.replace(/\r\n?/g,'\n').replace(/^\s*```\w*\n|\n```\s*$/g,'').trim()
-  if(!source || source.length>maxCode || !source.isWellFormed())fail('length')
+  const clean=raw.replace(/\r\n?/g,'\n').replace(/^\s*```\w*\n|\n```\s*$/g,'').trim()
+  if(!clean || clean.length>maxCode || !clean.isWellFormed())fail('length',String(clean.length))
   const prefix='"use strict";\n'
-  let tree
-  try {tree=parse(prefix+source,{ecmaVersion:2022,allowReturnOutsideFunction:true})} catch {fail('syntax')}
-  if(tree.body.at(-1)?.type!=='ReturnStatement' || !tree.body.at(-1).argument)fail('no game')
+  let source=clean,tree
+  const read=()=>{
+    try {tree=parse(prefix+source,{ecmaVersion:2022,allowReturnOutsideFunction:true})} catch(error) {
+      // The prefix is one line, so the reported line is one too high.
+      const {line,column}=error.loc ?? {},at=source.split('\n')[line-2]
+      fail('syntax',at===undefined ? '' : 'near '+JSON.stringify(at.slice(Math.max(0,column-60),column+60)))
+    }
+  }
+  const returns=()=>tree.body.some(node=>node.type==='ReturnStatement' && node.argument)
+  read()
+  if(!returns()) {
+    // Some replies hold the whole function instead of its body. Call it.
+    const last=tree.body.findLast(node=>node.type!=='EmptyStatement'),call=view==='3d' ? '(S,THREE)' : '(S)'
+    const made=last?.type==='ExpressionStatement' && /^(?:Arrow)?FunctionExpression$/.test(last.expression.type)
+    if(last?.type==='FunctionDeclaration' && last.params.length)source+='\nreturn '+last.id.name+call
+    else if(made) {
+      const [from,to]=[last.start-prefix.length,last.end-prefix.length]
+      source=source.slice(0,from)+'return ('+source.slice(from,to).replace(/;$/,'')+')'+call
+    } else fail('no game')
+    read()
+  }
   const declared=new Set(),used=new Set(),edits=[]
   function bind(node) {
     if(!node)return
@@ -127,9 +145,9 @@ export function prepareCode(raw,view='2d') {
     if(/^Class/.test(type))bind(node.id)
     if(type==='CatchClause')bind(node.param)
     if(type==='MemberExpression' && !node.computed && node.object.type==='Identifier' && node.object.name==='S' &&
-      !known[view].has(node.property.name))fail('unknown helper')
+      !known[view].has(node.property.name))fail('unknown helper','S.'+node.property.name)
     if(type==='MemberExpression' && !node.computed && node.object.type==='Identifier' && node.object.name==='THREE' &&
-      !threeNames.has(node.property.name))fail('unknown 3D name')
+      !threeNames.has(node.property.name))fail('unknown 3D name','THREE.'+node.property.name)
     if(/^(?:For|While|DoWhile)/.test(type))edits.push([node.body.start,'{$slopTick();'],[node.body.end,'}'])
     for(const key in node) {
       // Property names are not variables. A shorthand's value is.
@@ -143,7 +161,7 @@ export function prepareCode(raw,view='2d') {
     }
   }
   visit(tree)
-  for(const name of used)if(!declared.has(name) && !globals.has(name) && !(view==='3d' && name==='THREE'))fail('undefined name')
+  for(const name of used)if(!declared.has(name) && !globals.has(name) && !(view==='3d' && name==='THREE'))fail('undefined name',name)
   // Inserting from the end keeps earlier offsets valid. A stable sort keeps
   // the closing braces of nested single-statement loops balanced.
   let code=prefix+source
