@@ -48,8 +48,9 @@ function locate(source,find) {
 // The current recipe and the model's reply become input for craftGame.
 export function changedGame(recipe,data) {
   if(!data || typeof data!=='object' || !Array.isArray(data.edits) || data.edits.length>properties.edits.maxItems || typeof data.code!=='string')fail('reply')
-  const {edits,...rest}=data,rewritten=!!data.code.trim()
-  if(rewritten===edits.length>0)fail('edits or code')
+  // Edits win if a reply has both, since they are what was asked for.
+  const {edits,...rest}=data,rewritten=!edits.length
+  if(rewritten && !data.code.trim())fail('no change')
   let code=rewritten ? data.code : sourceCode(recipe.code)
   for(const edit of edits) {
     if(typeof edit?.replace!=='string')fail('replace')

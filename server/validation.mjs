@@ -90,6 +90,8 @@ const generatedFields = ['id', 'title', 'category', 'description', 'controls', '
 // game Slop made.
 const generatedLinks = ['version', 'remixOf'];
 export const isGameId = id => typeof id === 'string' && /^[\w-]{1,80}$/.test(id);
+// Games drawn with WebGL carry a label, and need a device that supports it.
+const generatedRender = 'webgl';
 const categories = ['Arcade', 'Action', 'Racing', 'Puzzle', 'Sports', 'Strategy', 'Simulation', 'Other'];
 export const isGeneratedId = id => typeof id === 'string' && /^ai-[0-9a-f]{24}$/.test(id);
 export const titleKey = title => title.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
@@ -97,7 +99,8 @@ export const duplicateTitle = () => new ApiError(409, 'DUPLICATE_TITLE', 'This g
 
 export function generatedRecord(meta) {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta) ||
-      Object.keys(meta).some(key => !generatedFields.includes(key) && !generatedLinks.includes(key)) ||
+      Object.keys(meta).some(key => !generatedFields.includes(key) && !generatedLinks.includes(key) && key !== 'render') ||
+      (meta.render !== undefined && meta.render !== generatedRender) ||
       generatedLinks.some(key => meta[key] !== undefined && (!(key === 'version' ? isGeneratedId : isGameId)(meta[key]) || meta[key] === meta.id)) ||
       !isGeneratedId(meta.id) || !categories.includes(meta.category) ||
       !['point', 'tap', 'arrows', 'hold'].includes(meta.input) || ![0, 1, 2].includes(meta.cover) ||
@@ -112,6 +115,7 @@ export function generatedRecord(meta) {
   // Existing submission tables have no action, input or cover columns. Store
   // the compact display options in a private, unique, non-routable fragment.
   const url = studio + '#' + [meta.id, meta.cover, meta.input, encodeURIComponent(action)].join('-') +
+    (meta.render ? '#' + meta.render : '') +
     (meta.version ? '#v' + meta.version : '') + (meta.remixOf ? '#r' + meta.remixOf : '');
   return { ...clean, id: meta.id, color: meta.color, url };
 }
@@ -120,7 +124,7 @@ export function generatedMetadata(row) {
   if (!isGeneratedId(row?.id)) return null;
   const prefix = studio + '#' + row.id + '-';
   const match = row.creator === 'Slop AI' && row.url.startsWith(prefix) &&
-    /^([012])-(point|tap|arrows|hold)-([^#]+)(?:#v(ai-[0-9a-f]{24}))?(?:#r([\w-]{1,80}))?$/.exec(row.url.slice(prefix.length));
+    /^([012])-(point|tap|arrows|hold)-([^#]+)(?:#(webgl))?(?:#v(ai-[0-9a-f]{24}))?(?:#r([\w-]{1,80}))?$/.exec(row.url.slice(prefix.length));
   if (!match) throw new ApiError(404, 'NOT_FOUND', 'Game not found.');
   let action;
   try {
@@ -129,7 +133,7 @@ export function generatedMetadata(row) {
     throw new ApiError(404, 'NOT_FOUND', 'Game not found.');
   }
   const cover = Number(match[1]);
-  const [version, remixOf] = match.slice(4);
+  const [render, version, remixOf] = match.slice(4);
   return {
     id: row.id, title: row.title, creator: 'Slop AI', source: 'ai', category: row.category,
     description: row.description, controls: row.controls, color: row.color, createdAt: row.created_at,
@@ -137,7 +141,7 @@ export function generatedMetadata(row) {
     // An improved game keeps its address, so its new cover needs a new URL.
     art: `/api/games/${row.id}/poster.svg` + (version ? '?v=' + version.slice(3, 15) : ''), shareArt: `/api/games/${row.id}/share.svg`,
     ...(row.verified_owner && { owner: row.verified_owner, creator: '@' + row.verified_owner }),
-    ...(version && { version }), ...(remixOf && { remixOf }),
+    ...(render && { render }), ...(version && { version }), ...(remixOf && { remixOf }),
   };
 }
 

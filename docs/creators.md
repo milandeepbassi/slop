@@ -1,11 +1,11 @@
 # Get your game into the feed
 
-Use **Submit game**, or **+ → Submit your own** on a phone, to send a free web game for review. You can also [contribute source](../CONTRIBUTING.md) to the bundled catalog.
+Use **Make a game → Submit your own** (the **+** button on a phone) to send a free web game for review. You can also [contribute source](../CONTRIBUTING.md) to the bundled catalog. An arcade without AI generation shows **Submit game** instead.
 
 ## Submit by link
 
 1. Use the direct HTTPS URL of a page you have permission to share. Make it playable in portrait on touch screens from 320 to 510 pixels wide. Avoid a landing page or login.
-2. Open **Submit game**, paste the URL and select **Preview game**. Make the first move in the preview. If it fails to load, check the page's embedding policy and the console on your own test device.
+2. Open **Submit your own**, paste the URL and select **Preview game**. Make the first move in the preview. If it fails to load, check the page's embedding policy and the console on your own test device.
 3. Claim a username or sign in for your creator credit. Add a title, category, a short description and an instruction for the first move. You can attach a portrait image. Confirm that you have permission to share the game.
 4. Save your private receipt. **You → Submissions** can check its status or show a review note. A submitted game stays private until approval.
 
@@ -13,7 +13,7 @@ The player allows scripts in an opaque-origin iframe. Use assets that work in th
 
 ## Optional controls
 
-The strip beneath an external game lets a player swipe away. If you want swipes inside your own game, copy the helper snippet from **Submit game → Game requirements**. Load it before the game code. Or serve a copy of [bridge.js](../public/games/bridge.js) with an explicit `data-host` set to the embedder's origin.
+The strip beneath an external game lets a player swipe away. If you want swipes inside your own game, copy the helper snippet from **Submit your own → Game requirements**. Load it before the game code. Or serve a copy of [bridge.js](../public/games/bridge.js) with an explicit `data-host` set to the embedder's origin.
 
 ```html
 <script src="/bridge.js" data-host="https://arcade.example.org" defer></script>

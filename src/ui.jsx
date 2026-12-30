@@ -42,7 +42,7 @@ export function TopBar({ page, change, submit, create }) {
         <button key={id} onClick={() => change(id)} aria-current={page === id ? 'page' : undefined}><Icon size={20}/>{label}</button>
       )}</nav>
       <div className="top-end">
-        <button onClick={submit} className="primary submit"><Plus size={19} strokeWidth={2.6}/>Submit game</button>
+        <button onClick={create || submit} className="primary submit"><Plus size={19} strokeWidth={2.6}/>{create ? 'Make a game' : 'Submit game'}</button>
         <button onClick={() => change('me')} className="account" aria-label="Your profile" aria-current={page === 'me' ? 'page' : undefined}><Avatar/></button>
       </div>
     </header>

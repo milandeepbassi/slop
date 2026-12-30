@@ -30,7 +30,7 @@ test('later edits see earlier ones, dollar signs are literal, and spacing may di
 test('a missing, repeated or empty passage, and broken results, are rejected',()=>{
   for(const edits of [[],[{find:'not in the game',replace:''}],[{find:'S',replace:'T'}],[{find:' ',replace:''}],[{find:line}],[{find:line,replace:'return {start('}]])
     assert.throws(()=>change(edits),TypeError)
-  assert.throws(()=>change([{find:line,replace:line}],{code:tarot.code}),TypeError)
+  assert.equal(sourceCode(change([{find:line,replace:line}],{code:tarot.code}).code),source)
   for(const bad of [null,{},{...reply([]),edits:'x'}])assert.throws(()=>changedGame(recipe,bad),TypeError)
 })
 
@@ -46,5 +46,5 @@ test('the schema covers every field of a game and is accepted by each provider',
   for(const [SLOP_AI_PROVIDER,key] of [['openai','OPENAI_API_KEY'],['anthropic','ANTHROPIC_API_KEY'],['bedrock','AWS_BEARER_TOKEN_BEDROCK']])
     for(const instructions of Object.values(editInstructions))
       assert.ok(providerFor({SLOP_AI_ENABLED:'1',SLOP_AI_PROVIDER,[key]:'x'}).prepare({schema:editSchema,brief:changeBrief('飛'.repeat(240)),
-        instructions,effort:'low',source:JSON.stringify({...recipe,code:source})}).maxMicros>0)
+        instructions,effort:'low',source:'"\n'.repeat(13_000)}).maxMicros>0)
 })
