@@ -15,14 +15,14 @@ export function recentMatches() {
 }
 export function rememberMatch(m) {
   if(!m?.seat || !matchId.test(m.id)) return
-  const {id,gameId,expiresAt,updatedAt,turn,winner,seat,joined}=m
+  const {id,gameId,expiresAt,updatedAt,turn,winner,seat,joined,searching}=m
   const rest=recentMatches().filter(last=>last.id!==id)
-  write('matches',[{id,gameId,expiresAt,updatedAt,turn,winner,seat,joined},...rest].slice(0,16))
+  write('matches',[{id,gameId,expiresAt,updatedAt,turn,winner,seat,joined,searching},...rest].slice(0,16))
 }
 export function matchLabel(m) {
   if(m.winner===0) return 'Draw'
-  if(m.winner) return m.seat ? (m.winner===m.seat?'You won':'Your friend won') : 'Player '+m.winner+' won'
+  if(m.winner) return m.seat ? (m.winner===m.seat?'You won':'They won') : 'Player '+m.winner+' won'
   if(!m.seat)return m.joined?'Spectating':'You’re invited'
   if(canMove(m))return 'Your turn'
-  return m.joined?'Friend’s turn':'Waiting for a friend'
+  return m.joined?'Their turn':m.searching?'Looking for an opponent':'Waiting for a friend'
 }
