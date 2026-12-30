@@ -4,12 +4,12 @@ Studio can request new game designs in the background. **Model calls cost money 
 
 There are two kinds of AI game:
 
-- **Scheduled games** use Slop's own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three arcade stages. Slop rejects code, URLs and unknown fields.
-- **Player prompts** become [crafted games](../server/gen/craft.mjs). The model writes the rules and drawing code for that idea, so a tarot prompt can deal and turn cards. They are 3D unless the player asks for 2D.
+- **Scheduled games** start from Slop's own ideas, without any player text or activity. They are off by default, so the whole budget goes to players. `SLOP_AI_SCHEDULED=3d` makes up to five 3D crafted games a UTC day, spread across it. `SLOP_AI_SCHEDULED=2d` makes cheap 2D arcade games from a [design schema](../server/gen/design.mjs), as often as the interval allows.
+- **Player prompts** also become [crafted games](../server/gen/craft.mjs). The model writes the rules and drawing code for that idea, so a tarot prompt can deal and turn cards. They are 3D unless the player asks for 2D.
 
 ## Player prompts
 
-Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to three requested games or changes per rolling hour.
+Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off and set `SLOP_AI_SCHEDULED` to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to three requested games or changes per rolling hour.
 
 Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the checked game and the creator’s username.
 
@@ -69,7 +69,7 @@ The reservations below are for new games.
 | [`anthropic`](https://platform.claude.com/docs/en/about-claude/pricing) | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` | $3 / $15 | $0.184152 |
 | [`bedrock`](https://aws.amazon.com/bedrock/pricing/) | `global.anthropic.claude-sonnet-4-6` | `AWS_BEARER_TOKEN_BEDROCK` | $3 / $15 | $0.184152 |
 
-OpenAI uses medium reasoning effort for scheduled games and low for player prompts, so a complete game fits the three-minute deadline. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
+OpenAI uses medium reasoning effort for 2D arcade games and low for crafted games, so a complete game fits the three-minute deadline. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
 
 For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_AI_INPUT_USD_PER_MILLION` and `SLOP_AI_OUTPUT_USD_PER_MILLION`. Use positive upper bounds including premiums. Overrides cannot lower the default models' rates.
 
@@ -84,7 +84,7 @@ For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_A
 
 Set `SLOP_AI_ENABLED=1` and restart with `node --env-file=.env server/index.mjs` after building, or follow the [Docker instructions](docker.md). Set it back to `0` and restart to stop new requests. In-flight work may still be billed.
 
-Checks start after five seconds and repeat about once a minute. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes before midnight UTC.
+With `SLOP_AI_SCHEDULED` set, checks start after five seconds and repeat about once a minute. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes before midnight UTC.
 
 Enabling generation or setting `SLOP_SHOW_BUDGET=1` makes balances in microdollars, game counts and resets public at `GET /api/generation`. The `ready` state still respects activity and timing rules.
 

@@ -20,7 +20,7 @@ function simulation() {
   const sim = {
     clock: january, max: 25_000, cost: 15_000, runs: 0, reads: 0, writes: 0,
     objects: new Map(), inputs: [],
-    env: { SLOP_AI_ENABLED: '1', SLOP_MONTHLY_USD: '3.10', SLOP_AI_INTERVAL_SECONDS: '60' },
+    env: { SLOP_AI_ENABLED: '1', SLOP_AI_SCHEDULED: '2d', SLOP_MONTHLY_USD: '3.10', SLOP_AI_INTERVAL_SECONDS: '60' },
     now: () => sim.clock,
     async generate() { return { costMicros: sim.cost, data: example(sim.runs) }; },
     makeProvider() {

@@ -172,3 +172,29 @@ test('a 3D game follows a drag, is listed as 3D and starts again cleanly',async(
     await expect.poll(()=>flat.getAttribute('data-n')).toBe(fresh)
   } finally {await app.close()}
 })
+
+test('removed and replaced 3D objects give their graphics memory back',async({page})=>{
+  const code=`let n;return {
+    start(){n=0;S.view([0,4,8],[0,0,0]);S.scene.onAfterRender=r=>{const m=r.info.memory;S.ctx.canvas.dataset.held=m.geometries+' '+m.textures}},
+    update(){
+      n++
+      const m=S.mesh('ball',[1+n%50/50],'#ff0000'),g=S.group(),s=S.sign('Hi '+n,1,1,{parent:g})
+      const raw=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());S.scene.add(raw)
+      S.after(.1,()=>{m.removeFromParent();s.removeFromParent();g.removeFromParent();raw.removeFromParent()})
+    },
+    draw(){S.ctx.canvas.dataset.n=n}}`
+  const {app,frame,live}=await arcade(page,{...tarot3d,code})
+  const flat=frame.locator('canvas[role=application]:visible')
+  const held=async()=>(await flat.getAttribute('data-held')).split(' ').map(Number)
+  try {
+    await expect(live).toBeVisible()
+    await begin(page,frame,live)
+    await expect.poll(async()=>Number(await flat.getAttribute('data-n')),{timeout:20000}).toBeGreaterThan(90)
+    // Only shared shapes and the last few objects may remain.
+    const [geometries,textures]=await held()
+    expect(geometries).toBeLessThan(75)
+    expect(textures).toBeLessThan(20)
+    await page.getByRole('button',{name:'Restart game',exact:true}).click()
+    await expect.poll(async()=>(await held())[0]).toBeLessThan(4)
+  } finally {await app.close()}
+})

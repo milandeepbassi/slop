@@ -198,7 +198,20 @@
     sun.shadow.bias=-.0004
     Object.assign(sun.shadow.camera,{left:-16,right:16,top:16,bottom:-16,near:1,far:90})
     const rig=[camera,sky,sun,sun.target],aim=new T.Vector3(),ray=new T.Raycaster(),spare=new T.Vector3()
-    let move=null,base=[],quality=min(devicePixelRatio||1,2),slow=0,geometries=new Map()
+    let move=null,base=[],quality=min(devicePixelRatio||1,2),slow=0
+    const geometries=new Map()
+
+    // Games remove shots and enemies all the time. Let go of what an object
+    // used as soon as it leaves. Adding it again simply uploads it again.
+    function release(object) {
+      const shared=new Set(geometries.values())
+      object.traverse(o=>{
+        if(!shared.has(o.geometry))o.geometry?.dispose()
+        for(const material of [o.material].flat()) {material?.map?.dispose();material?.dispose()}
+      })
+    }
+    const watch=parent=>{parent.addEventListener('childremoved',e=>release(e.child));return parent}
+    watch(scene)
 
     const number=(value,fallback)=>Number.isFinite(value)?value:fallback
     function place(object,{x=0,y=0,z=0,rx=0,ry=0,rz=0,parent=scene}={}) {
@@ -243,7 +256,7 @@
     }
     const api={
       scene,camera,
-      group:options=>place(new T.Group(),options),
+      group:options=>place(watch(new T.Group()),options),
       mesh(kind,size,color='#ffffff',options={}) {
         const {rough=.62,metal=0,glow=0,opacity=1}=options
         const mesh=new T.Mesh(shape(kind,size),new T.MeshStandardMaterial({color,roughness:rough,metalness:metal*.6,
@@ -323,20 +336,15 @@
         return {x:((p.x+1)/2*view.w-view.x)/view.s,y:((1-p.y)/2*view.h-view.y)/view.s}
       }
     }
-    function dispose(object) {
-      object.traverse(o=>{
-        o.geometry?.dispose()
-        for(const material of [o.material].flat()) {material?.map?.dispose();material?.dispose()}
-      })
-    }
     return {
       kit:api,
       // Objects made outside start belong to every round, so keep those.
       ready() {base=scene.children.filter(o=>!rig.includes(o))},
       reset() {
-        for(const o of [...scene.children])if(!base.includes(o)&&!rig.includes(o)) {scene.remove(o);dispose(o)}
+        for(const o of [...scene.children])if(!base.includes(o)&&!rig.includes(o)) scene.remove(o)
         scene.add(...rig,...base)
-        geometries=new Map()
+        for(const geometry of geometries.values())geometry.dispose()
+        geometries.clear()
         scene.overrideMaterial=null
         camera.fov=45
         camera.up.set(0,1,0)
