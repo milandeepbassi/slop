@@ -1,6 +1,6 @@
 # Get your game into the feed
 
-Use **Submit game** to send a free web game for review. You can also [contribute source](../CONTRIBUTING.md) to the bundled catalog.
+Use **Submit game**, or **+ → Submit your own** on a phone, to send a free web game for review. You can also [contribute source](../CONTRIBUTING.md) to the bundled catalog.
 
 ## Submit by link
 

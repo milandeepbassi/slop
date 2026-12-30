@@ -33,7 +33,7 @@ export function Avatar({ kind = 'player', color, className = '' }) {
   </svg>
 }
 
-export function TopBar({ page, change, submit }) {
+export function TopBar({ page, change, submit, create }) {
   const tabs = [['feed', 'Feed', Gamepad2], ['explore','Explore',Compass], ['saved','Saved',Bookmark]]
   return <>
     <header className="top">
@@ -47,11 +47,11 @@ export function TopBar({ page, change, submit }) {
       </div>
     </header>
     <nav className="bottom-nav" aria-label="Mobile navigation">
-      {[...tabs.slice(0,2), ['submit','Submit',Plus],tabs[2],['me','You']].map(([id,label,Icon]) =>
-        <button key={id} onClick={() => id === 'submit' ? submit() : change(id)} aria-current={page === id ? 'page' : undefined}
-          aria-label={id === 'submit' ? 'Submit game' : id === 'me' ? 'Your profile' : label} className={id === 'submit' ? 'plus' : ''}>
-          {id === 'me' ? <Avatar/> : id === 'submit' ? <span><Icon size={23} strokeWidth={2.5}/></span> : <Icon size={22}/>}
-          {id !== 'submit' && <span>{label}</span>}
+      {[...tabs.slice(0,2), ['create','Create',Plus],tabs[2],['me','You']].map(([id,label,Icon]) =>
+        <button key={id} onClick={() => id === 'create' ? (create || submit)() : change(id)} aria-current={page === id ? 'page' : undefined}
+          aria-label={id === 'create' ? create ? 'Make a game' : 'Submit game' : id === 'me' ? 'Your profile' : label} className={id === 'create' ? 'plus' : ''}>
+          {id === 'me' ? <Avatar/> : id === 'create' ? <span><Icon size={23} strokeWidth={2.5}/></span> : <Icon size={22}/>}
+          {id !== 'create' && <span>{label}</span>}
         </button>
       )}
     </nav>

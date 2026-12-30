@@ -46,7 +46,7 @@ function Queue({list,move,previous,next,navigate}) {
   </aside>
 }
 
-export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,best,target,toggle,open,navigate,unavailable,budget}) {
+export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,best,target,toggle,open,navigate,unavailable,budget,swiped}) {
   const deck = useRef(null)
   const activeFrame = useRef(null)
   const wheelState = useRef({last:-1000,total:0,until:0,consumed:false})
@@ -85,7 +85,8 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
     // Focus a stable parent so subsequent keys reach the active game.
     deck.current?.focus({preventScroll:true})
     move(around(games,game.id,direction).id)
-  },[games,game.id,move,stopDrag])
+    swiped()
+  },[games,game.id,move,stopDrag,swiped])
   const previous = () => advance(-1)
   const next = () => advance(1)
 
@@ -253,7 +254,6 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
           {...{muted,paused,activeFrame,unavailable}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
         <div className="deck-header">
           <div className="mobile-brand"><Brand onClick={() => setRevealed(v => !v)}/></div>
-          {!targetLabel && !playing && !paused && <GenerationButton {...{budget,open}}/>}
           {targetLabel && <button className="challenge" aria-label={targetLabel} title={targetLabel} onClick={() => open('share',beat ?? target)}>
             <Trophy size={14}/><span className="one-line">{targetLabel}</span>
           </button>}
