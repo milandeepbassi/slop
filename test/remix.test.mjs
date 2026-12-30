@@ -126,6 +126,16 @@ test('a remix is a new credited game, and of the version people see',async t=>{
   assert.deepEqual(store.getGame(remix),game)
 })
 
+test('a remix title that differs only in accented capitals or width is numbered',async t=>{
+  const {sim,store,studio,frog,id}=await fixture(t)
+  const titles=['CAFÉ TAROT','Café Tarot','Ｃafé Tarot']
+  for(const title of titles) {
+    sim.craft=()=>({...tarot,title})
+    await studio.prompt('My own',frog,{kind:'remix',id})
+  }
+  assert.deepEqual(new Set(store.games().map(g=>g.title)),new Set([tarot.title,'CAFÉ TAROT','Café Tarot 2','Ｃafé Tarot 3']))
+})
+
 test('older and scheduled designs can be rebuilt as code',async t=>{
   const {sim,store,studio,frog,db}=await fixture(t)
   assert.equal((await studio.tick()).state,'waiting')
