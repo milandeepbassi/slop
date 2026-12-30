@@ -97,6 +97,31 @@
     }
   })
 
+  // Games open their sound on pointerdown, but iOS only lets a finger start
+  // audio once it lifts, so the first tap stayed silent. iOS can also leave
+  // sound "interrupted". Retry both whenever a finger lifts.
+  if (bundled) {
+    const sounds = new Set()
+    for (const name of ['AudioContext', 'webkitAudioContext']) {
+      const Native = window[name]
+      if (Native) window[name] = class extends Native {
+        constructor(...args) {
+          super(...args)
+          sounds.add(this)
+        }
+      }
+    }
+    const wake = e => {
+      if (!e.isTrusted || muted || paused) return
+      for (const sound of sounds) {
+        if (sound.state === 'closed') sounds.delete(sound)
+        else if (sound.state !== 'running') sound.resume().catch(() => {})
+      }
+    }
+    for (const type of ['touchend', 'pointerup', 'click'])
+      document.documentElement.addEventListener(type, wake, { capture:true, passive:true })
+  }
+
   const editing = event => event.target?.closest?.('textarea,select,input,[contenteditable]')
   addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0 || paused || editing(event)) return
