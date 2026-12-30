@@ -4,7 +4,9 @@ import {createArcade} from '../server/index.mjs'
 import {openStore} from '../server/store.mjs'
 import {profileStore} from '../server/profiles.mjs'
 import {studioFor} from '../server/gen/studio.mjs'
-import {example,schema} from '../server/gen/design.mjs'
+import {example} from '../server/gen/design.mjs'
+import {craftGame,craftInstructions,craftSchema} from '../server/gen/craft.mjs'
+import {tarot} from '../quality/fixtures/crafted.mjs'
 import {playerBrief} from '../server/gen/player-idea.mjs'
 
 const idea='A bunny in space dodging meteors with a giant bat as the final boss'
@@ -23,10 +25,10 @@ function simulation() {
       async run(){
         sim.runs++
         sim.last=input
-        return {data:await sim.design(),costMicros:sim.cost}
+        return {data:input.schema===craftSchema ? await sim.craft() : example(sim.runs),costMicros:sim.cost}
       }
     })}),
-    design:()=>example(sim.runs)
+    craft:()=>tarot
   }
   return sim
 }
@@ -71,13 +73,18 @@ test('only authenticated POST can turn the quoted idea into a credited public ga
   assert.equal(game.owner,'space_fox')
   assert.equal(budget.totalGames,1)
   assert.equal(budget.day.remainingMicros,100_000-sim.cost)
-  assert.deepEqual(await request('games/'+id+'/recipe'),{recipe:example(1)})
+  assert.deepEqual(await request('games/'+id+'/recipe'),{recipe:craftGame(tarot)})
   assert.equal(sim.runs,1)
-  assert.equal(sim.last.schema,schema)
+  assert.equal(sim.last.schema,craftSchema)
+  assert.equal(sim.last.instructions,craftInstructions)
   assert.ok(sim.last.brief.includes(JSON.stringify(idea)))
   for(const secret of ['space_fox',code,cookie])assert.ok(!sim.last.brief.includes(secret))
-  const stored=new TextDecoder().decode([...sim.objects.values()][0])
-  assert.deepEqual(JSON.parse(stored),{v:1,id,design:example(1)})
+  assert.equal(game.title,tarot.title)
+  assert.equal(game.description,tarot.description)
+  const image=await fetch(home+game.art)
+  assert.equal(image.status,200)
+  assert.match(await image.text(),/^<svg /)
+  assert.deepEqual([...sim.objects.keys()],['games/'+id+'/v1/code-0.json','games/'+id+'/v1/game.json'])
   assert.ok(!JSON.stringify(result).includes(idea))
   await request('generation',{prompt:idea},429)
   assert.equal(sim.runs,1)
@@ -95,7 +102,7 @@ test('invalid, invisible or sensitive ideas never reach a provider or reserve bu
   assert.equal(sim.runs,0)
   assert.equal(await db.prepare('SELECT count(*) AS n FROM generation_budget').first('n'),0)
   for(const value of ['飛'.repeat(240),'🎮'.repeat(120),'a','space "shooter" with \\ lasers']){
-    const brief=playerBrief(value,0)
+    const brief=playerBrief(value)
     assert.ok(Buffer.byteLength(brief)<=1500)
     assert.equal(JSON.parse(brief.split('\n')[1]),value)
   }
@@ -118,7 +125,7 @@ test('manual and scheduled jobs share one hold and a hard daily and monthly stop
   await assert.rejects(submit(),{code:'COOLDOWN'})
   sim.clock+=2000
   const entered=Promise.withResolvers(),gate=Promise.withResolvers()
-  sim.design=async()=>{entered.resolve();await gate.promise;return example(2)}
+  sim.craft=async()=>{entered.resolve();await gate.promise;return tarot}
   const active=submit()
   await Promise.race([entered.promise,active])
   try{
@@ -140,10 +147,10 @@ test('manual and scheduled jobs share one hold and a hard daily and monthly stop
 
 test('the rolling hourly allowance follows the creator and counts only successes',async t=>{
   const {sim,submit,studio,users,db}=await fixture(t)
-  sim.design=()=>({...example(1),untrusted:idea})
-  await assert.rejects(submit(),{status:503})
+  sim.craft=()=>({...tarot,code:'return {start('})
+  await assert.rejects(submit(),{status:503,code:'FAILED'})
   assert.equal(sim.objects.size,0)
-  sim.design=()=>example(sim.runs)
+  sim.craft=()=>tarot
   for(let i=0;i<3;i++){sim.clock+=2000;await submit()}
   sim.clock+=2000
   await assert.rejects(submit(),{status:429,code:'PLAYER_LIMIT'})
@@ -165,4 +172,45 @@ test('failed ownership insertion rolls back the public game and retains its hold
   assert.equal(status.day.heldMicros,sim.max)
   assert.equal(status.totalGames,0)
   assert.equal(sim.runs,1)
+})
+
+test('a long game spans several small files and fails closed when one is damaged',async t=>{
+  const {sim,studio,submit}=await fixture(t)
+  const facts=Array.from({length:700},(_,i)=>'fact "'+i+'" 飛🎮\\n')
+  sim.craft=()=>({...tarot,code:'const facts='+JSON.stringify(facts)+';return {start(){},draw(){S.text(S.pick(facts),180,300)}}'})
+  const id=await submit()
+  assert.ok(sim.objects.size>2)
+  for(const body of sim.objects.values())assert.ok(body.length<=16384)
+  assert.deepEqual((await studio.recipe(id)).recipe,craftGame(sim.craft()))
+  const key='games/'+id+'/v1/code-1.json',saved=sim.objects.get(key)
+  sim.objects.set(key,sim.objects.get('games/'+id+'/v1/code-0.json'))
+  await assert.rejects(studio.recipe(id),{status:404})
+  sim.objects.set(key,saved)
+  await studio.recipe(id)
+  sim.objects.delete(key)
+  await assert.rejects(studio.recipe(id),{status:404})
+})
+
+test('repeat titles are numbered, and a player game never stops the scheduler',async t=>{
+  const {sim,store,studio,submit}=await fixture(t)
+  await submit()
+  sim.clock+=2000
+  await submit()
+  assert.deepEqual(store.games().map(g=>g.title).sort(),['Velvet Tarot','Velvet Tarot 2'])
+  sim.clock+=3600_000
+  await studio.notePlay()
+  assert.equal((await studio.tick()).state,'published')
+})
+
+test('a few failed ideas do not close generation for everyone',async t=>{
+  const {sim,studio,submit}=await fixture(t)
+  sim.cost=100
+  sim.craft=()=>null
+  for(let i=0;i<4;i++) {
+    await assert.rejects(submit(),{code:'FAILED'})
+    sim.clock+=2000
+  }
+  assert.equal((await studio.status()).state,'ready')
+  sim.craft=()=>tarot
+  await submit()
 })

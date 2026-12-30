@@ -19,7 +19,7 @@ const responseBytes = 256 * 1024
 const timeoutMs = 180_000 // Includes initial grammar compilation. Lease is 240s.
 const bytes = text => new TextEncoder().encode(text).byteLength
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-const instructions = [
+const designInstructions = [
   'Design one original, family-friendly portrait game for Slop. Return only a JSON object matching the schema.',
   'Use the supplied vocabulary and exact brief. No code, markup, prose, media, URLs, brands, real people,',
   'recognizable characters, imitation games, personal details or mature themes.',
@@ -74,9 +74,12 @@ function portableSchema(node) {
   for (const child of Object.values(node.properties ?? {})) portableSchema(child)
 }
 
-function payload(provider, model, { schema, brief }) {
+// A request may bring its own instructions and OpenAI reasoning effort. Every
+// request keeps the same byte, output and time limits, so one price covers all.
+function payload(provider, model, { schema, brief, instructions = designInstructions, effort = 'medium' }) {
   if (!isObject(schema) || schema.type !== 'object' || typeof brief !== 'string' ||
-      !brief.trim() || bytes(brief) > 1_500) throw new Error('Invalid AI design input.')
+      !brief.trim() || bytes(brief) > 1_500 || typeof instructions !== 'string' ||
+      !instructions || !['low', 'medium'].includes(effort)) throw new Error('Invalid AI design input.')
   let serialized
   try {
     // No recursive expansion or external resources in a byte-bounded schema.
@@ -91,7 +94,7 @@ function payload(provider, model, { schema, brief }) {
   if (provider === 'openai') {
     return {
       model, instructions, input: brief, max_output_tokens: outputLimit, store: false,
-      service_tier: 'default', reasoning: { effort: 'medium' },
+      service_tier: 'default', reasoning: { effort },
       // Explicit mode with no breakpoints disables cache writes and reads.
       // https://developers.openai.com/api/docs/guides/prompt-caching
       prompt_cache_options: { mode: 'explicit' },

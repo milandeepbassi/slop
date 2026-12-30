@@ -2,13 +2,19 @@
 
 Slop Mix makes seeded games locally. Studio can also request new game designs in the background. **Model calls cost money and start disabled.** Swiping and replaying games never call a provider directly.
 
-The server sends its own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three stages. The bundled player runs validated JSON designs. Slop rejects code, URLs and unknown fields.
+There are two kinds of AI game:
+
+- **Scheduled games** use Slop's own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three arcade stages. Slop rejects code, URLs and unknown fields.
+- **Player prompts** become [crafted games](../server/gen/craft.mjs). The model writes the rules and drawing code for that idea, so a tarot prompt can deal and turn cards.
 
 ## Player prompts
 
 Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to three requested games per rolling hour.
 
-Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the validated game design and the creator’s username. Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
+Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the checked game and the creator’s username.
+
+Before publishing, the server parses the code, rejects syntax errors, unknown names and imports, and adds a limit to every loop. It cannot run the game or judge whether it is fun. The code runs only in the browser, inside the [studio frame](../public/games/studio/crafted.js). That frame is sandboxed with an opaque origin. Its policy blocks `eval`, and it cannot read the page, cookies or the API. Treat a crafted game like a community game: it is public immediately, and one report hides it until review. Failed attempts still cost money. Player requests pause after 12 failures in a UTC day, and scheduled games after three.
+Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
 
 ## Try it without a key
 
@@ -48,7 +54,7 @@ Leave `SLOP_AI_MODEL` unset for these defaults. The [built-in rates](../server/g
 | [`anthropic`](https://platform.claude.com/docs/en/about-claude/pricing) | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` | $3 / $15 | $0.184152 |
 | [`bedrock`](https://aws.amazon.com/bedrock/pricing/) | `global.anthropic.claude-sonnet-4-6` | `AWS_BEARER_TOKEN_BEDROCK` | $3 / $15 | $0.184152 |
 
-OpenAI uses medium reasoning effort. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
+OpenAI uses medium reasoning effort for scheduled games and low for player prompts, so a complete game fits the three-minute deadline. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
 
 For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_AI_INPUT_USD_PER_MILLION` and `SLOP_AI_OUTPUT_USD_PER_MILLION`. Use positive upper bounds including premiums. Overrides cannot lower the default models' rates.
 
@@ -69,6 +75,6 @@ Enabling generation or setting `SLOP_SHOW_BUDGET=1` makes balances in microdolla
 
 ## Preserve published games
 
-Keep the asset store private. Slop verifies `games/<id>/v1/game.json` before publishing. Treat these keys as immutable. Players can retrieve validated designs for visible games at `/api/games/<id>/recipe` even after you disable generation.
+Keep the asset store private. Slop verifies `games/<id>/v1/game.json` before publishing. Crafted games also store their code in `code-0.json` and later parts beside it, each under 16 KB. Treat these keys as immutable. Players can retrieve validated designs for visible games at `/api/games/<id>/recipe` even after you disable generation.
 
 Back up SQLite and `<DATA_DIR>/games-store` (default `.data/games-store`) together. When switching to [private S3 storage](docker.md#choose-where-generated-assets-live), copy existing assets with their relative keys intact and include the bucket in backups.
