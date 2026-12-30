@@ -116,11 +116,11 @@ export function createBudget(db, { monthlyMicros = 250_000_000, cooldownMs = 60_
   integer(cooldownMs, 'cooldownMs', 1);
   const query = (sql, ...values) => db.prepare(sql).bind(...values);
   const time = () => period(now(), monthlyMicros, cooldownMs);
-  function settlement(id, span, success, actualMicros, condition = null) {
-    const good = Number(success), bad = 1 - good;
+  function settlement(id, span, success, actualMicros, condition = null, games = Number(success)) {
+    const bad = Number(!success);
     const guard = condition ? ' AND (' + condition[0] + ')' : '';
     return query(settleSQL + guard + ' RETURNING job_id', success ? 'success' : 'failed', span.clock,
-      actualMicros, actualMicros, actualMicros, good, good, good, bad, bad, bad, id,
+      actualMicros, actualMicros, actualMicros, games, games, games, bad, bad, bad, id,
       ...(condition ? condition.slice(1) : []));
   }
 
@@ -189,10 +189,12 @@ export function createBudget(db, { monthlyMicros = 250_000_000, cooldownMs = 60_
       const rows = await db.batch([
         expiry,
         settlement(id, span, false, actualMicros, publication.conflict),
-        insert(publication.game),
-        insert(publication.review),
+        // An improvement changes a published game, so it is not another one.
+        ...(publication.update
+          ? [query(publication.update[0] + ' AND ' + liveJob, ...publication.update.slice(1), id)]
+          : [insert(publication.game), insert(publication.review)]),
         ...(username ? [insert(['INSERT INTO game_owners(game_id,username) SELECT ?,?',id,username])] : []),
-        settlement(id, span, true, actualMicros),
+        settlement(id, span, true, actualMicros, null, Number(!publication.update)),
       ]);
       const duplicate=rows[1],success=rows.at(-1);
       if (duplicate.results[0]?.job_id === id) return { ok: true, published: false };
