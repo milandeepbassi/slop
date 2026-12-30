@@ -50,7 +50,7 @@ test('a broken game is found, fixed and published, with its progress in My games
     await expect(now(card)).toContainText('Playing it to find problems')
     await expect(now(card)).toContainText('Fixing and improving it',{timeout:50000})
     expect(asked[1].schema).not.toEqual(craftSchema)
-    expect(JSON.parse(asked[1].source).report).toMatch(/Error after 2 seconds.+Cannot read/s)
+    expect(JSON.parse(asked[1].source).report).toMatch(/Error after 2 seconds.+\(line \d+\)/s)
     gates[1].resolve()
     const ready=page.locator('.game-ready')
     await expect(ready).toContainText('Your game is ready',{timeout:50000})
