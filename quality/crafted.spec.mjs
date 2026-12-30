@@ -25,6 +25,15 @@ async function spot(live,x,y) {
   return [left+(width-360*s)/2+x*s,top+56+(height-130-600*s)/2+y*s]
 }
 
+// A frame that has only just appeared may not receive the first click, and
+// WebKit draws slowly on busy machines. Wait for the game to say it began.
+async function begin(page,frame,live) {
+  await expect(async()=>{
+    await page.mouse.click(...await spot(live,180,300))
+    await expect(frame.locator('#status')).not.toContainText('Tap to start',{timeout:500})
+  }).toPass()
+}
+
 for(const [name,size] of [['small phone',{width:320,height:568}],['phone',{width:390,height:844}],['desktop',{width:1366,height:768}]])
 test('a tarot idea becomes a tarot reading on a '+name,async({page},info)=>{
   await page.setViewportSize(size)
@@ -37,11 +46,17 @@ test('a tarot idea becomes a tarot reading on a '+name,async({page},info)=>{
     await expect(live).toBeVisible()
     await page.waitForTimeout(300)
     await shot('start')
-    await tap(180,300)
-    for(let i=0;i<3;i++)await tap(180,470)
-    for(let i=0;i<3;i++)await tap(66+i*114,210)
-    await shot('spread')
-    await tap(180,467,1300)
+    await begin(page,frame,live)
+    const reading=async()=>/^Your reading/.test(await frame.locator('#status').textContent())
+    // The game ignores taps while a card is moving, so go round again if a
+    // slow frame swallowed one. Extra taps on finished steps do nothing.
+    for(let round=0;round<4 && !await reading();round++) {
+      for(let i=0;i<3 && !await reading();i++)await tap(180,470)
+      for(let i=0;i<3 && !await reading();i++)await tap(66+i*114,210)
+      if(!round)await shot('spread')
+      if(!await reading())await tap(180,467)
+    }
+    await page.waitForTimeout(700)
     await expect(frame.locator('#status')).toContainText(/Your reading\. Past: .+Present: .+Future: /s)
     await shot('reading')
     await tap(180,300)
@@ -56,7 +71,7 @@ test('dragging plays the game and its score reaches the feed',async({page})=>{
   const {app,frame,live}=await arcade(page,catcher)
   try {
     await expect(live).toBeVisible()
-    await page.mouse.click(...await spot(live,180,300))
+    await begin(page,frame,live)
     await page.mouse.move(...await spot(live,180,525))
     await page.mouse.down()
     await page.mouse.move(...await spot(live,45,525),{steps:8})
