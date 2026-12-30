@@ -2,7 +2,7 @@
 
 [Slop](../README.md) · [JSON export](prompts.json) · [Download raw JSON](https://raw.githubusercontent.com/milandeepbassi/slop/main/docs/prompts.json)
 
-This edited transcript follows the 15 prompts from the first pitch through voting and comments. Private details and a few asides have been removed at the creator’s request. Assistant replies are selected excerpts, with gaps marked. Formatting and spacing have been normalized.
+This edited transcript follows 27 selected prompts, from the first pitch to player prompts and creator profiles. Private details and a few asides have been removed at the creator’s request. Assistant replies are selected excerpts, with gaps marked. Formatting and spacing have been normalized.
 
 The first playable version had eight games. The request for a hundred more brought the launch catalog to 108. The standalone version in this repository has a local review screen so people can run their own arcade.
 
@@ -146,6 +146,104 @@ _Assistant reply omitted from this copy._
 
 I’ll add thumbs up, thumbs down and comments to each game. People can change their vote without signing in. I’ll give comments the same first-report rule as games, so a reported comment disappears until you review it.
 
+## 16 · Self-hosting
+
+**Creator**
+
+> Can you also enable a Dockerfile so someone can just host this app themselves as well if they wanted to?
+
+_Assistant reply omitted from this copy._
+
+## 17 · AI game design
+
+**Creator**
+
+> […] can we implement a basic OpenAI integration with the randomly generating of the games basically next? […]
+
+_Assistant reply omitted from this copy._
+
+## 18 · Aiming without swiping
+
+**Creator**
+
+> On one of the games that you have, where you play like pool, uh, an issue I'm having is like when you try and move stuff around, it swipes on the page. I'm not sure if you know how to fix that one
+
+_Assistant reply omitted from this copy._
+
+## 19 · Another thousand games
+
+**Creator**
+
+> […] can u generate 1000 more games for me yourself […] Without using my API keys
+
+_Assistant reply omitted from this copy._
+
+## 20 · More variety
+
+**Creator**
+
+> Can we add more variety and creativity to them?
+
+_Assistant reply omitted from this copy._
+
+## 21 · More categories
+
+**Creator**
+
+> You can build some shooters too or adventure, horror, lots of categories
+
+**Assistant · excerpt**
+
+Shooters, adventure and horror each have 80 slots in the new collection. I’m also checking how the games feel back to back, so the next swipe changes what you do as well as what you see.
+
+## 22 · A player’s idea
+
+**Creator**
+
+> Can we make it so when people request a game with AI they can influence the game??
+
+_Assistant reply omitted from this copy._
+
+## 23 · Just one prompt
+
+**Creator**
+
+> No no just let them type a prompt
+
+_Assistant reply omitted from this copy._
+
+## 24 · An example
+
+**Creator**
+
+> Like give a example prompt too
+
+_Assistant reply omitted from this copy._
+
+## 25 · Claiming a name
+
+**Creator**
+
+> Can we let people claim a profile with a username but have passwords be random characters they remember or something or screenshot so its easy to onboard
+
+_Assistant reply omitted from this copy._
+
+## 26 · Creator credit
+
+**Creator**
+
+> This way when someone makes a game their username can show they made it?
+
+_Assistant reply omitted from this copy._
+
+## 27 · Comment credit
+
+**Creator**
+
+> Same with commenting make u need to do this
+
+_Assistant reply omitted from this copy._
+
 ---
 
-[Return to Slop](../README.md) · [Browse the games](../public/catalog.json)
+[Return to Slop](../README.md) · [The eight starter games](games.md) · [AI game design](generation.md)

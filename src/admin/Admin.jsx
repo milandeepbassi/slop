@@ -92,7 +92,8 @@ function generatedEntry(game) {
 
 function validStudioGame(game) {
   return typeof game.id === 'string' && /^ai-[a-f0-9]{24}$/.test(game.id) &&
-    game.source === 'ai' && game.creator === 'Slop AI' &&
+    game.source === 'ai' && (game.creator === 'Slop AI' ||
+      (typeof game.owner === 'string' && /^[a-z0-9_]{3,20}$/.test(game.owner) && game.creator === '@' + game.owner)) &&
     [0, 1, 2].includes(game.cover) && ['tap', 'hold', 'point', 'arrows'].includes(game.input) &&
     (game.url === undefined || game.url === '/games/studio/index.html');
 }

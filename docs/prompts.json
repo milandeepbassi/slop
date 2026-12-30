@@ -1,7 +1,7 @@
 {
   "title": "Slop · The build conversation",
-  "version": 1,
-  "scope": "This edited transcript follows the 15 prompts from the first pitch through voting and comments. Private details and a few asides have been removed at the creator’s request. Assistant replies are selected excerpts, with gaps marked. Formatting and spacing have been normalized.",
+  "version": 3,
+  "scope": "This edited transcript follows 27 selected prompts, from the first pitch to player prompts and creator profiles. Private details and a few asides have been removed at the creator’s request. Assistant replies are selected excerpts, with gaps marked. Formatting and spacing have been normalized.",
   "source": "https://github.com/milandeepbassi/slop",
   "turns": [
     {
@@ -108,6 +108,90 @@
       "user": "Genius idea, I just got told. What if you can now upvote the games and like thumbs up, thumbs down the game? That's it. And comment, leave comments. Why not? Fuck it, why not?",
       "redacted": false,
       "assistantExcerpt": "I’ll add thumbs up, thumbs down and comments to each game. People can change their vote without signing in. I’ll give comments the same first-report rule as games, so a reported comment disappears until you review it."
+    },
+    {
+      "turn": 16,
+      "topic": "Self-hosting",
+      "user": "Can you also enable a Dockerfile so someone can just host this app themselves as well if they wanted to?",
+      "redacted": false,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 17,
+      "topic": "AI game design",
+      "user": "[…] can we implement a basic OpenAI integration with the randomly generating of the games basically next? […]",
+      "redacted": true,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 18,
+      "topic": "Aiming without swiping",
+      "user": "On one of the games that you have, where you play like pool, uh, an issue I'm having is like when you try and move stuff around, it swipes on the page. I'm not sure if you know how to fix that one",
+      "redacted": false,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 19,
+      "topic": "Another thousand games",
+      "user": "[…] can u generate 1000 more games for me yourself […] Without using my API keys",
+      "redacted": true,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 20,
+      "topic": "More variety",
+      "user": "Can we add more variety and creativity to them?",
+      "redacted": false,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 21,
+      "topic": "More categories",
+      "user": "You can build some shooters too or adventure, horror, lots of categories",
+      "redacted": false,
+      "assistantExcerpt": "Shooters, adventure and horror each have 80 slots in the new collection. I’m also checking how the games feel back to back, so the next swipe changes what you do as well as what you see."
+    },
+    {
+      "turn": 22,
+      "topic": "A player’s idea",
+      "user": "Can we make it so when people request a game with AI they can influence the game??",
+      "redacted": false,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 23,
+      "topic": "Just one prompt",
+      "user": "No no just let them type a prompt",
+      "redacted": false,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 24,
+      "topic": "An example",
+      "user": "Like give a example prompt too",
+      "redacted": false,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 25,
+      "topic": "Claiming a name",
+      "user": "Can we let people claim a profile with a username but have passwords be random characters they remember or something or screenshot so its easy to onboard",
+      "redacted": false,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 26,
+      "topic": "Creator credit",
+      "user": "This way when someone makes a game their username can show they made it?",
+      "redacted": false,
+      "assistantExcerpt": null
+    },
+    {
+      "turn": 27,
+      "topic": "Comment credit",
+      "user": "Same with commenting make u need to do this",
+      "redacted": false,
+      "assistantExcerpt": null
     }
   ]
 }
