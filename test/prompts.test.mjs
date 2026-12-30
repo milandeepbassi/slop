@@ -267,7 +267,7 @@ test('Slop makes at most five of its own 3D games a day, spread out, whatever pl
   sim.clock=Date.UTC(2028,0,2,0,1)
   let n=0
   sim.craft=()=>({...tarot3d,title:'Table '+ ++n})
-  delete sim.env.SLOP_AI_SCHEDULED
+  sim.env.SLOP_AI_SCHEDULED='3d'
   const studio=studioFor({...sim,store})
   const made=[]
   for(let hour=0;hour<24;hour++) {
@@ -286,7 +286,12 @@ test('Slop makes at most five of its own 3D games a day, spread out, whatever pl
   const row=await db.prepare('SELECT job_id FROM generation_budget ORDER BY seq DESC LIMIT 1').first()
   assert.equal((await studio.recipe(row.job_id)).recipe.view,'3d')
   assert.equal(store.generated(row.job_id).render,'webgl')
-  assert.deepEqual(await studioFor({...sim,store,env:{...sim.env,SLOP_AI_SCHEDULED:'off'}}).tick(),{state:'disabled'})
+  // Off unless the host asks, while players can still make games.
+  for(const SLOP_AI_SCHEDULED of [undefined,'off','yes']) {
+    const quiet=studioFor({...sim,store,env:{...sim.env,SLOP_AI_SCHEDULED}})
+    assert.deepEqual(await quiet.tick(),{state:'disabled'})
+    assert.equal((await quiet.status()).prompts,true)
+  }
   const ideas=new Set(Array.from({length:500},(_,i)=>houseIdea(i*8589934)))
   assert.ok(ideas.size>450)
   for(const text of ideas)playerBrief(text)

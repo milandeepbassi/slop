@@ -85,8 +85,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   const show=env.SLOP_SHOW_BUDGET==='1' || env.SLOP_AI_ENABLED==='1'
   const enabled=!!config?.monthlyMicros && env.SLOP_AI_ENABLED==='1' && !!assets
   const ledger=createBudget(db,{...(config??{monthlyMicros:0}),now})
-  // Slop's own games: '3d' by default, '2d' for the cheap arcade format, or 'off'.
-  const own=['2d','off'].includes(env.SLOP_AI_SCHEDULED) ? env.SLOP_AI_SCHEDULED : '3d'
+  // Slop's own games are off unless the host asks for '3d' ones or the cheap '2d' arcade format.
+  const own=['3d','2d'].includes(env.SLOP_AI_SCHEDULED) ? env.SLOP_AI_SCHEDULED : 'off'
   const requests=enabled && env.SLOP_AI_PROMPTS==='1'
     ? createBudget(db,{...config,now,cooldownMs:promptCooldown}) : null
   async function prepare(input) {
