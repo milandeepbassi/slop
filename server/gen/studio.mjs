@@ -4,7 +4,7 @@ import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
 import { changeBrief, houseIdea, playerBrief } from './player-idea.mjs'
 import { changeInstructions, craftGame, craftInstructions, craftSchema, describeCraft, isCrafted, sourceCode, storedCraft } from './craft.mjs'
-import { changedGame, editInstructions, editSchema } from './edits.mjs'
+import { changedGame, editInstructions, editSchema, repairRequest } from './edits.mjs'
 import { mixGame } from '../../mix/index.mjs'
 import { ApiError, generatedMetadata, generatedRecord, isGeneratedId, titleKey } from '../validation.mjs'
 
@@ -27,6 +27,11 @@ const promptFailures = 12
 const crashReason = 'Game crashed'
 // Error text can vary from run to run, so stop one game filling the queue.
 const openCrashes = 5
+// Anyone can report a crash, so repairs stay few whatever the queue holds.
+const repairsDaily = 3
+const repairsPerGame = 2
+const repairing = {started:'Game crashed, AI fix started',fixed:'Game crashed, fixed by AI',failed:'Game crashed, AI could not fix it'}
+const needsPerson = 'Game crashed, needs a person'
 const promptLimits = {
   BUSY:'A game is being made. Please try again in a moment.',
   COOLDOWN:'Give it a couple of seconds before making another game.',
@@ -143,7 +148,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   }
 
   async function tick() {
-    if(!enabled || own==='off') return {state:'disabled'}
+    if(!enabled) return {state:'disabled'}
+    const repaired=await repair()
+    if(repaired) return repaired
+    if(own==='off') return {state:'disabled'}
     const current=await ledger.snapshot()
     if(current.busy || current.nextAttemptAt) return {state:'waiting'}
     if(current.day.failures>=3) return {state:'paused'}
@@ -186,6 +194,53 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     return {row,game,files:game.version ?? id}
   }
 
+  // Fix one reported crash. Each version gets one attempt, paid from the same
+  // budget as players' games. Anything else waits in the queue for a person.
+  async function repair() {
+    if(!requests || env.SLOP_AI_REPAIRS==='0')return null
+    const since=new Date(now()-dayMs).toISOString()
+    const {results:waiting}=await db.prepare(`SELECT r.id,r.game_id,r.details FROM reports r JOIN ${await gamesTable()} g ON g.id=r.game_id
+      WHERE r.reason=? AND r.resolved_at IS NULL AND r.created_at>? AND r.details GLOB '* (line [0-9]*) · Version ai-*'
+      AND g.status='approved' ORDER BY r.created_at LIMIT 200`)
+      .bind(crashReason,since).all()
+    if(!waiting.length)return null
+    const current=await requests.snapshot()
+    if(current.busy || current.nextAttemptAt || current.day.failures>=promptFailures ||
+       Date.parse(current.day.resetAt)-now()<utcReserveWindow)return null
+    const {results:tried}=await db.prepare('SELECT game_id,details,created_at FROM reports WHERE reason IN (?,?,?) ORDER BY created_at DESC LIMIT 500')
+      .bind(...Object.values(repairing)).all()
+    const recent=tried.filter(report=>report.created_at>since)
+    if(recent.length>=repairsDaily)return null
+    for(const {id,game_id,details} of waiting) {
+      const [,error,version]=/^(.+) · Version (ai-[a-f0-9]{24})$/s.exec(details) ?? []
+      if(!version || tried.some(report=>report.details.endsWith(version)) ||
+         recent.filter(report=>report.game_id===game_id).length>=repairsPerGame)continue
+      // The daily limits count from the attempt, so it becomes the report's time.
+      const mark=(reason,from,done=null)=>db.prepare('UPDATE reports SET reason=?,resolved_at=?,created_at=? WHERE id=? AND reason=? AND resolved_at IS NULL RETURNING id')
+        .bind(reason,done,new Date(now()).toISOString(),id,from).first()
+      let target,plan,job
+      try {
+        target=await published(game_id)
+        if(target.files!==version) {
+          // Its creator, or an earlier repair, has replaced that version.
+          await db.prepare('UPDATE reports SET resolved_at=? WHERE id=?').bind(new Date(now()).toISOString(),id).run()
+          continue
+        }
+        plan=repairRequest(await stored(version),error)
+        // Set it aside, so it is not read again and cannot hold up the others.
+        if(!plan) {await mark(needsPerson,crashReason);continue}
+        job=await prepare(plan.request)
+      } catch {continue}
+      if(!await mark(repairing.started,crashReason))return null
+      const result=await generate(job,requests,crafted,null,{kind:'improve',target,accept:plan.accept})
+      if(result.state==='published')await mark(repairing.fixed,repairing.started,new Date(now()).toISOString())
+      // Without a reservation nothing was spent, so it can wait for the next turn.
+      else await mark(['failed','unconfirmed','changed'].includes(result.state) ? repairing.failed : crashReason,repairing.started)
+      return result
+    }
+    return null
+  }
+
   // A crash joins the review queue but, unlike a player's complaint, leaves the
   // game up. Players who hit the same crash share one open report, so its key
   // describes the crash and holds nothing about the browser that sent it.
@@ -196,20 +251,22 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const key=createHash('sha256').update('crash:'+files+':'+error).digest('hex')
     const titled=await gamesTable()==='submissions'
     await db.prepare(`INSERT OR IGNORE INTO reports (id,game_id,${titled ? 'title,' : ''}browser_hash,reason,details,created_at)
-      SELECT ?,?,${titled ? '?,' : ''}?,?,?,? WHERE (SELECT COUNT(*) FROM reports WHERE game_id=? AND reason=? AND resolved_at IS NULL)<?`)
-      .bind(idForGame().slice(3),id,...(titled ? [game.title] : []),key,crashReason,error+' · Version '+files,new Date().toISOString(),
-        id,crashReason,openCrashes).run()
+      SELECT ?,?,${titled ? '?,' : ''}?,?,?,? WHERE (SELECT COUNT(*) FROM reports WHERE game_id=? AND reason GLOB ? AND resolved_at IS NULL)<?
+        AND NOT EXISTS (SELECT 1 FROM reports WHERE game_id=? AND browser_hash=? AND resolved_at IS NULL)`)
+      .bind(idForGame().slice(3),id,...(titled ? [game.title] : []),key,crashReason,error+' · Version '+files,new Date(now()).toISOString(),
+        id,crashReason+'*',openCrashes,id,key).run()
   }
 
-  const ownership=table=>`EXISTS (SELECT 1 FROM ${table} g JOIN game_owners o ON o.game_id=g.id
-    WHERE g.id=? AND g.url=? AND g.status='approved' AND o.username=?)`
+  // The game must still be the exact version, and have the owner, it started with.
+  const ownership=table=>`EXISTS (SELECT 1 FROM ${table} g LEFT JOIN game_owners o ON o.game_id=g.id
+    WHERE g.id=? AND g.url=? AND g.status='approved' AND o.username IS ?)`
   // Votes, comments, plays, title and address all stay with the game.
   async function replacement(target,files,recipe) {
     const {row,game}=target,table=await gamesTable()
     const {description,controls,category,url,color}=generatedRecord({...describe(recipe),id:game.id,title:game.title,
       ...(files!==game.id && {version:files}),...(game.remixOf && {remixOf:game.remixOf})})
     return {
-      current:[ownership(table),game.id,row.url,game.owner],
+      current:[ownership(table),game.id,row.url,game.owner ?? null],
       update:[`UPDATE ${table} SET description=?,controls=?,category=?,url=?,color=?,updated_at=? WHERE id=?`,
         description,controls,category,url,color,new Date().toISOString(),game.id]
     }
