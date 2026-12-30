@@ -261,7 +261,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
       <section ref={deck} className="deck" tabIndex={-1} aria-label="Playable feed" {...gesture}>
         {frames.map(({item,slot}) => <Player key={item.id+(item.version||'')} game={item} slot={slot} cycle={cycles[item.id]||0}
           play={!slot || (item.render!=='webgl' && (seen.includes(item.id) || (slot === 1 && nextWarm && visible)))}
-          {...{muted,paused,activeFrame,unavailable}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
+          {...{muted,paused,activeFrame,unavailable,open,budget}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
         <div className="deck-header">
           <div className="mobile-brand"><Brand onClick={() => setRevealed(v => !v)}/></div>
           {targetLabel && <button className="challenge" aria-label={targetLabel} title={targetLabel} onClick={() => open('share',beat ?? target)}>

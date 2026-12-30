@@ -1,8 +1,8 @@
 import {profileStore} from './profiles.mjs'
-import {ApiError,invalid,isGameId,isGeneratedId} from './validation.mjs'
+import {ApiError,invalid,isGameId,isGeneratedId,text} from './validation.mjs'
 
 const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
-export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:12}
+export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:12,crash:20}
 const who=p=>p?{username:p.username}:null
 
 // A profile session is independent of the anonymous visitor cookie. In
@@ -38,8 +38,16 @@ export function accountSession(db,headers,secure) {
 }
 
 export async function requestGame(context,studio,store,body,consume,browser) {
-  const profile=await context.requireProfile()
   const input=await body()
+  // Anyone who hits a crash can report it. This never asks the AI for anything.
+  if(Object.hasOwn(input,'crash')) {
+    if(Object.keys(input).some(key=>!['crash','error'].includes(key)) || !isGeneratedId(input.crash))throw invalid('Choose one game to report.')
+    const error=text(input.error,'Error',300)
+    await consume('crash')
+    await studio.crashed(input.crash,error)
+    return {ok:true}
+  }
+  const profile=await context.requireProfile()
   // Besides a new idea, a creator can improve or undo and anyone can remix.
   const {prompt,...target}=input
   const [[action,game]=[],...extra]=Object.entries(target)

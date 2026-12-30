@@ -282,7 +282,7 @@ export default function App() {
   const open = (name,run) => {
     setShareScore(name === 'share' && Number.isSafeInteger(run) && run > 0 ? run : null)
     const changing=name==='improve' || name==='remix'
-    setChange(changing ? {kind:name,game} : null)
+    setChange(changing ? {kind:name,game,idea:typeof run==='string' ? run : ''} : null)
     setModal(changing ? 'prompt' : name)
   }
   function play(entry) {
