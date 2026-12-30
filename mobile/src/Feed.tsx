@@ -48,7 +48,8 @@ export default function Feed({ page, remember, fail }: Props) {
     if (msg.type === 'share') {
       const text = msg.text || 'Play on Slop'
       Share.share(Platform.OS === 'ios' ? { message: text, url: msg.url } : { message: text + ' ' + msg.url }).catch(() => {})
-    } else if (msg.type === 'route') {
+    } else if (msg.type === 'open') Linking.openURL(msg.url).catch(() => {})
+    else if (msg.type === 'route') {
       const next = gameOf(msg.url)
       const previous = gameOf(shown.current)
       shown.current = msg.url
@@ -61,7 +62,7 @@ export default function Feed({ page, remember, fail }: Props) {
   return <WebView<{}> key={cycle} ref={web} style={styles.web} source={source}
     originWhitelist={['*']}
     onShouldStartLoadWithRequest={request => {
-      const decision = navigation(request.url, request.isTopFrame !== false)
+      const decision = navigation(request.url, Platform.OS === 'ios' ? request.isTopFrame : undefined)
       if (decision === 'browser') Linking.openURL(request.url).catch(() => {})
       return decision === 'load'
     }}

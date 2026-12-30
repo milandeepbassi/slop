@@ -24,17 +24,21 @@ export function pageFromLink(value) {
 
 // Decide what a navigation inside the feed's web view may do.
 // Game frames never leave the web view and can never open another app.
+// Android doesn't say which frame is navigating (topFrame is undefined), so an
+// outside page is never handed to the browser there. The page script reports
+// taps on outside links instead, and sandboxed frames can't move the top page.
 export function navigation(value, topFrame) {
   if (value === 'about:blank' || value === 'about:srcdoc') return 'load'
   const url = parse(value)
   if (!url) return 'block'
-  if (!topFrame) return ['https:', 'blob:', 'data:'].includes(url.protocol) ? 'load' : 'block'
+  if (topFrame === undefined && url.protocol === 'https:') return 'load'
+  if (topFrame === false) return ['https:', 'blob:', 'data:'].includes(url.protocol) ? 'load' : 'block'
   if (onSite(value)) return 'load'
   if (url.protocol === 'https:' && clean(url)) return 'browser'
   return 'block'
 }
 
-const actions = ['share', 'route', 'back']
+const actions = ['share', 'open', 'route', 'back']
 // Only the app's own script in the top document knows the key. Submitted
 // games run in sandboxed frames that can reach the same message channel.
 export function readMessage(raw, key) {
@@ -46,6 +50,10 @@ export function readMessage(raw, key) {
     const url = pageFromLink(data.url)
     if (!url) return null
     return { type:'share', url, text:typeof data.text === 'string' ? data.text.slice(0, 200) : 'Play on Slop' }
+  }
+  if (data.type === 'open') {
+    const url = typeof data.url === 'string' && parse(data.url)
+    return url && url.protocol === 'https:' && clean(url) && url.origin !== SITE ? { type:'open', url:url.href } : null
   }
   if (data.type === 'route') {
     const url = pageFromLink(data.url)

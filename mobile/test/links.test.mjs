@@ -22,6 +22,12 @@ test('outside links leave the app and game frames cannot open other apps', () =>
     assert.equal(navigation(link, false), 'block', link)
 })
 
+test('an unknown Android frame keeps web pages inside and blocks other apps', () => {
+  assert.equal(navigation('https://game.example/next', undefined), 'load')
+  for (const link of ['tel:123', 'intent://x', 'market://x', 'http://x.com', 'data:text/html,x'])
+    assert.equal(navigation(link, undefined), 'block', link)
+})
+
 test('messages need the key and can only share pages on the site', () => {
   const send = data => readMessage(JSON.stringify(data), 'k')
   assert.deepEqual(send({ key:'k', type:'share', url:SITE + '/g/rush', text:'Hi' }), { type:'share', url:SITE + '/g/rush', text:'Hi' })
@@ -29,6 +35,7 @@ test('messages need the key and can only share pages on the site', () => {
   assert.equal(send({ type:'share', url:SITE + '/g/rush' }), null)
   assert.equal(send({ key:'x', type:'back' }), null)
   assert.equal(send({ key:'k', type:'share', url:'https://evil.example/' }), null)
-  assert.equal(send({ key:'k', type:'open', url:SITE }), null)
+  assert.deepEqual(send({ key:'k', type:'open', url:'https://x.com/milanbassi' }), { type:'open', url:'https://x.com/milanbassi' })
+  for (const url of [SITE, 'tel:123', 'http://x.com', 'intent://x']) assert.equal(send({ key:'k', type:'open', url }), null, url)
   assert.equal(readMessage('{', 'k'), null)
 })
