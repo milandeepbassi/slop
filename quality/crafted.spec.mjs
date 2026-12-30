@@ -220,3 +220,28 @@ test('removed and replaced 3D objects give their graphics memory back',async({pa
     await expect.poll(async()=>(await held())[0]).toBeLessThan(4)
   } finally {await app.close()}
 })
+
+test('a game survives a brief slip between turns, but not a lasting one',async({page})=>{
+  // Raises the turn before the next card is dealt, as a real game did.
+  const code=wait=>`let turn,cards;return {
+    start(){turn=0;cards=['One']},
+    draw(){
+      S.text(cards[turn].toUpperCase(),180,100)
+      if(S.button('Next',80,400,200,80)){turn++;S.after(${wait},()=>{cards.push('Two')})}
+      if(cards[1])S.finish({title:'Second card'})
+    }}`
+  const first=await arcade(page,{...tarot,code:code(.3)})
+  try {
+    await expect(first.live).toBeVisible()
+    await begin(page,first.frame,first.live)
+    await page.mouse.click(...await spot(first.live,180,440))
+    await expect(first.frame.locator('#status')).toContainText('Second card')
+  } finally {await first.app.close()}
+  const second=await arcade(page,{...tarot,code:code(60)})
+  try {
+    await expect(second.live).toBeVisible()
+    await begin(page,second.frame,second.live)
+    await page.mouse.click(...await spot(second.live,180,440))
+    await expect(page.getByRole('heading',{name:'This game hit a bug'})).toBeVisible()
+  } finally {await second.app.close()}
+})
