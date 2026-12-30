@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
 import { api, loadCatalog, post, read, sessionId, write } from './api.js'
 import { routeFrom } from './model.js'
@@ -10,6 +10,7 @@ import Library from './Library.jsx'
 import GameDialogs from './GameDialogs.jsx'
 import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
+import { useBlocked } from './blocks.js'
 import Submit from './Submit.jsx'
 import {GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
 
@@ -27,7 +28,9 @@ const bundled = __SLOP_BUNDLED__.map(g=>({...g,source:'seed',likeCount:0,playCou
 const instant = initialPage==='feed' && !initial.missing && (!initial.id || parseMix(initial.id) || bundled.some(g=>g.id===initial.id))
 
 export default function App() {
-  const [games, setGames] = useState(instant ? bundled : [])
+  const [allGames, setGames] = useState(instant ? bundled : [])
+  const blocked = useBlocked()
+  const games = useMemo(() => blocked.length ? allGames.filter(g => !blocked.includes(g.owner)) : allGames,[allGames,blocked])
   const [current, setCurrent] = useState(initial.id || bundled[0]?.id)
   const selected = useRef(current)
   selected.current=current

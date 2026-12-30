@@ -121,6 +121,35 @@ export function profileStore(db,{now=Date.now}={}) {
       if(hash)await query('DELETE FROM profile_sessions WHERE session_hash=?',hash).run()
       return {cookie:cookie('',secure)}
     },
+    // Remove the account and everything published under its name in one
+    // transaction. Every statement checks the live session, so a stale or
+    // repeated request changes nothing.
+    async remove(header,secure=true) {
+      const profile=await current(header)
+      if(!profile)throw signedOut()
+      const {key,username}=profile, ms=now(), author='@'+username
+      const live='EXISTS(SELECT 1 FROM profile_sessions WHERE session_hash=? AND profile_key=? AND expires_ms>?)'
+      const auth=[session(header),key,ms]
+      const visible='FROM game_comments WHERE author=? AND reported_at IS NULL'
+      const uncount=(table,id)=>query(`UPDATE ${table} SET comment_count=comment_count-(
+        SELECT COUNT(*) ${visible} AND game_id=${table}.${id}) WHERE ${id} IN (SELECT game_id ${visible}) AND ${live}`,
+        author,author,...auth)
+      const owned='SELECT game_id FROM game_owners WHERE username=?'
+      const results=await db.batch([
+        uncount('games','id'),
+        uncount('mix_totals','game_id'),
+        query('DELETE FROM game_comments WHERE author=? AND '+live,author,...auth),
+        query(`DELETE FROM covers WHERE game_id IN (${owned}) AND `+live,username,...auth),
+        query(`UPDATE reviews SET contact='',note='The creator deleted their account.' WHERE game_id IN (${owned}) AND `+live,username,...auth),
+        query(`UPDATE games SET status='rejected',updated_at=?,creator=CASE WHEN id GLOB 'g-*' THEN 'Deleted player' ELSE creator END
+          WHERE id IN (${owned}) AND `+live,new Date(ms).toISOString(),username,...auth),
+        query('DELETE FROM game_owners WHERE username=? AND '+live,username,...auth),
+        query('DELETE FROM profiles WHERE profile_key=? AND '+live+' RETURNING profile_key',key,...auth),
+        query('DELETE FROM profile_sessions WHERE profile_key=? AND NOT EXISTS(SELECT 1 FROM profiles WHERE profile_key=?)',key,key),
+      ])
+      if(!results.at(-2).results.length)throw signedOut()
+      return {cookie:cookie('',secure)}
+    },
     async rotate(header,secure=true) {
       const profile=await current(header)
       if(!profile)throw signedOut()

@@ -79,6 +79,10 @@ The AI counter shows how many games have been created and how much of the arcade
 
 [Browse the catalog](docs/games.md) or [add a game](docs/creators.md).
 
+## iOS and Android
+
+The [`mobile`](mobile) folder has the phone apps. They open the live feed and include the eight starter games for playing offline. The [app guide](docs/mobile.md) covers test builds and store submission.
+
 ## Community and review
 
 Claim a username to comment, submit a game or request one from AI. Save the random sign-in code when it appears. A password manager works well. There’s no email reset. Your username appears on your comments and games. You can replace a lost code while still signed in.

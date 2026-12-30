@@ -1,5 +1,5 @@
 import React, {createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react'
-import {AtSign, Check, ChevronRight, Copy, Eye, EyeOff, KeyRound, LockKeyhole, LogOut, RefreshCw, ShieldAlert, X} from 'lucide-react'
+import {AtSign, Check, ChevronRight, Copy, Eye, EyeOff, KeyRound, LockKeyhole, LogOut, RefreshCw, ShieldAlert, Trash2, X} from 'lucide-react'
 import {api, post} from './api.js'
 import {ErrorNote, Spinner} from './ui.jsx'
 import './profile.css'
@@ -161,7 +161,7 @@ function ProfileDialog({initial,profile,finish}){
   const outside=useRef(false)
   const claim=screen==='claim'
   const login=screen==='login'
-  const labels={claim:'Claim username',login:'Sign in',manage:'Manage profile',rotate:'Get a new code?',logout:'Log out?',code:'Save your sign-in code',leave:'Leave without saving?'}
+  const labels={claim:'Claim username',login:'Sign in',manage:'Manage profile',rotate:'Get a new code?',logout:'Log out?',delete:'Delete your account?',code:'Save your sign-in code',leave:'Leave without saving?'}
   const title=labels[screen]
 
   // Native top-layer modality keeps the paused game and the previous sheet
@@ -217,7 +217,7 @@ function ProfileDialog({initial,profile,finish}){
     if(sending.current)return
     if(screen==='code')return change('leave')
     if(screen==='leave')return change('code')
-    if(screen==='rotate'||screen==='logout')return change('manage')
+    if(screen==='rotate'||screen==='logout'||screen==='delete')return change('manage')
     finish()
   }
   function beyond(e) {
@@ -240,7 +240,7 @@ function ProfileDialog({initial,profile,finish}){
       const data=claim?{username:name}:login?{username:name,code:secret.trim()}:{}
       const response=await post('/profile/'+screen,data)
       const next=publicProfile(response.profile)
-      if(screen==='logout')return finish(null)
+      if(screen==='logout'||screen==='delete')return finish(null)
       if(!next)throw Error('Couldn’t sign in. Try again.')
       if(login)return finish(next,true)
       if(!response.code || typeof response.code!=='string')throw Error('Couldn’t display your code. Open your profile to get a new one.')
@@ -314,13 +314,14 @@ function ProfileDialog({initial,profile,finish}){
       <p className="body-copy">Signed in as <strong>@{profile.username}</strong></p>
       <button className="row-action" onClick={()=>change('rotate')}><LockKeyhole size={18}/>Get a new code<ChevronRight size={18}/></button>
       <button className="row-action" onClick={()=>change('logout')}><LogOut size={18}/>Log out</button>
+      <button className="row-action" onClick={()=>change('delete')}><Trash2 size={18}/>Delete account</button>
     </div>}
-    {(screen==='rotate'||screen==='logout') && <form className="sheet-body" onSubmit={submit}>
-      <p className="body-copy">{screen==='rotate'?'Your old code will stop working and all other devices will be signed out. You’ll need to save the new code.':'You’ll need your code to sign back in as @'+profile.username+'. If you’ve lost it, get a new code before logging out.'}</p>
+    {(screen==='rotate'||screen==='logout'||screen==='delete') && <form className="sheet-body" onSubmit={submit}>
+      <p className="body-copy">{screen==='delete'?'This permanently deletes @'+profile.username+', your comments and the games you made or submitted. You can’t undo it.':screen==='rotate'?'Your old code will stop working and all other devices will be signed out. You’ll need to save the new code.':'You’ll need your code to sign back in as @'+profile.username+'. If you’ve lost it, get a new code before logging out.'}</p>
       <ErrorNote message={error}/>
       <div className="profile-confirm">
-        <button className={'primary'+(screen==='logout'?' danger':'')} disabled={busy} type="submit">
-          {busy?<Spinner/>:screen==='rotate'?'Get a new code':'Log out'}
+        <button className={'primary'+(screen!=='rotate'?' danger':'')} disabled={busy} type="submit">
+          {busy?<Spinner/>:screen==='rotate'?'Get a new code':screen==='delete'?'Delete account':'Log out'}
         </button>
         <button type="button" className="secondary" disabled={busy} onClick={close}>Cancel</button>
       </div>

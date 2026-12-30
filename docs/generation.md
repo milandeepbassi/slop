@@ -8,7 +8,7 @@ The server sends its own brief and [design schema](../server/gen/design.mjs), ex
 
 Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to three requested games per rolling hour.
 
-Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the validated game design and the creator’s username. Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
+Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the validated game design and the creator’s username. Players agree to that before their first request, and again if the provider changes. Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
 
 ## Try it without a key
 

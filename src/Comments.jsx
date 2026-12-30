@@ -3,6 +3,7 @@ import { ArrowUp, Flag, MessageCircle, RotateCw, Trash2 } from 'lucide-react'
 import { api, post } from './api.js'
 import { Avatar, Cover, Dialog, ErrorNote, Spinner } from './ui.jsx'
 import { useProfile } from './Profile.jsx'
+import { accountOf, block, useBlocked } from './blocks.js'
 
 const colors = ['#77e1da','#fcbb7d','#b5a1ff','#91cafe','#def176','#ffacbf']
 const colorFor = name => colors[Array.from(name).reduce((h,c)=>(h*31+c.codePointAt(0))>>>0,0)%colors.length]
@@ -18,6 +19,8 @@ function age(iso) {
 export default function Comments({game,hydrated,close,onComments}) {
   const {profile,ensureProfile,refreshProfile}=useProfile()
   const [items,setItems]=useState(null)
+  const blocked=useBlocked()
+  const shown=items?.filter(c=>c.mine || !blocked.includes(accountOf(c.author)))
   const [cursor,setCursor]=useState(null)
   const [draft,setDraft]=useState('')
   const [error,setError]=useState('')
@@ -125,11 +128,11 @@ export default function Comments({game,hydrated,close,onComments}) {
     </div>
     <section className="thread" aria-label="Game comments" ref={list}>
       {!items && <div className="thread-state">{working?<Spinner label="Loading comments"/>:<button className="secondary" onClick={()=>load()}>Try again</button>}</div>}
-      {items?.length===0 && !cursor && <div className="thread-state">
+      {shown?.length===0 && !cursor && <div className="thread-state">
         <span className="bubble"><MessageCircle size={30}/></span>
         <h3>First one here</h3><p>Share a tip or the score to beat.</p>
       </div>}
-      {items?.map(c=><article key={c.id} className="comment">
+      {shown?.map(c=><article key={c.id} className="comment">
         <Avatar color={colorFor(c.author)}/>
         <div className="message">
           <div className="byline"><b>{c.author}</b>{c.mine && <span>You</span>}<time dateTime={c.createdAt} title={new Date(c.createdAt).toLocaleString()}>{age(c.createdAt)}</time></div>
@@ -140,6 +143,9 @@ export default function Comments({game,hydrated,close,onComments}) {
             <button className="text-link warning" disabled={!!working} onClick={()=>moderate(c)}>
               {working===c.id ? <Spinner/> : c.mine?'Delete':'Send report'}
             </button>
+            {!c.mine && accountOf(c.author) && <button className="text-link warning" disabled={!!working} onClick={()=>{
+              block(accountOf(c.author));setConfirm('');setNotice(c.author+' blocked. Unblock from You.')
+            }}>Block {c.author}</button>}
           </div>}
         </div>
         <button disabled={!!working} className="comment-action" aria-label={c.mine?'Delete comment':'Report comment'}
