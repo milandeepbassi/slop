@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { Copy, Flag, Gamepad2, GitFork, Share2, Check, Trophy, Globe2, ChevronRight, Play } from 'lucide-react'
-import { Cover, Creator, Dialog, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
+import { Cover, Creator, Dialog, ErrorNote, Spinner } from './ui.jsx'
 import { api, gameLink, copyText, post } from './api.js'
 import { simpleNumber } from './model.js'
 import { ChangeButtons, GenerationButton } from './Generation.jsx'
@@ -114,7 +114,6 @@ export default function GameDialogs({game,games,play,modal,close,open,best,notif
       {game.remixOf && <RemixCredit key={game.remixOf} id={game.remixOf} {...{games,play}}/>}
       <button className="row-action" onClick={() => open('report')}><Flag size={17}/><span>Report game</span><ChevronRight size={16}/></button>
       <GenerationButton {...{budget,open}}/>
-      <SiteCredit/>
     </div>
   </Dialog>
 }

@@ -7,7 +7,11 @@ for(const [name,use] of [['small phone',{viewport:{width:320,height:568},isMobil
 test.describe(name,()=>{
   test.use(use)
   test('a username opens that player’s games and scores, and Back returns',async({page,playwright})=>{
-    const app=createArcade({port:0,dataDir:':memory:',adminKey})
+    const app=createArcade({port:0,dataDir:':memory:',adminKey,generation:{
+      env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,
+      makeProvider:()=>({prepare:()=>({maxMicros:1,run:async()=>{throw Error('unused')}})}),
+      assets:{put:async()=>{},get:async()=>null}
+    }})
     const home='http://127.0.0.1:'+(await app.listen()).port,headers={origin:home}
     const player=await playwright.request.newContext()
     const send=async(path,data,method='post')=>{
@@ -31,6 +35,14 @@ test.describe(name,()=>{
       const title=page.getByRole('heading',{name:'@turbo_otter',level:1})
 
       await page.goto(home+'/g/rush')
+      // Slop's own games lead to their maker's profile, not to other sites.
+      const credit=page.locator('.creator:visible').getByRole('button',{name:'View @milanbassi’s profile'})
+      await expect(credit).toBeInViewport({ratio:1})
+      await expect(credit).toHaveText('Made by @milanbassi')
+      await expect(page.locator('.change-buttons:visible').getByRole('button',{name:'Remix'})).toBeInViewport({ratio:1})
+      expect(await credit.locator('.one-line').evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true)
+      await expect(page.getByRole('link',{name:/GitHub| on X/})).toHaveCount(0)
+      await shot('original')
       await page.locator('.board-btn:visible').click()
       const board=page.getByRole('dialog',{name:'Leaderboard'})
       await board.getByRole('button',{name:'View @turbo_otter’s profile'}).click()

@@ -4,7 +4,6 @@
 .gen-count {border-left:1px solid #ffffff39;padding-left:8px;font-weight:540;color:#dadae1}
 .generation:hover {background:#ffffff15}
 .details .generation {margin-top:22px}
-.details .generation+.site-credit {margin-top:8px}
 @container(max-width:240px){.generation .gen-more{display:none}}
 .gen-sheet{gap:18px}
 .gen-total,.gen-total>div,.gen-period>div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -20,7 +19,7 @@
 .gen-track i {height:100%;background:var(--accent);border-radius:20px}
 .gen-sheet .body-copy {font-size:14px;line-height:1.52}
 .gen-sheet .row-action svg:first-child {color:var(--accent)}
-@media(min-width:761px) and (max-height:740px){.details .generation{margin-top:12px}.details .site-credit{margin-top:6px}}
+@media(min-width:761px) and (max-height:740px){.details .generation{margin-top:12px}}
 @media(max-width:760px) {
   .gen-total {font-size:13px}
 }
@@ -112,7 +111,7 @@
 .mobile-meta .change-buttons button {background:#11111a87;backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
 /* Slop's own games fill the space above, so their button shares the credit's line. */
 .mobile-meta .meta-line {display:flex;align-items:center;gap:8px;white-space:nowrap}
-.mobile-meta .meta-line .site-credit {flex-wrap:nowrap}
+.mobile-meta .meta-line .creator {flex-shrink:1}
 .mobile-meta .meta-line .change-buttons {margin:-4px 0}
 @media(max-width:350px){.mobile-meta .meta-line {gap:5px}.mobile-meta .meta-line .change-buttons svg {display:none}}
 .prompt-sheet .prompt-undo {align-self:center;gap:6px;min-height:36px;color:var(--soft)}
