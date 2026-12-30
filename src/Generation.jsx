@@ -1,5 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react'
-import {ArrowRight, Sparkles, Dices, Play, X, WandSparkles} from 'lucide-react'
+import {ArrowRight, ChevronRight, Link2, Sparkles, Dices, Play, X, WandSparkles} from 'lucide-react'
 import {api} from './api.js'
 import {Cover, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
@@ -92,14 +92,34 @@ export function useGeneration(load) {
   return {budget,creating,error,requestGame,refresh:refresh.current,clearError:()=>setError('')}
 }
 
+const budgetTitle = b=>'AI game budget · '+(b.offline?'Last update · ':'')+remaining(b)+' · '+simpleNumber(b.totalGames)+' generated'
+
 export function GenerationButton({budget:b,open}) {
   if(!b) return null
-  const title='AI game budget · '+(b.offline?'Last update · ':'')+remaining(b)+' · '+simpleNumber(b.totalGames)+' generated'
+  const title=budgetTitle(b)
   return <button className="generation" onClick={()=>open('budget')} aria-label={title} title={title}>
     <Sparkles size={15} strokeWidth={2.3}/>
     <span>{b.offline?'Offline':short(b.month.remainingMicros)}<span className="gen-more">{b.offline?'':' left'}</span></span>
     <span className="gen-count">{count.format(b.totalGames)} AI<span className="gen-more"> {b.totalGames===1?'game':'games'}</span></span>
   </button>
+}
+
+export function CreateDialog({budget:b,close,prompt,submit,open}) {
+  const left=b?.month.limitMicros>0 ? 100*b.month.remainingMicros/b.month.limitMicros : 0
+  return <Dialog title="Make a game" close={close}>
+    <div className="sheet-body create-sheet">
+      {prompt && <button className="create-row lead" onClick={prompt}>
+        <Sparkles size={22}/><span><strong>Generate a game</strong><span>Describe an idea and AI builds it</span></span><ChevronRight size={18}/>
+      </button>}
+      <button className="create-row" onClick={submit}>
+        <Link2 size={22}/><span><strong>Submit your own</strong><span>Already made one? Add its link</span></span><ChevronRight size={18}/>
+      </button>
+      {b && <button className="create-budget" aria-label={budgetTitle(b)} onClick={()=>open('budget')}>
+        <span><span><strong>{money(b.month.remainingMicros)} left</strong> {b.offline?'at last update':'for AI games this month'}</span><span>{simpleNumber(b.totalGames)} made</span></span>
+        <span className="gen-track" aria-hidden="true"><i style={{width:left+'%'}}/></span>
+      </button>}
+    </div>
+  </Dialog>
 }
 
 function Allowance({label,period:p}) {

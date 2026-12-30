@@ -1,0 +1,16 @@
+.home-card {
+  position:fixed;z-index:5;left:0;right:0;bottom:calc(var(--foot) + 12px);margin:auto;
+  width:min(390px,calc(100% - 24px));display:flex;flex-direction:column;gap:14px;padding:15px;
+  background:#202125;border:1px solid #ffffff21;border-radius:20px;box-shadow:0 8px 30px #0008
+}
+.home-card>div {display:flex;align-items:center;gap:12px}
+.home-card>div>div {flex:1;min-width:0}
+.home-card img {border-radius:12px}
+.home-card h2 {font-size:18px;font-weight:760}
+.home-card p {margin-top:4px;color:var(--soft);font-size:13px;line-height:1.4}
+.home-steps {display:grid;gap:10px;margin:0;padding:0;list-style:none;counter-reset:step}
+.home-steps li {display:flex;align-items:center;gap:13px;min-height:50px;font-size:15px;line-height:1.4;counter-increment:step}
+.home-steps li::before {content:counter(step);display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;
+  background:#ccff381f;color:var(--accent);font-size:13px;font-weight:700}
+.home-steps li>span {flex:1;min-width:0}
+.home-steps svg {box-sizing:content-box;padding:10px;border-radius:12px;background:#ffffff12}
