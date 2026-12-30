@@ -4,7 +4,7 @@ import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
 import { changeBrief, houseIdea, playerBrief } from './player-idea.mjs'
 import { changeInstructions, craftGame, craftInstructions, craftSchema, describeCraft, isCrafted, sourceCode, storedCraft } from './craft.mjs'
-import { changedGame, editInstructions, editSchema, repairRequest } from './edits.mjs'
+import { changedGame, correctRequest, editInstructions, editSchema, repairRequest } from './edits.mjs'
 import { mixGame } from '../../mix/index.mjs'
 import { ApiError, generatedMetadata, generatedRecord, isGeneratedId, titleKey } from '../validation.mjs'
 
@@ -12,6 +12,9 @@ const fileKey = id => 'games/'+id+'/v1/game.json'
 // Hosts read at most 16 KB per stored file, so a longer game spans several.
 const partKey = (id,n) => 'games/'+id+'/v1/code-'+n+'.json'
 const gameId = /^ai-[a-f0-9]{24}$/
+// Kept for the operator, because a rejected game has no page. The player's
+// words are left out.
+const rejectedKey = id => 'games/'+id+'/v1/rejected.json'
 const partBytes = 15_000
 const maxParts = 6
 const encoder = new TextEncoder()
@@ -23,7 +26,9 @@ const ownGamesDaily = 5
 const dayMs = 24*3600_000
 // Players' ideas miss more often than Slop's own briefs. The budget still caps
 // the cost, so a few odd requests should not close generation for everyone.
-const promptFailures = 12
+const promptFailures = 24
+// A second try has to finish while the player is still waiting for the first.
+const secondTryBefore = 110_000
 const crashReason = 'Game crashed'
 // Error text can vary from run to run, so stop one game filling the queue.
 const openCrashes = 5
@@ -44,6 +49,7 @@ const promptError = code => Object.hasOwn(promptLimits,code)
   ? new ApiError(429,code,promptLimits[code])
   : new ApiError(503,code,code==='UNCONFIRMED'
     ? 'Slop couldn’t confirm publication. Check My games before trying again.'
+    : code==='REFUSED' ? 'The AI turned that idea down. Try describing it another way.'
     : code==='FAILED' ? 'That game didn’t come out right, so it wasn’t published. Please try again.'
     : 'AI generation is unavailable right now. Please try again later.')
 const notYours = () => new ApiError(403,'NOT_OWNER','Only the player who made this game can improve it. You can remix it instead.')
@@ -100,6 +106,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   const own=['3d','2d'].includes(env.SLOP_AI_SCHEDULED) ? env.SLOP_AI_SCHEDULED : 'off'
   const requests=enabled && env.SLOP_AI_PROMPTS==='1'
     ? createBudget(db,{...config,now,cooldownMs:promptCooldown}) : null
+  // A second try follows its first without the pause between players.
+  const corrections=requests && createBudget(db,{...config,now,cooldownMs:1})
   async function prepare(input) {
     const factory=makeProvider || providerFor
     return factory(env).prepare(input)
@@ -345,18 +353,35 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
         .bind(checkedAt-3600_000,profile.username,profile.key).first()
       if(!owner)throw signIn()
       if(owner.made>=3)throw promptError('PLAYER_LIMIT')
-      const job=await prepare(changing?.request ?? {schema:craftSchema,brief:description,instructions:craftInstructions,effort:'low'}).catch(()=>{throw promptError('UNAVAILABLE')})
+      const request=changing?.request ?? {schema:craftSchema,brief:description,instructions:craftInstructions,effort:'low'}
+      const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
       // The conditional reserve excludes any publication in the preceding
       // cooldown. Never use an owner count older than that window.
       if(now()-checkedAt>=promptCooldown)throw promptError('BUSY')
-      const result=await generate(job,requests,crafted,owner.username,changing)
+      let result=await generate(job,requests,crafted,owner.username,changing)
+      if(result.rejected && now()-checkedAt<secondTryBefore)
+        result=await secondTry(result,request,owner.username,changing)
       if(result.state==='changed')throw changed()
       if(result.state==='published')return result.id
-      throw promptError(result.state.toUpperCase())
+      throw promptError(result.rejected?.fault==='refused' ? 'REFUSED' : result.state.toUpperCase())
     } catch(error) {
       if(error instanceof ApiError)throw error
       throw promptError('UNAVAILABLE')
     }
+  }
+
+  // One slip should not cost a player their game. Correct a game that is nearly
+  // right, and ask again for anything else. This is a paid attempt of its own.
+  async function secondTry(first,request,username,changing) {
+    const {draft,...fault}=first.rejected
+    // A change is checked against the current game, so only ask for it again.
+    const fix=changing?.accept ? null : correctRequest(draft,fault)
+    const shorter=['incomplete','length'].includes(fault.fault) ? '\nKeep the code under 12000 characters.' : ''
+    let job
+    try {job=await prepare(fix?.request ?? {...request,brief:request.brief+shorter})} catch {return first}
+    const result=await generate(job,corrections,crafted,username,fix ? {...changing,accept:fix.accept} : changing)
+    // Nothing was spent if another player got in first.
+    return ['published','failed','changed','unconfirmed'].includes(result.state) ? result : first
   }
 
   // Two players can both ask for tarot. Number the later title instead of
@@ -373,21 +398,29 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     } catch {return title}
   }
 
+  async function reject(id,fault,draft) {
+    const {fault:reason='reply',detail=''}=fault
+    const code=typeof draft?.code==='string' ? draft.code.slice(0,60_000) : null
+    try {await assets.put(rejectedKey(id),JSON.stringify({id,reason,detail,message:String(fault.message).slice(0,300),code}),'application/json')} catch {}
+  }
+
   async function generate(job,funds,kind,username=null,changing=null) {
     const improved=changing?.kind==='improve' ? changing.target : null
     const id=idForGame()
     const hold=await funds.reserve(job.maxMicros,id)
     if(!hold.ok) return {state:hold.code}
-    let actualMicros=null, reason='provider'
+    let actualMicros=null, reason='provider', draft=null
     try {
       const billed=await job.run()
       if(!Number.isSafeInteger(billed.costMicros)||billed.costMicros<0||billed.costMicros>job.maxMicros) throw Error('Usage unavailable')
       actualMicros=billed.costMicros
       reason='design'
+      draft=billed.data
+      if(!draft && billed.problem)throw Object.assign(Error('No game in the reply'),{fault:billed.problem})
       const accepted=(changing?.accept ?? kind.accept)(billed.data)
       if(improved)accepted.title=improved.game.title
-      else if(kind===crafted)accepted.title=await freeTitle(accepted.title,changing?.target.game.title)
-      const meta={id,...kind.describe(accepted),...(changing && !improved && {remixOf:changing.target.game.id})}
+      else if(kind===crafted)accepted.title=await freeTitle(accepted.title,changing?.target?.game.title)
+      const meta={id,...kind.describe(accepted),...(changing?.target && !improved && {remixOf:changing.target.game.id})}
       const files=kind.files(id,accepted,improved && {previous:improved.files}).map(([key,body])=>[key,JSON.stringify(body)])
       if(files.some(([,body])=>encoder.encode(body).length>16384)) throw Error('Game is too large')
       reason='storage'
@@ -405,13 +438,16 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       } else committed=await store.publishGenerated(meta,plan=>funds.publish(hold.id,actualMicros,plan,username))
       if(!committed.ok) return {state:'unconfirmed'}
       return committed.published ? {state:'published',id:improved?.game.id ?? id} : {state:'failed',reason}
-    } catch {
+    } catch(error) {
       // A lost acknowledgement may follow a committed transaction. Never
       // attempt a compensating settlement, refund or publication retry.
       if(reason==='publish') return {state:'unconfirmed'}
       try {
         const result=await funds.settle(hold.id,{success:false,actualMicros})
-        if(result.ok) return {state:'failed',reason}
+        if(result.ok) {
+          if(reason==='design' && kind===crafted)await reject(id,error,draft)
+          return {state:'failed',reason,...(reason==='design' && username && {rejected:{draft,fault:error.fault,detail:error.detail}})}
+        }
       } catch { /* The original hold stays charged on database failures. */ }
       return {state:'unconfirmed'}
     }
