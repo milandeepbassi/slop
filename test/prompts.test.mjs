@@ -220,3 +220,32 @@ test('a few failed ideas do not close generation for everyone',async t=>{
   sim.craft=()=>tarot
   await submit()
 })
+
+test('titles are numbered on hosts that keep listings in a submissions table, and naming never loses a game',async t=>{
+  const {sim,store,db,profile}=await fixture(t)
+  sim.cost=100
+  sim.craft=()=>({...tarot,title:'タロット占いの不思議な夜の物語 🔮🌙✨ 100%'})
+  // The public host has no games table. Let this store keep reading one
+  // through a view, and refuse it to the studio.
+  await db.prepare('ALTER TABLE games RENAME TO submissions').run()
+  await db.prepare('CREATE VIEW games AS SELECT * FROM submissions').run()
+  let offline=false
+  const generationDb={
+    batch:list=>db.batch(list),
+    prepare(sql) {
+      if(/^SELECT title FROM games/.test(sql) || (offline && sql.includes('sqlite_master')))throw Error('no such table: games')
+      return db.prepare(sql.replace(/INSERT INTO games\b/,'INSERT INTO submissions'))
+    }
+  }
+  const studio=studioFor({...sim,store:{...store,generationDb}})
+  const titles=async()=>(await db.prepare('SELECT title FROM submissions ORDER BY title').all()).results.map(row=>row.title)
+  const make=()=>{sim.clock+=2000;return studio.prompt(idea,profile)}
+  await make()
+  await make()
+  const [first,second]=await titles()
+  assert.equal(second,first+' 2')
+  offline=true
+  sim.craft=()=>tarot
+  await make()
+  assert.ok((await titles()).includes(tarot.title))
+})
