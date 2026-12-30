@@ -9,7 +9,7 @@ There are two kinds of AI game:
 
 ## Player prompts
 
-Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off and set `SLOP_AI_SCHEDULED` to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to ten requested games or changes per rolling hour.
+Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off and set `SLOP_AI_SCHEDULED` to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to five requested games or changes per rolling hour.
 
 Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the checked game and the creator’s username.
 

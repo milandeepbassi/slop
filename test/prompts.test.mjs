@@ -152,15 +152,15 @@ test('the rolling hourly allowance follows the creator and counts only successes
   assert.deepEqual([...sim.objects.keys()].map(key=>key.split('/').at(-1)),['rejected.json'])
   sim.craft=()=>tarot
   sim.max=sim.cost=2_000
-  for(let i=0;i<10;i++){sim.clock+=2000;await submit()}
+  for(let i=0;i<5;i++){sim.clock+=2000;await submit()}
   sim.clock+=2000
   await assert.rejects(submit(),{status:429,code:'PLAYER_LIMIT'})
-  assert.equal(sim.runs,11)
+  assert.equal(sim.runs,6)
   await studio.prompt(idea,(await users.claim('moon_frog')).profile)
   sim.clock=january+3600_000+2000
   await submit()
-  assert.equal(await db.prepare('SELECT count(*) AS n FROM game_owners').first('n'),12)
-  assert.equal((await studio.status()).totalGames,12)
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM game_owners').first('n'),7)
+  assert.equal((await studio.status()).totalGames,7)
 })
 
 test('failed ownership insertion rolls back the public game and retains its hold',async t=>{
@@ -407,13 +407,13 @@ test('a new game stays a private draft until its maker has tested and published 
 })
 
 test('drafts count once each towards the hourly allowance',async t=>{
-  const {sim,studio,profile}=await replies(t,Array(11).fill({data:tarot3d}),5)
+  const {sim,studio,profile}=await replies(t,Array(6).fill({data:tarot3d}),5)
   sim.max=sim.cost=2_000
-  for(const n of Array.from({length:10},(_,i)=>i+1)) {
+  for(const n of Array.from({length:5},(_,i)=>i+1)) {
     await studio.publishDraft((await studio.prompt(idea,profile,null,draftId(n))).id,profile)
     sim.clock+=2000
   }
-  await assert.rejects(studio.prompt(idea,profile,null,draftId(11)),{code:'PLAYER_LIMIT'})
+  await assert.rejects(studio.prompt(idea,profile,null,draftId(6)),{code:'PLAYER_LIMIT'})
 })
 
 test('a draft gets two reviews, expires after a day and survives a bad review',async t=>{

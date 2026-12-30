@@ -25,7 +25,7 @@ const promptCooldown = 2000
 // Slop's own 3D games cost as much as a player's, so only a few are made a day.
 const ownGamesDaily = 5
 const dayMs = 24*3600_000
-const playerHourly = 10
+const playerHourly = 5
 // Players' ideas miss more often than Slop's own briefs. The budget still caps
 // the cost, so a few odd requests should not close generation for everyone.
 const promptFailures = 24
@@ -49,7 +49,7 @@ const promptLimits = {
   DAY_LIMIT:'Today’s AI budget is used up. Try again after midnight UTC.',
   MONTH_LIMIT:'This month’s AI budget is used up. Try again next month.',
   ROLLOVER:'The daily AI budget is about to reset. Try again after midnight UTC.',
-  PLAYER_LIMIT:'You’ve made ten games or changes in the last hour. Please try again later.'
+  PLAYER_LIMIT:'You’ve made five games or changes in the last hour. Please try again later.'
 }
 const promptError = code => Object.hasOwn(promptLimits,code)
   ? new ApiError(429,code,promptLimits[code])

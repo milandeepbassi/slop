@@ -166,7 +166,7 @@ test('changes share the hourly allowance, and failures leave the game alone',asy
   assert.deepEqual(store.getGame(id),before)
   sim.craft=()=>tarot
   await studio.prompt('Better',fox,{kind:'improve',id})
-  for(let i=0;i<8;i++)await studio.prompt('Better',fox,{kind:'remix',id})
+  for(let i=0;i<3;i++)await studio.prompt('Better',fox,{kind:'remix',id})
   await assert.rejects(studio.prompt('Better',fox,{kind:'improve',id}),{status:429,code:'PLAYER_LIMIT'})
   await studio.prompt('Better',frog,{kind:'remix',id})
 })
