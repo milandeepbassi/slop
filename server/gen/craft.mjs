@@ -66,10 +66,11 @@ S.view([x,y,z],[x,y,z],seconds) moves the camera and aims it. Call it in start. 
 S.sky(top,bottom,fog) sets the sky colours. fog is the distance where things fade out.
 S.hit(x,y,list) returns the member of list under a pointer, or null. S.ground(x,y,height) returns the point where a pointer meets that height, or null. S.screen(object3D) returns its {x,y} on the flat layer.
 S.scene, S.camera and THREE (core r180 plus RoundedBoxGeometry) are there for anything else. Remove objects with removeFromParent().
-Compose a real place: ground, background scenery, and a clear focus filling the middle of the view. Use rich colours, varied sizes and gentle idle motion. Stay under 250 meshes, and use InstancedMesh for crowds. Keep the flat layer light so the 3D stays visible.
+Compose a real place: ground, background scenery, and a clear focus filling the middle of the view. Look down or across it at an angle, so depth, sides and shadows show. Never aim the camera straight at a flat backdrop. Use rich colours, varied sizes and gentle idle motion. Stay under 250 meshes, and use InstancedMesh for crowds. Things the player picks, such as cards, tiles, characters or signs, are 3D objects chosen with S.hit, not a grid of flat boxes. Keep the flat layer to one or two short lines and a button, so the 3D stays visible.
 
-Quality bar: text at least 13px with strong contrast, touch targets at least 44px, nothing overlapping or cut off, feedback for every action, varied content between replays. Ignore input while an animation would break the state. Real time games start gently and get harder. Show progress, score or turns when they matter.
-Write compact code, normally 5000 to 11000 characters and never above 20000. No comments. Trace one full game in your head from start to S.finish and fix every undefined name before answering.`
+Quality bar: text at least 13px with strong contrast, touch targets at least 44px, nothing overlapping or cut off, feedback for every action, varied content between replays. Ignore input while an animation would break the state.
+draw runs on every frame, including in the middle of a tween or S.after, and right after a button in it returns true. When a move takes time, change the turn, the phase and the data together once it ends, or have draw check that the item exists. For example, never raise the turn number before the next card has been dealt. Real time games start gently and get harder. Show progress, score or turns when they matter.
+Write compact code, normally 5000 to 11000 characters and never above 20000. No comments. Trace one full game in your head from start to S.finish, including the frames between turns, and fix every undefined name or missing item before answering.`
 
 // Added to the instructions above when a player changes a published game.
 const changing=`
