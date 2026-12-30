@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, ChevronRight, ChevronsUp, Globe, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react'
-import { Actions, Brand, Cover, Creator, IconBtn, SiteCredit } from './ui.jsx'
+import { Actions, Brand, Cover, Creator, IconBtn, SiteCredit, Swiping } from './ui.jsx'
 import { advanceWheel, around, simpleNumber, swipeDirection } from './model.js'
 import { Player, toFrame } from './Player.jsx'
 import { ChangeButtons, GenerationButton } from './Generation.jsx'
@@ -9,7 +9,7 @@ import {twoPlayer} from './matches.js'
 
 function InviteButton({open}) {
   return <button className="friend-action" onClick={()=>open('invite')} aria-haspopup="dialog">
-    <Users size={16}/>Play with a friend
+    <Users size={16}/>Play 2-player
   </button>
 }
 
@@ -56,7 +56,7 @@ function Queue({list,move,previous,next,navigate}) {
   </aside>
 }
 
-export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,rankGame,rank,best,target,toggle,open,navigate,unavailable,budget,swiped}) {
+export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,rankGame,rank,best,target,toggle,open,navigate,unavailable,budget,swiped,online}) {
   const deck = useRef(null)
   const activeFrame = useRef(null)
   const wheelState = useRef({last:-1000,total:0,until:0,consumed:false})
@@ -264,7 +264,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
           play={!slot || (item.render!=='webgl' && (seen.includes(item.id) || (slot === 1 && nextWarm && visible)))}
           {...{muted,paused,activeFrame,unavailable,open,budget}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
         <div className="deck-header">
-          <div className="mobile-brand"><Brand onClick={() => setRevealed(v => !v)}/></div>
+          <div className="mobile-brand"><Brand onClick={() => setRevealed(v => !v)}/>{!quiet && <Swiping online={online}/>}</div>
           {targetLabel && <button className="challenge" aria-label={targetLabel} title={targetLabel} onClick={() => open('share',beat ?? target)}>
             <Trophy size={14}/><span className="one-line">{targetLabel}</span>
           </button>}

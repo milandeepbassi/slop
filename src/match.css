@@ -46,6 +46,12 @@
 .match-track small {display:block;font-size:12px;margin-top:4px;color:var(--muted)}
 .match-track small[data-active=true] {color:var(--accent)}
 .match-track button:focus-visible{outline-offset:-2px}
+.home-card.match-card {flex-direction:row;align-items:center;gap:11px;padding:10px 6px 10px 10px}
+.match-card .cover {width:44px;height:52px;flex:none;border-radius:10px;overflow:hidden}
+.home-card.match-card>div {display:block;flex:1;min-width:0}
+.home-card.match-card h2 {font-size:15px;letter-spacing:-.03em}
+.match-card .primary {min-height:38px;padding:0 14px;font-size:13px;flex:none}
+.match-card .small-icon {flex:none}
 @media(max-width:600px) and (orientation:portrait){
   .match-stage {width:100vw;height:100dvh;border-radius:0;--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px)}
 }

@@ -66,9 +66,9 @@ Open [127.0.0.1:8787](http://127.0.0.1:8787). Your instance starts with fresh da
 
 On the live site, in Velvet Break, drag anywhere on the pool table to aim and release to shoot. Swipe above or below the rails to change games. **Challenge a friend** shares the score from that round. The regular share button offers your personal best.
 
-## Play with a friend
+## Play with someone else
 
-In **Explore → 2 players**, choose a game and select **Play with a friend → Create match**. You can take the first turn straight away. Choose **Copy invite** and send the link. Whoever presses **Join game** first gets the other spot. People opening the same link later can watch.
+In **Explore → 2 players**, choose a game and select **Play 2-player**. **Find an opponent** offers the match to people on Slop, and you can keep swiping while you wait. To play a friend, choose **Invite a friend**. You can take the first turn straight away. Choose **Copy invite** and send the link. Whoever presses **Join game** first gets the other spot. People opening the same link later can watch.
 
 Find your matches under **You** in the same browser. Clearing cookies or switching browsers loses your seat, even if you use a profile. Matches expire after 14 days without a turn. The [turns guide](docs/turns.md) covers the rules, storage and how to add support to a bundled game.
 
