@@ -73,6 +73,31 @@ test.describe(name,()=>{
       await shot('details')
       await page.getByRole('button',{name:/^Remixed from Velvet Tarot by @space_fox/}).click()
       await expect(page).toHaveURL(home+'/g/'+id)
+
+      // Slop's own games can be remixed by anyone, and improved by nobody.
+      for(const id of ['putt','rush']) {
+        await page.goto(home+'/g/'+id)
+        await expect(live).toBeVisible()
+        await expect(change('Remix')).toBeVisible()
+        await expect(change('Improve')).toHaveCount(0)
+        if(name!=='desktop') {
+          const pill=await change('Remix').boundingBox(),next=await button(page,'Next game').boundingBox()
+          expect(pill.x+pill.width).toBeLessThanOrEqual(next.x)
+        }
+        await shot(id)
+      }
+      await change('Remix').click()
+      await expect(page.getByText('new, simpler 2D game')).toBeVisible()
+      await shot('remix a Slop game')
+      await page.getByLabel('How should your version differ?').fill('Race on the moon')
+      clock+=2000
+      reply=tarot
+      await page.locator('dialog').getByRole('button',{name:'Remix',exact:true}).click()
+      await expect(page).not.toHaveURL(home+'/g/rush')
+      await expect(live).toBeVisible()
+      await page.getByRole('button',{name:'Game details'}).locator('visible=true').click()
+      await page.getByRole('button',{name:/^Remixed from Sunset Rush by Slop Arcade/}).click()
+      await expect(page).toHaveURL(home+'/g/rush')
       expect(errors).toEqual([])
     } finally {await app.close()}
   })

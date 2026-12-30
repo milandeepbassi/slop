@@ -195,7 +195,34 @@ test('improve and undo work on a host that names its table submissions',async t=
   assert.equal((await read()).description,tarot.description)
 })
 
-test('the API accepts exactly one change to one AI game',async t=>{
+test('anyone can remix Slop’s own games and mixes, but not a game on another site',async t=>{
+  const seed={id:'fest-surf-41',title:'Coconut Caliber',creator:'Slop Arcade',category:'Shooter',color:'#01c4b3',
+    description:'Surf a monster wave.',controls:'Drag to surf.',action:'Drag',input:'point',url:'/games/fest-surf-41/index.html',
+    art:'/games/fest-surf-41/cover.webp',render:'webgl'}
+  const sim=simulation(),store=openStore(':memory:',[seed])
+  t.after(()=>store.close())
+  const {profile:fox}=await profileStore(store.generationDb,{now:sim.now}).claim('space_fox')
+  const studio=paced(sim,studioFor({...sim,store}))
+  // Hosts keep these titles outside the table of published games.
+  sim.craft=()=>({...tarot,title:'COCONUT caliber'})
+  const remix=await studio.prompt('Set it in space',fox,{kind:'remix',id:seed.id})
+  assert.deepEqual(JSON.parse(sim.last.source),{title:seed.title,category:seed.category,description:seed.description,controls:seed.controls,action:seed.action})
+  const game=store.getGame(remix)
+  assert.deepEqual([game.remixOf,game.owner,game.title],[seed.id,'space_fox','COCONUT caliber 2'])
+  await studio.prompt('Faster',fox,{kind:'improve',id:remix})
+  assert.equal(store.getGame(remix).remixOf,seed.id)
+  await assert.rejects(studio.prompt('Faster',fox,{kind:'improve',id:seed.id}),{status:404})
+  sim.clock+=3600_000
+  const mix='mix-vault-00000011'
+  assert.equal(store.getGame(await studio.prompt('Slower',fox,{kind:'remix',id:mix})).remixOf,mix)
+  const runs=sim.runs
+  const outside=studioFor({...sim,store:{...store,preview:()=>({...seed,source:'community'})}})
+  await assert.rejects(outside.prompt('Mine',fox,{kind:'remix',id:'g-1'}),{status:409,code:'NOT_REMIXABLE'})
+  await assert.rejects(studio.prompt('Mine',fox,{kind:'remix',id:'nothing'}),{status:404})
+  assert.equal(sim.runs,runs)
+})
+
+test('the API accepts exactly one change to one game',async t=>{
   const sim=simulation(),app=createArcade({port:0,dataDir:':memory:',generation:sim})
   t.after(()=>app.close())
   const home='http://127.0.0.1:'+(await app.listen()).port
@@ -220,12 +247,12 @@ test('the API accepts exactly one change to one AI game',async t=>{
 test('links between games survive storage and reject anything else',()=>{
   const id='ai-'+'a'.repeat(24),version='ai-'+'b'.repeat(24),remixOf='ai-'+'c'.repeat(24)
   const meta={id,title:'T',description:'D',controls:'C',category:'Puzzle',action:'Tap #1 ~ now',input:'tap',color:'#112233',cover:0}
-  for(const links of [{},{version},{remixOf},{version,remixOf}]) {
+  for(const links of [{},{version},{remixOf},{version,remixOf},{remixOf:'fest-surf-41'},{version,remixOf:'bloom'}]) {
     const game=generatedMetadata(generatedRecord({...meta,...links}))
     assert.equal(game.action,meta.action)
     assert.deepEqual([game.version,game.remixOf],[links.version,links.remixOf])
   }
-  for(const bad of [{version:id},{remixOf:'bloom'},{remixOf:null}])assert.throws(()=>generatedRecord({...meta,...bad}))
+  for(const bad of [{version:id},{version:'bloom'},{remixOf:id},{remixOf:'a#b'},{remixOf:'a b'},{remixOf:null}])assert.throws(()=>generatedRecord({...meta,...bad}))
 })
 
 test('the largest game to change fits, and reserves the cost of its own size',()=>{

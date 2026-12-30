@@ -1,5 +1,5 @@
 import {profileStore} from './profiles.mjs'
-import {ApiError,invalid,isGeneratedId} from './validation.mjs'
+import {ApiError,invalid,isGameId,isGeneratedId} from './validation.mjs'
 
 const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
 export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:12}
@@ -43,7 +43,7 @@ export async function requestGame(context,studio,store,body,consume,browser) {
   // Besides a new idea, a creator can improve or undo and anyone can remix.
   const {prompt,...target}=input
   const [[action,game]=[],...extra]=Object.entries(target)
-  if(extra.length || (action && (!['improve','remix','undo'].includes(action) || !isGeneratedId(game))))throw invalid('Choose one AI game to change.')
+  if(extra.length || (action && (!['improve','remix','undo'].includes(action) || !(action==='remix' ? isGameId : isGeneratedId)(game))))throw invalid('Choose one game to change.')
   if(action==='undo' ? prompt!==undefined : typeof prompt!=='string')throw invalid('Describe one game idea.')
   await consume('prompt')
   const id=action==='undo' ? await studio.undo(game,profile)

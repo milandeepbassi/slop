@@ -3,7 +3,8 @@ import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
 import { changeBrief, playerBrief } from './player-idea.mjs'
 import { changeInstructions, craftGame, craftInstructions, craftSchema, describeCraft, isCrafted, sourceCode, storedCraft } from './craft.mjs'
-import { ApiError, generatedMetadata, generatedRecord, titleKey } from '../validation.mjs'
+import { mixGame } from '../../mix/index.mjs'
+import { ApiError, generatedMetadata, generatedRecord, isGeneratedId, titleKey } from '../validation.mjs'
 
 const fileKey = id => 'games/'+id+'/v1/game.json'
 // Hosts read at most 16 KB per stored file, so a longer game spans several.
@@ -173,8 +174,23 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     }
   }
 
+  // Slop's own games are not stored here, so a remix starts from their listing.
+  // Games on other people's sites are theirs and Slop has no copy of them.
+  async function listed(id) {
+    const game=mixGame(id) ?? await store.preview(id)
+    if(!game)throw unavailable()
+    if(!['seed','mix'].includes(game.source))
+      throw new ApiError(409,'NOT_REMIXABLE','This game lives on its creator’s own site, so Slop can’t remix it.')
+    return game
+  }
+
   async function changeRequest({kind,id},input,profile) {
     const brief=changeBrief(input)
+    if(kind==='remix' && !isGeneratedId(id)) {
+      const game=await listed(id),{title,category,description,controls,action}=game
+      return {kind,target:{game},request:{schema:craftSchema,brief,effort:'low',instructions:changeInstructions.remix,
+        source:JSON.stringify({title,category,description,controls,action})}}
+    }
     const target=await published(id)
     if(kind==='improve' && target.game.owner!==profile.username)throw notYours()
     const recipe=await stored(target.files)
@@ -246,10 +262,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   // discarding a finished game.
   // SQLite cannot fold every script the way titleKey does, so compare here.
   // Naming is a courtesy: publication still checks for duplicates itself.
-  async function freeTitle(title) {
+  async function freeTitle(title,original) {
     try {
       const {results}=await db.prepare('SELECT title FROM '+await gamesTable()).all()
-      const taken=new Set(results.map(row=>titleKey(row.title)))
+      const taken=new Set([...results.map(row=>row.title),...(original ? [original] : [])].map(titleKey))
       let name=title
       for(let n=2;taken.has(titleKey(name));n++)name=title+' '+n
       return name
@@ -269,7 +285,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       reason='design'
       const accepted=kind.accept(billed.data)
       if(improved)accepted.title=improved.game.title
-      else if(kind===crafted)accepted.title=await freeTitle(accepted.title)
+      else if(kind===crafted)accepted.title=await freeTitle(accepted.title,changing?.target.game.title)
       const meta={id,...kind.describe(accepted),...(changing && !improved && {remixOf:changing.target.game.id})}
       const files=kind.files(id,accepted,improved && {previous:improved.files}).map(([key,body])=>[key,JSON.stringify(body)])
       if(files.some(([,body])=>encoder.encode(body).length>16384)) throw Error('Game is too large')
