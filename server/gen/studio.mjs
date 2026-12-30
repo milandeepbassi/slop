@@ -25,6 +25,7 @@ const promptCooldown = 2000
 // Slop's own 3D games cost as much as a player's, so only a few are made a day.
 const ownGamesDaily = 5
 const dayMs = 24*3600_000
+const playerHourly = 5
 // Players' ideas miss more often than Slop's own briefs. The budget still caps
 // the cost, so a few odd requests should not close generation for everyone.
 const promptFailures = 24
@@ -48,7 +49,7 @@ const promptLimits = {
   DAY_LIMIT:'Today’s AI budget is used up. Try again after midnight UTC.',
   MONTH_LIMIT:'This month’s AI budget is used up. Try again next month.',
   ROLLOVER:'The daily AI budget is about to reset. Try again after midnight UTC.',
-  PLAYER_LIMIT:'You’ve made three games or changes in the last hour. Please try again later.'
+  PLAYER_LIMIT:'You’ve made five games or changes in the last hour. Please try again later.'
 }
 const promptError = code => Object.hasOwn(promptLimits,code)
   ? new ApiError(429,code,promptLimits[code])
@@ -362,7 +363,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
         WHERE p.username=? AND p.profile_key=? GROUP BY p.username`)
         .bind(checkedAt-3600_000,profile.username,profile.key).first()
       if(!owner)throw signIn()
-      if(owner.made>=3)throw promptError('PLAYER_LIMIT')
+      if(owner.made>=playerHourly)throw promptError('PLAYER_LIMIT')
       const request=changing?.request ?? {schema:craftSchema,brief:description,instructions:newGameInstructions,effort:'low'}
       const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
       // The conditional reserve excludes any publication in the preceding
