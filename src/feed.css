@@ -110,6 +110,9 @@ kbd {display:inline-flex;align-items:center;justify-content:center;height:25px;m
 .pause-pane .primary {margin-top:16px;padding:0 32px}
 .pause-pane .plain {color:white}
 .player-error h3 {margin:6px 0 10px}
+.player-error .secondary {background:#17171ed9;color:#fff}
+.player-error .secondary:disabled {opacity:1}
+.player-error .plain {color:#fff}
 .challenge {background:#151519e0;display:inline-flex;align-items:center;min-width:0;gap:5px;border-radius:50px;
   padding:0 11px;height:32px;font-size:13px;font-weight:670;letter-spacing:-.02em;pointer-events:auto;white-space:nowrap}
 .challenge svg {color:var(--accent);flex:none}

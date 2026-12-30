@@ -170,6 +170,16 @@ export function ChangeButtons({game,budget,open,className=''}) {
   </div>
 }
 
+// Opens Improve with the crash filled in. Nothing is sent or spent until the
+// creator presses Improve there.
+export function FixButton({game,budget,open,error}) {
+  const {profile}=useProfile()
+  if(game.source!=='ai' || !budget?.prompts || !profile || game.owner!==profile.username) return null
+  // Ideas can't hold links or markup, and an error may look like either.
+  const idea=('Fix this crash and keep everything else the same. The error was '+error.replace(/[<>&@:/\s]+/g,' ')).slice(0,240)
+  return <button className="secondary" onClick={()=>open('improve',idea)}><WandSparkles size={16}/> Fix with AI</button>
+}
+
 function UndoImprovement({game,generate}) {
   const [sure,setSure]=useState(false)
   return <button className="text-link prompt-undo" onClick={()=>sure ? generate('',{kind:'undo',game}) : setSure(true)}>
@@ -180,7 +190,7 @@ function UndoImprovement({game,generate}) {
 export function PromptDialog({generation,generate,close,change}) {
   const {profile,ready}=useProfile()
   const {budget,creating,error,clearError,refresh}=generation
-  const [idea,setIdea]=useState('')
+  const [idea,setIdea]=useState(change?.idea || '')
   const copy=changes[(creating || change)?.kind]
   const sample=copy?.example || example
   const input=useRef(null)

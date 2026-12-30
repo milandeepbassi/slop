@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CircleAlert, Play, RefreshCw, SkipForward } from 'lucide-react'
+import { Check, CircleAlert, Flag, Play, RefreshCw, SkipForward } from 'lucide-react'
 import { Cover, Spinner } from './ui.jsx'
-import { api } from './api.js'
+import { api, post } from './api.js'
+import { FixButton } from './Generation.jsx'
 import { recipeFor } from './maker.js'
 
 export const FRAME_ATTRS = {
@@ -15,12 +16,40 @@ export function toFrame(frame, action, extra) {
   frame?.contentWindow?.postMessage({ type:'slop:' + action, ...extra }, '*')
 }
 
-export function Player({ game, slot, play, blocked, paused, muted, onEvent, activeFrame, cycle, retry, skip, unavailable }) {
+// AI games take a route that keeps them in the feed. Reports on Slop's own
+// games never hide them.
+function CrashPanel({game,crashed,error,version,retry,skip,open,budget}) {
+  const [report,setReport] = useState('')
+  async function send() {
+    setReport('sending')
+    try {
+      if(game.source==='ai')await post('/generation',{crash:game.id,error,version})
+      else await post('/games/'+game.id+'/report',{reason:'Game won’t load',details:error})
+      setReport('sent')
+    } catch {setReport('failed')}
+  }
+  return <div className="player-error">
+    <CircleAlert size={30}/>
+    <h3>{crashed ? 'This game hit a bug' : 'This game is taking too long'}</h3>
+    <button className="primary" onClick={retry}><RefreshCw size={16}/> Try again</button>
+    {crashed && <FixButton {...{game,budget,open,error}}/>}
+    {game.source!=='community' && <button className="secondary" disabled={report==='sending'||report==='sent'} onClick={send}>
+      {report==='sent' ? <Check size={16}/> : <Flag size={16}/>}
+      <span aria-live="polite">{{sending:'Sending…',sent:'Reported, thank you',failed:'Couldn’t send. Try again'}[report] || (crashed ? 'Report this bug' : 'Report this problem')}</span>
+    </button>}
+    <button className="plain" onClick={skip}><SkipForward size={15}/> Next game</button>
+  </div>
+}
+
+export function Player({ game, slot, play, blocked, paused, muted, onEvent, activeFrame, cycle, retry, skip, unavailable, open, budget }) {
   const frame = useRef(null)
   const latest = useRef()
   latest.current = { onEvent, active:slot === 0, muted, blocked, paused }
   const [ready, setReady] = useState(false)
   const [broken, setBroken] = useState(false)
+  const [error, setError] = useState('')
+  // The version that is running, which can be newer than the one in the feed.
+  const [version, setVersion] = useState()
   const [lite,setLite] = useState(!!game.liteMode)
   const canRetryLite = game.render==='webgl' && game.fallback && !lite
   const [bridged, setBridged] = useState(false)
@@ -76,6 +105,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     setReady(false)
     setBridged(false)
     setBroken(false)
+    setVersion()
     let seen = false
     let disposed = false
     let focusTimer
@@ -91,7 +121,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       if(msg.type==='slop:lite' && canRetryLite){setLite(true);return}
       if(msg.type==='slop:recipe' && (game.source==='mix'||game.source==='ai')) {
         const design=game.source==='mix' ? recipeFor(game.id)
-          : api('/games/'+game.id+'/recipe').then(response=>response.recipe)
+          : api('/games/'+game.id+'/recipe').then(({recipe,version})=>{if(!disposed)setVersion(version);return recipe})
         design.then(recipe=>{
           if(!disposed) {configure();toFrame(frame.current,'build',{recipe})}
         }).catch(error=>{
@@ -104,6 +134,8 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       if (msg.type === 'slop:failed' && game.source === 'ai') {
         seen = true
         clearTimeout(fail)
+        // The text comes from the game's own frame, so keep only plain characters.
+        setError((typeof msg.error==='string' ? msg.error : '').slice(0,300).replace(/\p{C}+/gu,' ').trim() || 'The game stopped')
         setBroken('crashed')
         return
       }
@@ -164,11 +196,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       <button className="primary" onClick={()=>setActivated(true)}><Play size={18} fill="currentColor"/>Play game</button>
       <p>{remote==='failed'?'Couldn’t check availability. Tap to try again.':'Hosted by '+new URL(game.url).hostname}</p>
     </div>}
-    {active && broken && <div className="player-error">
-      <CircleAlert size={30}/>
-      <h3>{broken==='crashed' ? 'This game hit a bug' : 'This game is taking too long'}</h3>
-      <button className="primary" onClick={retry}><RefreshCw size={16}/> Try again</button>
-      <button className="plain" onClick={skip}><SkipForward size={15}/> Next game</button>
-    </div>}
+    {active && broken && <CrashPanel {...{game,version,retry,skip,open,budget}} crashed={broken==='crashed'}
+      error={broken==='crashed' ? error : 'The game did not finish loading'}/>}
   </div>
 }

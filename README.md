@@ -93,7 +93,7 @@ Claim a username to comment, submit a game or request one from AI. Save the rand
 - **Vote** with either thumb. Tap again to clear it. Your upvotes appear under **You → Upvoted**. Bookmarks have their own tab.
 - **Comment** with your claimed @username. Write up to 280 characters, delete your own comments or flag a comment for review.
 - **Submit** a free portrait game by HTTPS link. Try it in the player, send it for review and keep the private receipt.
-- **Report** from **••• → Report game**. A first report hides a community game, AI game or comment pending review. Reports on originals and older seeded challenges go to the queue.
+- **Report** from **••• → Report game**. A first report hides a community game, AI game or comment pending review. **Report this bug** on a crashed game sends the error to the queue and leaves the game up. Reports on originals and older seeded challenges go to the queue.
 
 For your **local copy**, open [the local review screen](http://127.0.0.1:8787/admin) and enter the temporary key printed by `npm start`. It changes on restart. This only manages your own database. Read [review and safety](docs/review.md) before accepting submissions.
 

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createBudget } from './budget.mjs'
 import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
@@ -23,6 +24,9 @@ const dayMs = 24*3600_000
 // Players' ideas miss more often than Slop's own briefs. The budget still caps
 // the cost, so a few odd requests should not close generation for everyone.
 const promptFailures = 12
+const crashReason = 'Game crashed'
+// Error text can vary from run to run, so stop one game filling the queue.
+const openCrashes = 5
 const promptLimits = {
   BUSY:'A game is being made. Please try again in a moment.',
   COOLDOWN:'Give it a couple of seconds before making another game.',
@@ -180,6 +184,21 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const game=generatedMetadata(row)
     if(!game)throw unavailable()
     return {row,game,files:game.version ?? id}
+  }
+
+  // A crash joins the review queue but, unlike a player's complaint, leaves the
+  // game up. Players who hit the same crash share one open report, so its key
+  // describes the crash and holds nothing about the browser that sent it.
+  async function crashed(id,error,version) {
+    const {game,files}=await published(id)
+    // The creator has already replaced the version this player had open.
+    if(version && version!==files)return
+    const key=createHash('sha256').update('crash:'+files+':'+error).digest('hex')
+    const titled=await gamesTable()==='submissions'
+    await db.prepare(`INSERT OR IGNORE INTO reports (id,game_id,${titled ? 'title,' : ''}browser_hash,reason,details,created_at)
+      SELECT ?,?,${titled ? '?,' : ''}?,?,?,? WHERE (SELECT COUNT(*) FROM reports WHERE game_id=? AND reason=? AND resolved_at IS NULL)<?`)
+      .bind(idForGame().slice(3),id,...(titled ? [game.title] : []),key,crashReason,error+' · Version '+files,new Date().toISOString(),
+        id,crashReason,openCrashes).run()
   }
 
   const ownership=table=>`EXISTS (SELECT 1 FROM ${table} g JOIN game_owners o ON o.game_id=g.id
@@ -362,11 +381,11 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const game=gameId.test(id) && assets && await store.generated(id)
     if(!game) throw unavailable()
     try {
-      const recipe=await stored(game.version ?? id)
+      const version=game.version ?? id,recipe=await stored(version)
       // A moderator or report can hide the game while storage is responding.
       if(!await store.generated(id)) throw unavailable()
-      return {recipe}
+      return {recipe,version}
     } catch {throw unavailable()}
   }
-  return {status,notePlay,tick,prompt,undo,recipe}
+  return {status,notePlay,tick,prompt,undo,recipe,crashed}
 }
