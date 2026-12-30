@@ -58,6 +58,20 @@
 .prompt-progress h3 {font-size:22px}
 .prompt-progress p {max-width:33ch}
 .prompt-progress button {margin-top:10px;width:100%}
+.making-steps {display:grid;gap:11px;margin:4px 0;padding:0;list-style:none;text-align:left;font-size:15px;letter-spacing:-.02em}
+.making-steps li {display:flex;align-items:center;gap:11px;color:var(--ink);font-weight:620}
+.making-steps li>span {width:22px;height:22px;flex:none;display:grid;place-items:center;border-radius:50%;border:1.5px solid #ffffff2b}
+.making-steps li[data-state=done] {color:var(--soft);font-weight:500}
+.making-steps li[data-state=done]>span {background:var(--accent);border-color:var(--accent);color:var(--base)}
+.making-steps li[data-state=now]>span {border:0;color:var(--accent)}
+.making-steps li[data-state=next] {color:var(--muted);font-weight:500}
+.making-steps .spinner {width:20px;height:20px;margin:0}
+.making {display:grid;gap:14px;margin:0 0 18px;padding:18px;border-radius:18px;background:#ffffff0a;border:1px solid #ffffff1c;max-width:430px}
+.making>div {display:flex;align-items:center;gap:9px;font-size:16px;letter-spacing:-.025em}
+.making>div svg {color:var(--accent);flex:none}
+.making .subtle {margin:0}
+.filters button:has(.spinner) {display:inline-flex;align-items:center;gap:7px}
+.filters button .spinner {width:13px;height:13px;flex:none}
 .game-ready {
   position:fixed;z-index:89;left:0;right:0;bottom:calc(var(--foot) + 16px);margin:auto;
   width:min(390px,calc(100% - 24px));display:flex;align-items:center;gap:10px;

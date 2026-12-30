@@ -6,6 +6,7 @@ import { copyText, post, read, write } from './api.js'
 import { searchGames, simpleNumber } from './model.js'
 import {twoPlayer} from './matches.js'
 import {MatchList} from './Match.jsx'
+import {MakingCard} from './Generation.jsx'
 
 export function storeReceipt(receipt, submission) {
   const others = read('receipts',[]).filter(r => r.receipt !== receipt)
@@ -252,7 +253,7 @@ function Tiles({games,bests,move,toggle}) {
   </div>
 }
 
-export default function Library({page,games,bests,recents,move,toggle,navigate,initialMode,prompt,visitMatch,hydrated,...rest}) {
+export default function Library({page,games,bests,recents,move,toggle,navigate,initialMode,prompt,visitMatch,hydrated,creating,...rest}) {
   const scroll = useRef(null)
   const search = useRef(null)
   const {profile}=useProfile()
@@ -336,8 +337,9 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
       </header>
       {mine && <><ProfilePanel/><SiteCredit/><MatchList {...{games,visitMatch,hydrated}}/></>}
       {mine && <div className="filters" aria-label="Profile sections">
-        {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}</button>)}
+        {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}{key==='created' && creating && <Spinner label=" (one being made)"/>}</button>)}
       </div>}
+      {mine && mode==='created' && creating && <MakingCard creating={creating}/>}
       {!receiptMode && (explore || pages > 1) && <div className="library-tools">
         {explore && <Categories games={ordered} matches={matches} genre={genre} choose={tag => filter(term,tag)}/>}
         <div className="library-results">
@@ -350,6 +352,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </div>
       </div>}
       {receiptMode ? <SubmissionList {...rest} move={move}/> : list.length ? <Tiles games={visible} move={play} {...{bests,toggle}}/> :
+        mine && mode==='created' && creating ? null :
         mine && mode==='created' && prompt ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Generate a game" onAction={prompt}/> :
         mine || saved ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Explore games" onAction={() => navigate('explore')}/> :
         <Empty icon={Search} title="No games found" copy="Try a different title or category." action="Show all games" onAction={() => filter('','')}/>}

@@ -108,7 +108,7 @@ test('only one competing caller can reserve or settle the same money', async t =
   assert.equal(budget.month.heldMicros, 80);
   assert.equal(budget.day.spentMicros, 0);
   assert.equal(budget.day.remainingMicros, 20);
-  assert.equal(budget.nextAttemptAt, iso(start + 300_000));
+  assert.equal(budget.nextAttemptAt, iso(start + 360_000));
   assert.equal(JSON.stringify(budget).includes(id), false);
   f.migrate();
   assert.deepEqual(await clients[0].snapshot(), budget);
@@ -164,11 +164,11 @@ test('unknown outcomes keep the full charge, known failures settle exactly, exce
   assert.deepEqual(f.attempts().map(r => r.charged_micros), samples.map(s => s[2]));
 });
 
-test('a four-minute crash expires exactly once, cannot be refunded later and never permanently locks the queue', async t => {
+test('a five-minute crash expires exactly once, cannot be refunded later and never permanently locks the queue', async t => {
   const f = fixture(t);
   const ledger = f.ledger();
   const { id } = await ledger.reserve(12345);
-  f.tick(239_999);
+  f.tick(299_999);
   assert.equal((await ledger.reserve(1)).code, 'BUSY');
   assert.equal((await ledger.snapshot()).day.heldMicros, 12345);
   f.tick(1);
@@ -179,7 +179,7 @@ test('a four-minute crash expires exactly once, cannot be refunded later and nev
   assert.equal(s.day.spentMicros, 12345);
   assert.equal(s.month.failures, 1);
   assert.equal(s.totalFailures, 1);
-  assert.equal(s.nextAttemptAt, iso(start + 300_000));
+  assert.equal(s.nextAttemptAt, iso(start + 360_000));
   const late = await restarted.settle(id, { success: true, actualMicros: 0 });
   assert.equal(late.code, 'EXPIRED');
   assert.deepEqual(late.budget, s);
@@ -268,7 +268,7 @@ test('transactions roll back atomically and stale recovery admits one caller aft
   f.abortNext();
   await assert.rejects(ledger.settle(job.id, { success: true, actualMicros: 5 }), /Storage unavailable/);
   assert.deepEqual(await ledger.snapshot(), job.budget);
-  f.tick(300_000);
+  f.tick(360_000);
   const claims = await Promise.all(Array.from({ length: 20 }, () => f.ledger().reserve(20)));
   assert.equal(claims.filter(c => c.ok).length, 1);
   assert.equal(claims.filter(c => c.code === 'BUSY').length, 19);

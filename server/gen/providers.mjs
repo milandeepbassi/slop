@@ -12,15 +12,15 @@ const defaults = {
 // Reserve one token per byte of the *whole* serialized request and 4,096
 // more for provider framing and schema instructions. The design and brief
 // are generated locally. Neither images nor external references are allowed.
-const requestBytes = 12_288
+const requestBytes = 28_672
 const framingTokens = 4_096
 // Changing a game sends its current code too. That request reserves its own size.
 const sourceBytes = 48_000
 // The extra room covers quotes and line breaks in the code, which grow in JSON.
 const changeBytes = requestBytes + sourceBytes + 4_096
-const outputLimit = 9_000 // Includes reasoning and non-visible formatting.
+const outputLimit = 12_000 // Includes reasoning and non-visible formatting.
 const responseBytes = 256 * 1024
-const timeoutMs = 180_000 // Includes initial grammar compilation. Lease is 240s.
+const timeoutMs = 240_000 // Includes initial grammar compilation. Lease is 300s.
 const bytes = text => new TextEncoder().encode(text).byteLength
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const designInstructions = [

@@ -1,7 +1,7 @@
 // Integer microdollars only. Each attempt carries forward the running balances
 // and counts from its predecessor, so a public snapshot reads just one row.
 // Only one row can be open, and only that row can ever be settled.
-const leaseMs = 4 * 60_000;
+const leaseMs = 5 * 60_000;
 const latest = 'SELECT * FROM generation_budget ORDER BY seq DESC LIMIT 1';
 
 // Both costs and results belong to the UTC period in which the job started.
@@ -158,13 +158,15 @@ export function createBudget(db, { monthlyMicros = 250_000_000, cooldownMs = 60_
       return { ok: false, code, budget };
     },
 
-    async settle(id, { success, actualMicros = null }) {
+    // A draft is paid for but is not a game yet, so it can settle with 0 games.
+    async settle(id, { success, actualMicros = null, games = Number(success) }) {
       validateId(id);
       if (typeof success !== 'boolean') throw new TypeError('A boolean success flag is required.');
       if (actualMicros !== null) integer(actualMicros, 'actualMicros');
+      integer(games, 'games');
       const span = time();
       const { changed, outcome, budget } = await mutate(span, id,
-        settlement(id, span, success, actualMicros));
+        settlement(id, span, success, actualMicros, null, games));
       if (changed) return { ok: true, budget };
       const code = !outcome ? 'NOT_FOUND' : outcome === 'expired' ? 'EXPIRED' : 'ALREADY_SETTLED';
       return { ok: false, code, budget };

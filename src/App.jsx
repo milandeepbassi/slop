@@ -8,6 +8,7 @@ import { useFeed } from './useFeed.js'
 import { Empty, Spinner, TopBar } from './ui.jsx'
 import Feed from './Feed.jsx'
 import Library from './Library.jsx'
+import {useProfile} from './Profile.jsx'
 import GameDialogs from './GameDialogs.jsx'
 import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
@@ -198,7 +199,9 @@ export default function App() {
   }
   async function generate(idea,changing) {
     const entry=await generation.requestGame(idea,changing)
-    if(!entry)return
+    if(entry)arrive(entry,changing)
+  }
+  function arrive(entry,changing) {
     // A catalog request started before publication may still be in flight.
     epoch.current++
     setGames(old=>{
@@ -212,6 +215,13 @@ export default function App() {
     if(promptVisible.current)move(entry.id)
     else setReadyGame({game:entry,kind:changing?.kind})
   }
+  const resuming=useRef(false)
+  const {profile}=useProfile(),canMake=!!budget?.prompts
+  useEffect(()=>{
+    if(!profile || !canMake || loading || resuming.current)return
+    resuming.current=true
+    generation.resume().then(made=>made && arrive(made.game,made))
+  },[profile,canMake,loading])
   function navigate(next, mode) {
     setModal(null)
     setNotice(null)
@@ -310,7 +320,7 @@ export default function App() {
         swiped={homeScreen.swiped} recordPlay={id=>{recordPlay(id);homeScreen.played()}}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
-      {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt,visitMatch,hydrated}} initialMode={libraryMode}/>}
+      {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt,visitMatch,hydrated}} creating={generation.creating} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}

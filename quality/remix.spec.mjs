@@ -10,10 +10,11 @@ for(const [name,use] of [['small phone',{viewport:{width:320,height:568},isMobil
 test.describe(name,()=>{
   test.use(use)
   test('a creator improves and undoes a game, then another player remixes it',async({page},info)=>{
+    test.setTimeout(150000)
     const objects=new Map(),errors=[]
     let clock=Date.UTC(2028,0,1,8),reply=tarot
     const app=createArcade({port:0,dataDir:':memory:',generation:{
-      env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>clock,
+      env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>++clock,
       makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:{edits:[],...reply}})})}),
       assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
     }})
@@ -66,7 +67,8 @@ test.describe(name,()=>{
       clock+=2000
       reply=catcher
       await page.locator('dialog').getByRole('button',{name:'Remix',exact:true}).click()
-      await expect(page).not.toHaveURL(home+'/g/'+id)
+      // It is played by a test first, which takes a moment.
+      await expect(page).not.toHaveURL(home+'/g/'+id,{timeout:60000})
       await expect(live).toBeVisible()
       await expect(page.getByText('Remixed by').locator('visible=true')).toContainText('@moon_frog')
       await page.getByRole('button',{name:'Game details'}).locator('visible=true').click()
@@ -93,7 +95,7 @@ test.describe(name,()=>{
       clock+=2000
       reply=shooter3d
       await page.locator('dialog').getByRole('button',{name:'Remix',exact:true}).click()
-      await expect(page).not.toHaveURL(home+'/g/rush')
+      await expect(page).not.toHaveURL(home+'/g/rush',{timeout:60000})
       await expect(live).toBeVisible()
       await shot('3D remix')
       await page.getByRole('button',{name:'Game details'}).locator('visible=true').click()

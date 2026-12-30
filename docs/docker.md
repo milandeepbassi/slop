@@ -17,7 +17,7 @@ If you manage containers directly, use this standalone command in Bash. It uses 
 
 ```bash
 docker build -t slop:local .
-docker run -d --name slop --init --read-only --cap-drop=ALL --stop-timeout=240 \
+docker run -d --name slop --init --read-only --cap-drop=ALL --stop-timeout=300 \
   --security-opt=no-new-privileges --tmpfs /tmp:size=64m,mode=1777,nodev,nosuid,noexec \
   --mount type=volume,source=slop-data,target=/home/node/data \
   -p 127.0.0.1:8787:8787 -e PUBLIC_ORIGIN=http://127.0.0.1:8787 slop:local
@@ -77,7 +77,7 @@ Enabling generation makes the budget balances and game counts public at `/api/ge
 
 2. Leave `SLOP_AI_MODEL` commented out to use the provider default. For an unlisted model, supply its model ID and both `SLOP_AI_INPUT_USD_PER_MILLION` and `SLOP_AI_OUTPUT_USD_PER_MILLION`. Use the current USD rates per million tokens for your account.
 3. Review `SLOP_MONTHLY_USD` (default `250`) and `SLOP_AI_INTERVAL_SECONDS` (default `3600`, accepted range `60` to `86400`). The interval limits how often generation can run. The service can pause while the arcade is quiet.
-4. Set `SLOP_AI_ENABLED=1` and recreate the service. A background task can make a request after startup. To stop generation, set it back to `0` and recreate the service. Compose gives an active request up to four minutes to finish on shutdown.
+4. Set `SLOP_AI_ENABLED=1` and recreate the service. A background task can make a request after startup. To stop generation, set it back to `0` and recreate the service. Compose gives an active request up to five minutes to finish on shutdown.
 
 ## Choose where generated assets live
 

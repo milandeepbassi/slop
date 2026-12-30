@@ -4,7 +4,7 @@ services:
     init: true
     restart: unless-stopped
     # Allow an in-flight design request and asset write to finish on shutdown.
-    stop_grace_period: 4m
+    stop_grace_period: 5m
     ports:
       - "127.0.0.1:${SLOP_PORT:-8787}:8787"
     # The optional private file supplies server keys. Do not import ambient

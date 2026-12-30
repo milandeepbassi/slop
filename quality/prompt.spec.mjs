@@ -9,6 +9,8 @@ const game={...meta,id:'ai-1234567890abcdef12345678',source:'ai',owner:profile.u
   vote:0,liked:false,saved:false,likeCount:0,dislikeCount:0,playCount:0,commentCount:0}
 const older={...game,id:'ai-000000000000000000000000',createdAt:'2026-06-01T00:00:00Z'}
 const other={...game,id:'ai-111111111111111111111111',owner:'someoneelse',creator:'@someoneelse'}
+// The browser names the draft, so it can find it again after a lost connection.
+const sent=prompt=>({prompt,test:expect.stringMatching(/^ai-[a-f0-9]{24}$/)})
 const button=(page,name)=>page.getByRole('button',{name,exact:true})
 
 // Exercise the actual app, catalog and player with a local recipe. The paid
@@ -89,7 +91,7 @@ test('Explore lets players edit an example and publish once after claiming a use
   await button(claim,'I saved my code').click()
   await expect(button(page,'Keep browsing')).toBeVisible()
   await expect.poll(()=>studio.catalogReads).toBeGreaterThan(before)
-  await expect.poll(()=>studio.requests).toEqual([{prompt}])
+  await expect.poll(()=>studio.requests).toEqual([sent(prompt)])
   studio.release()
   await expect(page).toHaveURL(studio.home+'/g/'+game.id)
   await expect(page.locator('.slide.live iframe:not(.waiting)')).toBeVisible()
@@ -99,7 +101,7 @@ test('Explore lets players edit an example and publish once after claiming a use
   await button(page,'My games').click()
   await expect(page.locator('.tile')).toHaveCount(2)
   await expect(page.locator('.tile').first()).toHaveAttribute('data-game',game.id)
-  expect(studio.requests).toEqual([{prompt}])
+  expect(studio.requests).toEqual([sent(prompt)])
 })
 
 test.describe('Touch prompt',()=>{
@@ -126,7 +128,7 @@ test.describe('Touch prompt',()=>{
     await button(page,'Generate').tap()
     await expect(page.getByRole('alert')).toHaveText(studio.fail)
     await expect(idea).toHaveValue(prompt)
-    expect(studio.requests).toEqual([{prompt}])
+    expect(studio.requests).toEqual([sent(prompt)])
     studio.fail=null
     await button(page,'Generate').tap()
     await button(page,'Keep browsing').tap()
@@ -140,7 +142,7 @@ test.describe('Touch prompt',()=>{
     await button(ready,'Play').tap()
     await expect(page).toHaveURL(studio.home+'/g/'+game.id)
     await expect(ready).toHaveCount(0)
-    expect(studio.requests).toEqual([{prompt},{prompt}])
+    expect(studio.requests).toEqual([sent(prompt),sent(prompt)])
   })
 })
 
@@ -193,5 +195,5 @@ test('an expired session preserves the draft and never automatically retries',as
   await expect(page.locator('dialog.profile-sheet[open]')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(idea).toHaveValue(prompt)
-  expect(studio.requests).toEqual([{prompt}])
+  expect(studio.requests).toEqual([sent(prompt)])
 })

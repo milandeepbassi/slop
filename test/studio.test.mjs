@@ -423,13 +423,13 @@ for (const stage of ['provider', 'storage']) {
     const { tick, status, games, queue, sim } = await fixture(t);
     if (stage === 'provider') {
       sim.generate = async () => {
-        sim.clock += 4 * minute + 1;
+        sim.clock += 5 * minute + 1;
         return { costMicros: sim.cost, data: example(3) };
       };
     } else {
       const get = sim.assets.get;
       sim.assets.get = async key => {
-        sim.clock += 4 * minute + 1;
+        sim.clock += 5 * minute + 1;
         return get(key);
       };
     }
@@ -459,7 +459,7 @@ test('a late reply cannot publish after another job has reclaimed the slot', asy
   await Promise.race([entered.promise, late]);
   let published;
   try {
-    sim.clock += 5 * minute + 1;
+    sim.clock += 6 * minute + 1;
     published = await tick();
     assert.equal(published.state, 'published');
   } finally { retry.resolve(); }

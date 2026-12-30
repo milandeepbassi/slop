@@ -5,7 +5,7 @@ import {openStore} from '../server/store.mjs'
 import {profileStore} from '../server/profiles.mjs'
 import {studioFor} from '../server/gen/studio.mjs'
 import {example} from '../server/gen/design.mjs'
-import {craftGame,craftInstructions,craftSchema} from '../server/gen/craft.mjs'
+import {craftGame,craftSchema,newGameInstructions} from '../server/gen/craft.mjs'
 import {tarot,tarot3d} from '../quality/fixtures/crafted.mjs'
 import {houseIdea,playerBrief} from '../server/gen/player-idea.mjs'
 
@@ -76,7 +76,7 @@ test('only authenticated POST can turn the quoted idea into a credited public ga
   assert.deepEqual(await request('games/'+id+'/recipe'),{recipe:craftGame(tarot),version:id})
   assert.equal(sim.runs,1)
   assert.equal(sim.last.schema,craftSchema)
-  assert.equal(sim.last.instructions,craftInstructions)
+  assert.equal(sim.last.instructions,newGameInstructions)
   assert.ok(sim.last.brief.includes(JSON.stringify(idea)))
   for(const secret of ['space_fox',code,cookie])assert.ok(!sim.last.brief.includes(secret))
   assert.equal(game.title,tarot.title)
@@ -282,7 +282,7 @@ test('Slop makes at most five of its own 3D games a day, spread out, whatever pl
   assert.equal(made.length,5)
   assert.ok(made.at(-1)>=18,String(made))
   assert.equal(sim.last.schema,craftSchema)
-  assert.equal(sim.last.instructions,craftInstructions)
+  assert.equal(sim.last.instructions,newGameInstructions)
   const row=await db.prepare('SELECT job_id FROM generation_budget ORDER BY seq DESC LIMIT 1').first()
   assert.equal((await studio.recipe(row.job_id)).recipe.view,'3d')
   assert.equal(store.generated(row.job_id).render,'webgl')
@@ -345,7 +345,7 @@ test('there is never a third try, a late second try, or one the budget cannot co
   assert.equal((await twice.studio.status()).state,'ready')
   const refused=await replies(t,[{data:null,problem:'refused'},{data:null,problem:'refused'}])
   await assert.rejects(refused.studio.prompt(idea,refused.profile),{code:'REFUSED'})
-  const late=await replies(t,[{data:slip}],120)
+  const late=await replies(t,[{data:slip}],201)
   await assert.rejects(late.studio.prompt(idea,late.profile),{code:'FAILED'})
   assert.equal(late.asked.length,1)
   const poor=await replies(t,[{data:slip}])
@@ -366,4 +366,77 @@ test('a change that fails is asked for again and still applies to the same game'
   sim.clock+=2000
   const remix=await studio.prompt('Say pick',profile,{kind:'remix',id})
   assert.equal(store.games().find(game=>game.id===remix).remixOf,id)
+})
+
+const draftId=n=>'ai-'+String(n).padStart(24,'0')
+const better={description:'Draw three glowing cards.',controls:'Tap the deck.',edits:[{find:'Tap the deck to draw',replace:'Pick from the deck'}]}
+
+test('a new game stays a private draft until its maker has tested and published it',async t=>{
+  const {sim,db,store,studio,asked,users,rows,profile}=await replies(t,[{data:tarot3d},{data:better}],5)
+  const first=await studio.prompt(idea,profile,null,draftId(1))
+  assert.equal(first.id,draftId(1))
+  assert.deepEqual(first.recipe,craftGame(tarot3d))
+  assert.deepEqual(store.games(),[])
+  await assert.rejects(studio.recipe(first.id),{status:404})
+  assert.deepEqual(await studio.draftFor(first.id,profile),first)
+  const {profile:other}=await users.claim('someone_else')
+  for(const run of [()=>studio.draftFor(first.id,other),()=>studio.review(first.id,'No errors.',idea,other),()=>studio.publishDraft(first.id,other)])
+    await assert.rejects(run,{code:'NO_DRAFT'})
+  sim.clock+=2000
+  await assert.rejects(studio.prompt(idea,profile,null,first.id),{code:'NO_DRAFT'})
+
+  const second=await studio.review(first.id,'Error after 2 seconds: boom (line 3)',idea,profile)
+  assert.equal(second.round,1)
+  assert.notEqual(second.id,first.id)
+  assert.match(second.recipe.code,/Pick from the deck/)
+  assert.equal(second.recipe.controls,better.controls)
+  assert.equal(asked[1].effort,'medium')
+  assert.ok(asked[1].brief.includes(idea))
+  assert.match(JSON.parse(asked[1].source).report,/boom/)
+  await assert.rejects(studio.review(first.id,'No errors.',idea,profile),{code:'NO_DRAFT'})
+
+  assert.equal(await studio.publishDraft(second.id,profile),second.id)
+  assert.equal(await studio.publishDraft(second.id,profile),second.id)
+  assert.deepEqual(store.games().map(game=>[game.id,game.owner]),[[second.id,'space_fox']])
+  assert.deepEqual((await studio.recipe(second.id)).recipe,second.recipe)
+  const budget=await studio.status()
+  assert.equal(budget.totalGames,1)
+  assert.deepEqual((await rows()).map(row=>[row.outcome,row.charged_micros]),[['success',15_000],['success',15_000],['success',0]])
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM game_owners').first('n'),2)
+})
+
+test('drafts count once each towards the hourly allowance',async t=>{
+  const {sim,studio,profile}=await replies(t,Array(4).fill({data:tarot3d}),5)
+  for(const n of [1,2,3]) {
+    await studio.publishDraft((await studio.prompt(idea,profile,null,draftId(n))).id,profile)
+    sim.clock+=2000
+  }
+  await assert.rejects(studio.prompt(idea,profile,null,draftId(4)),{code:'PLAYER_LIMIT'})
+})
+
+test('a draft gets two reviews, expires after a day and survives a bad review',async t=>{
+  const change=n=>({data:{...better,edits:[{find:'S.text(',replace:'S.text('}].map(()=>({find:n===1 ? 'Tap the deck to draw' : 'Pick 1',replace:n===1 ? 'Pick 1' : 'Pick 2'}))}})
+  const {sim,studio,profile,asked}=await replies(t,[{data:tarot3d},change(1),change(2)],5)
+  const first=await studio.prompt(idea,profile,null,draftId(1))
+  const second=await studio.review(first.id,'No errors.',undefined,profile)
+  const third=await studio.review(second.id,'No errors.',undefined,profile)
+  assert.equal(third.round,2)
+  await assert.rejects(studio.review(third.id,'No errors.',undefined,profile),{code:'NO_DRAFT'})
+  assert.equal(asked.length,3)
+  const bad=await replies(t,[{data:tarot3d},{data:{...better,edits:[{find:'nowhere',replace:'x'}]}},{data:null,problem:'refused'}],5)
+  const draft=await bad.studio.prompt(idea,bad.profile,null,draftId(2))
+  await assert.rejects(bad.studio.review(draft.id,'No errors.',idea,bad.profile),{code:'FAILED'})
+  assert.equal(await bad.studio.publishDraft(draft.id,bad.profile),draft.id)
+  sim.clock+=24*3600_000
+  await assert.rejects(studio.publishDraft(third.id,profile),{code:'NO_DRAFT'})
+})
+
+test('a tested remix still credits the original',async t=>{
+  const {sim,store,studio,profile}=await replies(t,[{data:tarot3d},{data:{...tarot3d,title:'Moon Copy',code:'',cover:[],edits:[{find:'Tap the deck to draw',replace:'Draw one'}]}},{data:{...better,edits:[{find:'Draw one',replace:'Draw two'}]}}],5)
+  const id=await studio.prompt(idea,profile)
+  sim.clock+=2000
+  const draft=await studio.prompt('Say draw',profile,{kind:'remix',id},draftId(1))
+  const next=await studio.review(draft.id,'No errors.','Say draw',profile)
+  await studio.publishDraft(next.id,profile)
+  assert.equal(store.games().find(game=>game.id===next.id).remixOf,id)
 })
