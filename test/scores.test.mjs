@@ -104,7 +104,7 @@ test('a public profile shows published games and ranked scores, and nothing abou
   const profile = name => '/api/games/all/comments?player=' + name;
   await reader(profile('space_fox'), null, 404);
   await ann('/api/profile/claim', { username: 'space_fox' }, 201);
-  assert.deepEqual(await reader(profile('space_fox')), { player: { username: 'space_fox', scores: [], games: [] } });
+  assert.deepEqual(await reader(profile('space_fox')), { player: { username: 'space_fox', scores: [], followers: 0, following: false, games: [] } });
   await ann(path, { score: 50 });
   await ann('/api/games/stack/comments', { score: 7 });
   await bob(path, { score: 80 });

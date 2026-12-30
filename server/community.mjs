@@ -1,11 +1,12 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { followHours, followMinutes, followRequest, followStore } from './follows.mjs';
 import { usernameOf } from './profiles.mjs';
 import { scoreHours, scoreMinutes, scoreRequest, scoreStore } from './scores.mjs';
 import { ApiError, invalid, text } from './validation.mjs';
 
-export const commentMinutes = { readComments: 120, postComment: 12, deleteComment: 36, readPlayer: 60, ...scoreMinutes };
-export const commentHours = { writeComments: 60, flagComment: 12, ...scoreHours };
+export const commentMinutes = { readComments: 120, postComment: 12, deleteComment: 36, readPlayer: 60, ...scoreMinutes, ...followMinutes };
+export const commentHours = { writeComments: 60, flagComment: 12, ...scoreHours, ...followHours };
 export const commentReviewPath = /^\/api\/admin\/comments\/([a-f0-9]{24})\/(restore|remove)$/;
 export const flaggedComments = `SELECT id, game_id AS gameId, title, author, text,
   created_at AS createdAt, reported_at AS reportedAt FROM game_comments
@@ -96,9 +97,12 @@ export async function commentRequest(method, path, url, browser, readBody, charg
     await charge('readPlayer');
     const username = usernameOf(url.searchParams.get('player'));
     if (!username) throw new ApiError(404, 'NO_PLAYER', 'There’s no player with that name.');
-    const player = await store.player(username);
+    const player = { ...await store.player(username), ...await store.followers(username, profile) };
     const games = (await store.games(browser(), true, username)).filter(game => game.owner === username);
     return [{ player: { ...player, games } }, 200];
+  }
+  if (method === 'GET' && !commentId && url.searchParams.has('following')) {
+    return followRequest(null, charge, store, profile);
   }
   if (method === 'GET' && !commentId) {
     await charge('readComments');
@@ -107,6 +111,7 @@ export async function commentRequest(method, path, url, browser, readBody, charg
   if (method === 'POST' && !commentId) {
     const body = await readBody();
     if (Object.hasOwn(body, 'score')) return scoreRequest(method, id, body, browser, charge, store, profile);
+    if (Object.hasOwn(body, 'follow')) return followRequest(body, charge, store, profile);
     await charge('postComment');
     if (!profile?.key || !profile.username) {
       throw new ApiError(401, 'PROFILE_REQUIRED', 'Claim a username or sign in to comment.');
@@ -152,6 +157,7 @@ export function commentStore(batch, qualify) {
   }
   return {
     ...scoreStore(batch, context, people),
+    ...followStore(batch, context),
     async comments(id, browser, cursor, profile = null) {
       const { lookup, visible, args } = context(id);
       const older = cursor ? 'AND (created_at,id) < (?,?)' : '';
