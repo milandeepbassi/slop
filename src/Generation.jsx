@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react'
-import {ChevronRight, Link2, Sparkles, Play, X, WandSparkles} from 'lucide-react'
+import {ChevronRight, GitFork, Link2, Sparkles, Play, Undo2, X, WandSparkles} from 'lucide-react'
 import {api} from './api.js'
-import {Cover, Dialog, ErrorNote, Spinner} from './ui.jsx'
+import {Cover, Creator, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
 import {simpleNumber} from './model.js'
 import './generation.css'
@@ -23,7 +23,7 @@ const stopped={
 
 export function useGeneration(load) {
   const [budget,setBudget]=useState()
-  const [creating,setCreating]=useState(false)
+  const [creating,setCreating]=useState(null)
   const [error,setError]=useState('')
   const {ensureProfile,refreshProfile}=useProfile()
   const pending=useRef(false)
@@ -62,17 +62,20 @@ export function useGeneration(load) {
   },[load])
   // One deliberate click can start one request. Keep this in the app while
   // the sheet is closed so reopening it cannot submit a duplicate.
-  async function requestGame(idea) {
-    const prompt=idea.trim()
-    if(pending.current || !budget?.prompts || budget.state!=='ready' || !prompt || prompt.length>240) return
+  // `change` holds the game to improve, remix or undo. Undo has no idea and
+  // makes no model request, so a spent budget never blocks it.
+  async function requestGame(idea,change) {
+    const undo=change?.kind==='undo', prompt=undo ? undefined : idea.trim()
+    if(pending.current || !budget?.prompts || (!undo && (budget.state!=='ready' || !prompt || prompt.length>240))) return
     pending.current=true
     setError('')
     try {
       if(!await ensureProfile()) return
-      setCreating(true)
-      const result=await api('/generation',{method:'POST',data:{prompt},timeout:195000})
+      setCreating(change || {kind:'new'})
+      const data={prompt,...(change && {[change.kind]:change.game.id})}
+      const result=await api('/generation',{method:'POST',data,timeout:195000})
       const {id,game}=result
-      if(!/^ai-[a-f0-9]{24}$/.test(id) || game?.id!==id || game.source!=='ai' || game.url!=='/games/studio/index.html')
+      if(!/^ai-[a-f0-9]{24}$/.test(id) || (change && (change.kind==='remix')===(id===change.game.id)) || game?.id!==id || game.source!=='ai' || game.url!=='/games/studio/index.html')
         throw Error('Slop couldn’t confirm the result. Check My games before trying again.')
       if(validBudget(result.budget)){
         revision.current++
@@ -85,7 +88,7 @@ export function useGeneration(load) {
       refresh.current()
     } finally {
       pending.current=false
-      setCreating(false)
+      setCreating(null)
     }
   }
   return {budget,creating,error,requestGame,refresh:refresh.current,clearError:()=>setError('')}
@@ -148,10 +151,37 @@ export function GenerationDialog({budget:b,close,prompt}) {
   </Dialog>
 }
 
-export function PromptDialog({generation,generate,close}) {
+const changes={
+  improve:{title:'Improve with AI',label:'What should change?',verb:'Improve',
+    example:'Make it harder over time, add a combo bonus and a bigger ending.',
+    busy:'Improving your game…',done:'It replaces the current version when it’s ready.'},
+  remix:{title:'Remix with AI',label:'How should your version differ?',verb:'Remix',
+    example:'Set it underwater at night, and make everything twice as fast.',
+    busy:'Making your remix…',done:'You’ll find it under You → My games.'}
+}
+
+export function ChangeButtons({game,budget,open,className=''}) {
+  const {profile}=useProfile()
+  if(game.source!=='ai' || !budget?.prompts) return null
+  return <div className={'change-buttons '+className}>
+    {profile && game.owner===profile.username && <button onClick={()=>open('improve')}><WandSparkles size={15}/>Improve</button>}
+    <button onClick={()=>open('remix')}><GitFork size={15}/>Remix</button>
+  </div>
+}
+
+function UndoImprovement({game,generate}) {
+  const [sure,setSure]=useState(false)
+  return <button className="text-link prompt-undo" onClick={()=>sure ? generate('',{kind:'undo',game}) : setSure(true)}>
+    <Undo2 size={15}/>{sure ? 'Discard the current version?' : 'Undo the last improvement'}
+  </button>
+}
+
+export function PromptDialog({generation,generate,close,change}) {
   const {profile,ready}=useProfile()
   const {budget,creating,error,clearError,refresh}=generation
   const [idea,setIdea]=useState('')
+  const copy=changes[(creating || change)?.kind]
+  const sample=copy?.example || example
   const input=useRef(null)
   const unavailable=!budget?.prompts ? 'AI generation is unavailable right now.' :
     budget.offline ? 'Reconnect to generate a game.' : stopped[budget.state]
@@ -186,33 +216,37 @@ export function PromptDialog({generation,generate,close}) {
     setIdea(text)
     if(error)clearError()
   }
-  return <Dialog title="Generate a game" className="prompt-sheet" close={close}>
+  return <Dialog title={copy?.title || 'Generate a game'} className="prompt-sheet" close={close}>
     {creating ? <div className="sheet-body prompt-progress" role="status">
-      <Spinner label="Generating"/><h3>Making your game…</h3>
-      <p className="body-copy">Leave this open to play as soon as it’s ready, or keep browsing. You’ll find it under You → My games.</p>
+      <Spinner label="Generating"/><h3>{creating.kind==='undo' ? 'Going back…' : copy?.busy || 'Making your game…'}</h3>
+      {creating.kind!=='undo' && <p className="body-copy">This can take up to three minutes. Leave this open to play as soon as it’s ready, or keep browsing. {copy?.done || 'You’ll find it under You → My games.'}</p>}
       <button className="secondary" onClick={close}>Keep browsing</button>
     </div> : <div className="sheet-body prompt-body">
+      {change && <div className="mini-game"><Cover game={change.game}/><div><strong>{change.game.title}</strong><Creator game={change.game}/></div></div>}
       <div className="field prompt-field">
-        <span><label htmlFor="game-idea">Describe your game</label><em>{idea.length} / 240</em></span>
-        <textarea id="game-idea" ref={input} rows={4} maxLength={240} autoComplete="off" placeholder={example}
+        <span><label htmlFor="game-idea">{copy?.label || 'Describe your game'}</label><em>{idea.length} / 240</em></span>
+        <textarea id="game-idea" ref={input} rows={4} maxLength={240} autoComplete="off" placeholder={sample}
           aria-describedby="prompt-privacy" value={idea} onChange={e=>edit(e.target.value)}/>
-        {!idea.trim() ? <button className="text-link" onClick={()=>{edit(example);input.current.focus()}}>
+        {!idea.trim() ? <button className="text-link" onClick={()=>{edit(sample);input.current.focus()}}>
           <WandSparkles size={15}/>Use example</button> : <button className="text-link prompt-clear"
             onClick={()=>{edit('');input.current.focus()}}><X size={15}/>Clear</button>}
       </div>
-      <p id="prompt-privacy" className="subtle">The AI provider sees your prompt. Your game is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}.</p>
+      <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && ' and this game'}. {change?.kind==='improve'
+        ? 'The new version replaces this one. Its name, link and votes stay the same.'
+        : <>Your {change ? 'remix' : 'game'} is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}{change ? ' and credits the original' : ', and anyone can remix it'}.</>}</p>
       <ErrorNote message={error || unavailable}/>
-      <button className="primary" disabled={!ready || !idea.trim() || !!unavailable} onClick={()=>generate(idea)}>
-        <Sparkles size={18}/>Generate
+      <button className="primary" disabled={!ready || !idea.trim() || !!unavailable} onClick={()=>generate(idea,change)}>
+        <Sparkles size={18}/>{copy?.verb || 'Generate'}
       </button>
+      {change?.kind==='improve' && change.game.version && <UndoImprovement game={change.game} generate={generate}/>}
     </div>}
   </Dialog>
 }
 
-export function GameReady({game,play,dismiss}) {
+export function GameReady({game,kind,play,dismiss}) {
   return <div className="game-ready appear" role="status">
     <Cover game={game}/>
-    <div><small>Your game is ready</small><strong className="one-line">{game.title}</strong></div>
+    <div><small>{{improve:'Your game is improved',remix:'Your remix is ready',undo:'Your game is back to the last version'}[kind] || 'Your game is ready'}</small><strong className="one-line">{game.title}</strong></div>
     <button className="primary" onClick={()=>play(game.id)}><Play size={14} fill="currentColor"/>Play</button>
     <button className="small-icon" onClick={dismiss} aria-label="Dismiss"><X size={18}/></button>
   </div>

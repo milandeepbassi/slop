@@ -47,11 +47,14 @@
 !server/store.mjs
 !server/validation.mjs
 !server/gen/assets.mjs
+!server/gen/acorn.mjs
 !server/gen/budget.mjs
 !server/gen/budget.sql
+!server/gen/craft.mjs
 !server/gen/design.mjs
 !server/gen/providers.mjs
 !server/gen/studio.mjs
+!server/gen/three-names.mjs
 
 !public/catalog.json
 !public/manifest.webmanifest

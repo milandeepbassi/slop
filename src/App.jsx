@@ -39,6 +39,7 @@ export default function App() {
   const [page, setPage] = useState(initialPage)
   const [modal, setModal] = useState(initial.modal)
   const [readyGame,setReadyGame] = useState(null)
+  const [change,setChange] = useState(null)
   const promptVisible=useRef(false)
   promptVisible.current=modal==='prompt'
   const [shareScore, setShareScore] = useState(null)
@@ -170,7 +171,7 @@ export default function App() {
 
   const move = useCallback(id => {
     if (!id) return
-    setReadyGame(ready=>ready?.id===id ? null : ready)
+    setReadyGame(ready=>ready?.game.id===id ? null : ready)
     setCurrent(id)
     setInvite({})
     setModal(null)
@@ -195,19 +196,21 @@ export default function App() {
     if(history.state?.friend)history.back()
     else move(game.id)
   }
-  async function generate(idea) {
-    const entry=await generation.requestGame(idea)
+  async function generate(idea,changing) {
+    const entry=await generation.requestGame(idea,changing)
     if(!entry)return
     // A catalog request started before publication may still be in flight.
     epoch.current++
     setGames(old=>{
+      // A changed game keeps its place in the feed.
+      if(changing && changing.kind!=='remix' && old.some(g=>g.id===entry.id))return old.map(g=>g.id===entry.id ? entry : g)
       const next=old.filter(g=>g.id!==entry.id)
       const firstAI=next.findIndex(g=>g.source==='ai')
       next.splice(firstAI<0?next.length:firstAI,0,entry)
       return next
     })
     if(promptVisible.current)move(entry.id)
-    else setReadyGame(entry)
+    else setReadyGame({game:entry,kind:changing?.kind})
   }
   function navigate(next, mode) {
     setModal(null)
@@ -278,7 +281,13 @@ export default function App() {
   const toggle = (field,entry=game) => reactTo(field,entry)
   const open = (name,run) => {
     setShareScore(name === 'share' && Number.isSafeInteger(run) && run > 0 ? run : null)
-    setModal(name)
+    const changing=name==='improve' || name==='remix'
+    setChange(changing ? {kind:name,game} : null)
+    setModal(changing ? 'prompt' : name)
+  }
+  function play(entry) {
+    setGames(old=>old.some(g=>g.id===entry.id) ? old : [...old,entry])
+    move(entry.id)
   }
   const prompt=budget?.prompts || generation.creating ? ()=>open('prompt') : null
   // Without AI generation there's only one way to add a game.
@@ -308,11 +317,11 @@ export default function App() {
     {modal === 'create' && <CreateDialog {...{budget,prompt,open}} submit={()=>submit()} close={closeModal}/>}
     {modal === 'homescreen' && <HomeScreenSteps close={closeModal}/>}
     {modal === 'budget' && <GenerationDialog {...{budget,prompt}} close={closeModal}/>}
-    {modal === 'prompt' && <PromptDialog {...{generation,generate}} close={closeModal}/>}
+    {modal === 'prompt' && <PromptDialog {...{generation,generate,change}} close={closeModal}/>}
     {inviteDialog}
-    {game && modal && !['submit','create','homescreen','comments','budget','prompt','invite'].includes(modal) && <GameDialogs key={modal} {...{game,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
-    {readyGame && !modal && !notice && games.some(g=>g.id===readyGame.id) &&
-      <GameReady game={readyGame} play={move} dismiss={()=>setReadyGame(null)}/>}
+    {game && modal && !['submit','create','homescreen','comments','budget','prompt','invite'].includes(modal) && <GameDialogs key={modal} {...{game,games,play,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
+    {readyGame && !modal && !notice && games.some(g=>g.id===readyGame.game.id) &&
+      <GameReady {...readyGame} play={move} dismiss={()=>setReadyGame(null)}/>}
     {homeScreen.asking && game && page==='feed' && !modal && !notice && !readyGame && <HomeScreenCard {...homeScreen}/>}
     {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
   </>

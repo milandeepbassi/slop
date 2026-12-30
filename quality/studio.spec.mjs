@@ -7,7 +7,7 @@ test('a funded design is playable and shareable, and a report hides its recipe',
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   const app=createArcade({port:0,dataDir:':memory:',generation:{
-    env:{SLOP_AI_ENABLED:'1',SLOP_MONTHLY_USD:'250'},schedule:false,
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_MONTHLY_USD:'250'},schedule:false,
     now:()=>Date.UTC(2028,0,1,8),
     makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data})})}),
     assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}

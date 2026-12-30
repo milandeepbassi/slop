@@ -144,6 +144,20 @@ test.describe('Touch prompt',()=>{
   })
 })
 
+test('the desktop button opens the same menu as + on a phone',async({page,studio})=>{
+  await page.goto(studio.home+'/')
+  await button(page,'Make a game').click()
+  const menu=page.getByRole('dialog')
+  await expect(menu).toContainText('$249.95 left for AI games this month')
+  await menu.getByRole('button',{name:/^Submit your own/}).click()
+  await expect(page).toHaveURL(studio.home+'/submit')
+  await expect(page.getByLabel('Game URL')).toBeVisible()
+  await button(page,'Close').click()
+  await button(page,'Make a game').click()
+  await menu.getByRole('button',{name:/^Generate a game/}).click()
+  await expect(page.getByLabel('Describe your game')).toBeVisible()
+})
+
 test('daily stop leaves the catalogue playable and never submits a prompt',async({page,studio})=>{
   studio.budget.state='day'
   await page.goto(studio.home+'/explore')

@@ -1,27 +1,72 @@
 import { createBudget } from './budget.mjs'
 import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
-import { playerBrief } from './player-idea.mjs'
-import { ApiError } from '../validation.mjs'
+import { changeBrief, houseIdea, playerBrief } from './player-idea.mjs'
+import { changeInstructions, craftGame, craftInstructions, craftSchema, describeCraft, isCrafted, sourceCode, storedCraft } from './craft.mjs'
+import { ApiError, generatedMetadata, generatedRecord, titleKey } from '../validation.mjs'
 
 const fileKey = id => 'games/'+id+'/v1/game.json'
+// Hosts read at most 16 KB per stored file, so a longer game spans several.
+const partKey = (id,n) => 'games/'+id+'/v1/code-'+n+'.json'
+const gameId = /^ai-[a-f0-9]{24}$/
+const partBytes = 15_000
+const maxParts = 6
+const encoder = new TextEncoder()
 const unavailable = () => new ApiError(404,'NOT_FOUND','Game unavailable.')
 const utcReserveWindow = 5*60_000
 const promptCooldown = 2000
+// Slop's own 3D games cost as much as a player's, so only a few are made a day.
+const ownGamesDaily = 5
+const dayMs = 24*3600_000
+// Players' ideas miss more often than Slop's own briefs. The budget still caps
+// the cost, so a few odd requests should not close generation for everyone.
+const promptFailures = 12
 const promptLimits = {
   BUSY:'A game is being made. Please try again in a moment.',
   COOLDOWN:'Give it a couple of seconds before making another game.',
   DAY_LIMIT:'Today’s AI budget is used up. Try again after midnight UTC.',
   MONTH_LIMIT:'This month’s AI budget is used up. Try again next month.',
   ROLLOVER:'The daily AI budget is about to reset. Try again after midnight UTC.',
-  PLAYER_LIMIT:'You’ve made three games in the last hour. Please try again later.'
+  PLAYER_LIMIT:'You’ve made three games or changes in the last hour. Please try again later.'
 }
 const promptError = code => Object.hasOwn(promptLimits,code)
   ? new ApiError(429,code,promptLimits[code])
   : new ApiError(503,code,code==='UNCONFIRMED'
     ? 'Slop couldn’t confirm publication. Check My games before trying again.'
+    : code==='FAILED' ? 'That game didn’t come out right, so it wasn’t published. Please try again.'
     : 'AI generation is unavailable right now. Please try again later.')
+const notYours = () => new ApiError(403,'NOT_OWNER','Only the player who made this game can improve it. You can remix it instead.')
+const changed = () => new ApiError(409,'GAME_CHANGED','This game changed in the meantime, so nothing was replaced. Take another look before trying again.')
 const idForGame = () => 'ai-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
+
+function splitCode(code) {
+  const parts=['']
+  let size=0
+  for(const char of code) {
+    // Measure the JSON that is stored, where quotes and newlines grow.
+    const length=encoder.encode(JSON.stringify(char)).length-2
+    if(size+length>partBytes) {parts.push('');size=0}
+    parts[parts.length-1]+=char
+    size+=length
+  }
+  if(parts.length>maxParts)throw Error('Game is too large')
+  return parts
+}
+
+// Each kind of game knows how to check a reply, describe it and store it.
+const designed = {
+  accept:validateDesign, describe:describeDesign,
+  files:(id,design)=>[[fileKey(id),{v:1,id,design}]]
+}
+const crafted = {
+  accept:craftGame, describe:describeCraft,
+  files:(id,{code,...craft},extra)=>{
+    const parts=splitCode(code)
+    return [...parts.map((text,n)=>[partKey(id,n),{id,n,text}]),[fileKey(id),{v:2,id,craft,parts:parts.length,...extra}]]
+  }
+}
+
+const describe = recipe => isCrafted(recipe) ? describeCraft(recipe) : describeDesign(recipe)
 
 export function budgetConfig(env) {
   const money=String(env.SLOP_MONTHLY_USD ?? '250').trim()
@@ -40,11 +85,13 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   const show=env.SLOP_SHOW_BUDGET==='1' || env.SLOP_AI_ENABLED==='1'
   const enabled=!!config?.monthlyMicros && env.SLOP_AI_ENABLED==='1' && !!assets
   const ledger=createBudget(db,{...(config??{monthlyMicros:0}),now})
+  // Slop's own games are off unless the host asks for '3d' ones or the cheap '2d' arcade format.
+  const own=['3d','2d'].includes(env.SLOP_AI_SCHEDULED) ? env.SLOP_AI_SCHEDULED : 'off'
   const requests=enabled && env.SLOP_AI_PROMPTS==='1'
     ? createBudget(db,{...config,now,cooldownMs:promptCooldown}) : null
-  async function prepare(description) {
+  async function prepare(input) {
     const factory=makeProvider || providerFor
-    return factory(env).prepare({schema,brief:description})
+    return factory(env).prepare(input)
   }
 
   async function lastDesign() {
@@ -52,7 +99,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     // Hidden or unavailable games never block future generation.
     try {
       const row=await db.prepare("SELECT job_id FROM generation_budget WHERE outcome='success' ORDER BY seq DESC LIMIT 1").first()
-      if(row) return (await recipe(row.job_id)).recipe
+      if(row) {
+        const last=(await recipe(row.job_id)).recipe
+        return isCrafted(last) ? null : last
+      }
     } catch {}
     return null
   }
@@ -61,9 +111,9 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     if(!show) return {visible:false}
     const current=await ledger.snapshot()
     let maxMicros=0
-    try { if(enabled) maxMicros=(await prepare(brief(0))).maxMicros } catch {}
+    try { if(enabled) maxMicros=(await prepare({schema,brief:brief(0)})).maxMicros } catch {}
     const {day,month,totalGames,busy}=current
-    const state=!maxMicros ? 'paused' : busy ? 'building' : day.failures>=3 ? 'paused'
+    const state=!maxMicros ? 'paused' : busy ? 'building' : day.failures>=(requests?promptFailures:3) ? 'paused'
       : month.remainingMicros<maxMicros ? 'month' : day.remainingMicros<maxMicros ? 'day' : 'ready'
     function safe({limitMicros,remainingMicros,heldMicros,games,resetAt}){
       return {limitMicros,remainingMicros,heldMicros,games,resetAt}
@@ -80,8 +130,14 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       WHERE generation_activity.last_play_ms < excluded.last_play_ms-300000`).bind(time).run()
   }
 
+  // Players' games have an owner. Slop's own do not.
+  async function ownGamesSince(time) {
+    return db.prepare(`SELECT COUNT(*) AS made FROM generation_budget b LEFT JOIN game_owners o ON o.game_id=b.job_id
+      WHERE b.outcome='success' AND b.started_ms>=? AND o.game_id IS NULL`).bind(time).first('made')
+  }
+
   async function tick() {
-    if(!enabled) return {state:'disabled'}
+    if(!enabled || own==='off') return {state:'disabled'}
     const current=await ledger.snapshot()
     if(current.busy || current.nextAttemptAt) return {state:'waiting'}
     if(current.day.failures>=3) return {state:'paused'}
@@ -92,24 +148,97 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(!last || last.last_play_ms<now()-Math.max(config.cooldownMs,3600_000)) return {state:'quiet'}
     }
     const seed=crypto.getRandomValues(new Uint32Array(1))[0]
+    if(own==='3d') {
+      // Spread the day's games out instead of making them all after midnight.
+      const dayStart=Date.parse(current.day.resetAt)-dayMs
+      if(await ownGamesSince(dayStart)>(now()-dayStart)/dayMs*ownGamesDaily) return {state:'waiting'}
+      let job
+      try {
+        job=await prepare({schema:craftSchema,brief:playerBrief(houseIdea(seed)),instructions:craftInstructions,effort:'low'})
+      } catch {return {state:'unconfigured'}}
+      return generate(job,ledger,crafted)
+    }
     let job
     try {
-      job=await prepare(brief(seed,current.totalGames ? await lastDesign() : null))
+      job=await prepare({schema,brief:brief(seed,current.totalGames ? await lastDesign() : null)})
     } catch {return {state:'unconfigured'}}
-    return generate(job,ledger)
+    return generate(job,ledger,designed)
   }
 
-  async function prompt(input,profile) {
+  // Hosts name their table of published games differently.
+  let listing
+  const gamesTable=async()=>listing??=await db.prepare(`SELECT name FROM sqlite_master
+    WHERE type='table' AND name IN ('submissions','games') ORDER BY name DESC LIMIT 1`).first('name')
+
+  // The exact row a change starts from. Its URL names the stored version, so
+  // comparing it again on publication rejects a change based on an old one.
+  async function published(id) {
+    const row=await db.prepare('SELECT g.*, o.username AS verified_owner FROM '+await gamesTable()+
+      " g LEFT JOIN game_owners o ON o.game_id=g.id WHERE g.id=? AND g.status='approved'").bind(id).first()
+    const game=generatedMetadata(row)
+    if(!game)throw unavailable()
+    return {row,game,files:game.version ?? id}
+  }
+
+  const ownership=table=>`EXISTS (SELECT 1 FROM ${table} g JOIN game_owners o ON o.game_id=g.id
+    WHERE g.id=? AND g.url=? AND g.status='approved' AND o.username=?)`
+  // Votes, comments, plays, title and address all stay with the game.
+  async function replacement(target,files,recipe) {
+    const {row,game}=target,table=await gamesTable()
+    const {description,controls,category,url,color}=generatedRecord({...describe(recipe),id:game.id,title:game.title,
+      ...(files!==game.id && {version:files}),...(game.remixOf && {remixOf:game.remixOf})})
+    return {
+      current:[ownership(table),game.id,row.url,game.owner],
+      update:[`UPDATE ${table} SET description=?,controls=?,category=?,url=?,color=?,updated_at=? WHERE id=?`,
+        description,controls,category,url,color,new Date().toISOString(),game.id]
+    }
+  }
+
+  async function changeRequest({kind,id},input,profile) {
+    const brief=changeBrief(input)
+    const target=await published(id)
+    if(kind==='improve' && target.game.owner!==profile.username)throw notYours()
+    const recipe=await stored(target.files)
+    const {title,description,controls,action}=target.game
+    // Older designs have no code. Their tokens still describe the whole game.
+    const source=isCrafted(recipe) ? {...recipe,title,code:sourceCode(recipe.code)}
+      : {title,description,controls,action,design:recipe}
+    return {kind,target,request:{schema:craftSchema,brief,source:JSON.stringify(source),
+      instructions:changeInstructions[kind],effort:'low'}}
+  }
+
+  // Go back one version. The files of every version stay in storage.
+  async function undo(id,profile) {
+    if(!requests)throw promptError('DISABLED')
+    try {
+      const target=await published(id)
+      if(!profile?.key || target.game.owner!==profile.username)throw notYours()
+      if(!target.game.version)throw new ApiError(409,'NOTHING_TO_UNDO','This is already the first version.')
+      const {previous}=await readFile(fileKey(target.files))
+      if(!gameId.test(previous))throw unavailable()
+      const {current,update}=await replacement(target,previous,await stored(previous))
+      const done=await db.prepare(update[0]+' AND '+current[0]+' AND EXISTS (SELECT 1 FROM profiles WHERE username=? AND profile_key=?) RETURNING id')
+        .bind(...update.slice(1),...current.slice(1),profile.username,profile.key).first()
+      if(!done)throw changed()
+      return id
+    } catch(error) {
+      if(error instanceof ApiError)throw error
+      throw promptError('UNAVAILABLE')
+    }
+  }
+
+  async function prompt(input,profile,change=null) {
     if(!requests)throw promptError('DISABLED')
     const signIn=()=>new ApiError(401,'PROFILE_REQUIRED','Claim a username or sign in first.')
     if(!profile?.username || !profile.key)throw signIn()
-    const description=playerBrief(input,crypto.getRandomValues(new Uint32Array(1))[0])
+    const description=change ? null : playerBrief(input)
     try {
+      const changing=change && await changeRequest(change,input,profile)
       const checkedAt=now()
       const current=await requests.snapshot()
       if(current.busy)throw promptError('BUSY')
       if(current.nextAttemptAt)throw promptError('COOLDOWN')
-      if(current.day.failures>=3)throw promptError('PAUSED')
+      if(current.day.failures>=promptFailures)throw promptError('PAUSED')
       if(Date.parse(current.day.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
       // Count successful publications even if they have since been hidden.
       // A failed or rejected attempt never consumes a player's hourly slot.
@@ -120,11 +249,12 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
         .bind(checkedAt-3600_000,profile.username,profile.key).first()
       if(!owner)throw signIn()
       if(owner.made>=3)throw promptError('PLAYER_LIMIT')
-      const job=await prepare(description).catch(()=>{throw promptError('UNAVAILABLE')})
+      const job=await prepare(changing?.request ?? {schema:craftSchema,brief:description,instructions:craftInstructions,effort:'low'}).catch(()=>{throw promptError('UNAVAILABLE')})
       // The conditional reserve excludes any publication in the preceding
       // cooldown. Never use an owner count older than that window.
       if(now()-checkedAt>=promptCooldown)throw promptError('BUSY')
-      const result=await generate(job,requests,owner.username)
+      const result=await generate(job,requests,crafted,owner.username,changing)
+      if(result.state==='changed')throw changed()
       if(result.state==='published')return result.id
       throw promptError(result.state.toUpperCase())
     } catch(error) {
@@ -133,7 +263,22 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     }
   }
 
-  async function generate(job,funds,username=null) {
+  // Two players can both ask for tarot. Number the later title instead of
+  // discarding a finished game.
+  // SQLite cannot fold every script the way titleKey does, so compare here.
+  // Naming is a courtesy: publication still checks for duplicates itself.
+  async function freeTitle(title) {
+    try {
+      const {results}=await db.prepare('SELECT title FROM '+await gamesTable()).all()
+      const taken=new Set(results.map(row=>titleKey(row.title)))
+      let name=title
+      for(let n=2;taken.has(titleKey(name));n++)name=title+' '+n
+      return name
+    } catch {return title}
+  }
+
+  async function generate(job,funds,kind,username=null,changing=null) {
+    const improved=changing?.kind==='improve' ? changing.target : null
     const id=idForGame()
     const hold=await funds.reserve(job.maxMicros,id)
     if(!hold.ok) return {state:hold.code}
@@ -143,18 +288,27 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(!Number.isSafeInteger(billed.costMicros)||billed.costMicros<0||billed.costMicros>job.maxMicros) throw Error('Usage unavailable')
       actualMicros=billed.costMicros
       reason='design'
-      const design=validateDesign(billed.data)
-      const meta={id,...describeDesign(design)}
-      const serialized=JSON.stringify({v:1,id,design})
-      if(new TextEncoder().encode(serialized).length>16384) throw Error('Design is too large')
+      const accepted=kind.accept(billed.data)
+      if(improved)accepted.title=improved.game.title
+      else if(kind===crafted)accepted.title=await freeTitle(accepted.title)
+      const meta={id,...kind.describe(accepted),...(changing && !improved && {remixOf:changing.target.game.id})}
+      const files=kind.files(id,accepted,improved && {previous:improved.files}).map(([key,body])=>[key,JSON.stringify(body)])
+      if(files.some(([,body])=>encoder.encode(body).length>16384)) throw Error('Game is too large')
       reason='storage'
-      await assets.put(fileKey(id),serialized,'application/json')
-      const bytes=await assets.get(fileKey(id))
-      if(!bytes||new TextDecoder().decode(bytes)!==serialized) throw Error('Verification failed')
+      for(const [key,body] of files) {
+        await assets.put(key,body,'application/json')
+        const bytes=await assets.get(key)
+        if(!bytes||new TextDecoder().decode(bytes)!==body) throw Error('Verification failed')
+      }
       reason='publish'
-      const committed=await store.publishGenerated(meta,plan=>funds.publish(hold.id,actualMicros,plan,username))
+      let committed
+      if(improved) {
+        const {current,update}=await replacement(improved,id,accepted)
+        committed=await funds.publish(hold.id,actualMicros,{id,conflict:['NOT '+current[0],...current.slice(1)],update},username)
+        if(committed.ok && !committed.published) return {state:'changed'}
+      } else committed=await store.publishGenerated(meta,plan=>funds.publish(hold.id,actualMicros,plan,username))
       if(!committed.ok) return {state:'unconfirmed'}
-      return committed.published ? {state:'published',id} : {state:'failed',reason}
+      return committed.published ? {state:'published',id:improved?.game.id ?? id} : {state:'failed',reason}
     } catch {
       // A lost acknowledgement may follow a committed transaction. Never
       // attempt a compensating settlement, refund or publication retry.
@@ -167,17 +321,32 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     }
   }
 
-  async function recipe(id) {
-    if(!/^ai-[a-f0-9]{24}$/.test(id) || !assets || !await store.generated(id)) throw unavailable()
-    const bytes=await assets.get(fileKey(id))
+  async function readFile(key) {
+    const bytes=await assets.get(key)
     if(!bytes || bytes.length>16384) throw unavailable()
+    return JSON.parse(new TextDecoder().decode(bytes))
+  }
+
+  // Read one stored version. Callers check that its game is still public.
+  async function stored(id) {
+    const record=await readFile(fileKey(id))
+    if(![1,2].includes(record.v) || record.id!==id) throw unavailable()
+    if(record.v===1) return validateDesign(record.design)
+    if(!Number.isInteger(record.parts) || record.parts<1 || record.parts>maxParts) throw unavailable()
+    const parts=await Promise.all(Array.from({length:record.parts},(_,n)=>readFile(partKey(id,n))))
+    if(parts.some((part,n)=>part.id!==id || part.n!==n || typeof part.text!=='string')) throw unavailable()
+    return storedCraft({...record.craft,code:parts.map(part=>part.text).join('')})
+  }
+
+  async function recipe(id) {
+    const game=gameId.test(id) && assets && await store.generated(id)
+    if(!game) throw unavailable()
     try {
-      const record=JSON.parse(new TextDecoder().decode(bytes))
-      if(record.v!==1 || record.id!==id) throw unavailable()
+      const recipe=await stored(game.version ?? id)
       // A moderator or report can hide the game while storage is responding.
       if(!await store.generated(id)) throw unavailable()
-      return {recipe:validateDesign(record.design)}
+      return {recipe}
     } catch {throw unavailable()}
   }
-  return {status,notePlay,tick,prompt,recipe}
+  return {status,notePlay,tick,prompt,undo,recipe}
 }

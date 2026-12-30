@@ -13,13 +13,17 @@ const defaults = {
 // more for provider framing and schema instructions. The design and brief
 // are generated locally. Neither images nor external references are allowed.
 const requestBytes = 12_288
-const inputLimit = requestBytes + 4_096
+const framingTokens = 4_096
+// Changing a game sends its current code too. That request reserves its own size.
+const sourceBytes = 48_000
+// The extra room covers quotes and line breaks in the code, which grow in JSON.
+const changeBytes = requestBytes + sourceBytes + 4_096
 const outputLimit = 9_000 // Includes reasoning and non-visible formatting.
 const responseBytes = 256 * 1024
 const timeoutMs = 180_000 // Includes initial grammar compilation. Lease is 240s.
 const bytes = text => new TextEncoder().encode(text).byteLength
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-const instructions = [
+const designInstructions = [
   'Design one original, family-friendly portrait game for Slop. Return only a JSON object matching the schema.',
   'Use the supplied vocabulary and exact brief. No code, markup, prose, media, URLs, brands, real people,',
   'recognizable characters, imitation games, personal details or mature themes.',
@@ -74,9 +78,15 @@ function portableSchema(node) {
   for (const child of Object.values(node.properties ?? {})) portableSchema(child)
 }
 
-function payload(provider, model, { schema, brief }) {
+// A request may bring its own instructions, OpenAI reasoning effort and the game
+// it changes. Output and time limits never vary.
+function payload(provider, model, { schema, brief, instructions = designInstructions, effort = 'medium', source }) {
   if (!isObject(schema) || schema.type !== 'object' || typeof brief !== 'string' ||
-      !brief.trim() || bytes(brief) > 1_500) throw new Error('Invalid AI design input.')
+      !brief.trim() || bytes(brief) > 1_500 || typeof instructions !== 'string' ||
+      !instructions || !['low', 'medium'].includes(effort) ||
+      (source !== undefined && (typeof source !== 'string' || !source || bytes(source) > sourceBytes)))
+    throw new Error('Invalid AI design input.')
+  const content = source === undefined ? brief : brief + '\n\n' + source
   let serialized
   try {
     // No recursive expansion or external resources in a byte-bounded schema.
@@ -90,8 +100,8 @@ function payload(provider, model, { schema, brief }) {
   const name = 'slop_game'
   if (provider === 'openai') {
     return {
-      model, instructions, input: brief, max_output_tokens: outputLimit, store: false,
-      service_tier: 'default', reasoning: { effort: 'medium' },
+      model, instructions, input: content, max_output_tokens: outputLimit, store: false,
+      service_tier: 'default', reasoning: { effort },
       // Explicit mode with no breakpoints disables cache writes and reads.
       // https://developers.openai.com/api/docs/guides/prompt-caching
       prompt_cache_options: { mode: 'explicit' },
@@ -103,13 +113,13 @@ function payload(provider, model, { schema, brief }) {
   if (provider === 'anthropic') {
     return {
       model, max_tokens: outputLimit, system: instructions, service_tier: 'standard_only',
-      inference_geo: 'global', messages: [{ role: 'user', content: brief }],
+      inference_geo: 'global', messages: [{ role: 'user', content }],
       output_config: { format: { type: 'json_schema', schema: shape } },
     }
   }
   return {
     inferenceConfig: { maxTokens: outputLimit }, serviceTier: { type: 'default' },
-    system: [{ text: instructions }], messages: [{ role: 'user', content: [{ text: brief }] }],
+    system: [{ text: instructions }], messages: [{ role: 'user', content: [{ text: content }] }],
     outputConfig: { textFormat: {
       type: 'json_schema', structure: { jsonSchema: { name, schema: JSON.stringify(shape) } },
     } },
@@ -146,7 +156,7 @@ async function readResponse(response) {
   return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, offset)))
 }
 
-function metering(provider, model, reply, cost) {
+function metering(provider, model, reply, cost, inputLimit) {
   const usage = reply?.usage
   if (!isObject(usage) || reply.error) throw new Error()
   // Model aliases may resolve to a dated snapshot. Never price a fallback.
@@ -230,7 +240,9 @@ export function providerFor(env = {}) {
     const cost = costFunction(env, base, model)
     const url = endpoint(provider, model, env.AWS_REGION ?? 'us-east-1')
     const body = JSON.stringify(payload(provider, model, input))
-    if (bytes(body) > requestBytes) throw new Error('AI design request is too large.')
+    const size = bytes(body)
+    if (size > (input.source === undefined ? requestBytes : changeBytes)) throw new Error('AI design request is too large.')
+    const inputLimit = Math.max(size, requestBytes) + framingTokens
     const maxMicros = cost(inputLimit, outputLimit)
     let used = false
     async function run() {
@@ -247,7 +259,7 @@ export function providerFor(env = {}) {
         const response = await fetch(url, { method: 'POST', headers, body,
           signal: controller.signal, redirect: 'error', credentials: 'omit' })
         const reply = await readResponse(response)
-        const usage = metering(provider, model, reply, cost)
+        const usage = metering(provider, model, reply, cost, inputLimit)
         if (controller.signal.aborted || usage.costMicros > maxMicros) throw new Error()
         const data = resultData(provider, reply)
         if (data && usage.outputTokens === 0) throw new Error()

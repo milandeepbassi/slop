@@ -2,13 +2,32 @@
 
 Studio can request new game designs in the background. **Model calls cost money and start disabled.** Swiping and replaying games never call a provider directly.
 
-The server sends its own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three stages. The bundled player runs validated JSON designs. Slop rejects code, URLs and unknown fields.
+There are two kinds of AI game:
+
+- **Scheduled games** start from Slop's own ideas, without any player text or activity. They are off by default, so the whole budget goes to players. `SLOP_AI_SCHEDULED=3d` makes up to five 3D crafted games a UTC day, spread across it. `SLOP_AI_SCHEDULED=2d` makes cheap 2D arcade games from a [design schema](../server/gen/design.mjs), as often as the interval allows.
+- **Player prompts** also become [crafted games](../server/gen/craft.mjs). The model writes the rules and drawing code for that idea, so a tarot prompt can deal and turn cards. They are 3D unless the player asks for 2D.
 
 ## Player prompts
 
-Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to three requested games per rolling hour.
+Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off and set `SLOP_AI_SCHEDULED` to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. Each username can publish up to three requested games or changes per rolling hour.
 
-Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the validated game design and the creator’s username. Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
+Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the checked game and the creator’s username.
+
+A 3D game draws with [three.js](../public/games/studio/three.js) in a scene that the studio frame lights, frames and scales. Its flat text and buttons sit on top. Players need WebGL 2, and the feed skips these games on devices without it. The recipe's `view` is `3d` or `2d`. Games made before 3D have none.
+
+Before publishing, the server parses the code, rejects syntax errors, unknown names and imports, and adds a limit to every loop. It cannot run the game or judge whether it is fun. The code runs only in the browser, inside the [studio frame](../public/games/studio/crafted.js). That frame is sandboxed with an opaque origin. Its policy blocks `eval`, and it cannot read the page, cookies or the API. Treat a crafted game like a community game: it is public immediately, and one report hides it until review. Failed attempts still cost money. Player requests pause after 12 failures in a UTC day, and scheduled games after three.
+Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
+
+## Improve and remix
+
+Every AI game can be changed with another prompt, including older and scheduled ones. Games made before 3D are rebuilt in 3D, unless the request asks to keep them 2D.
+
+- **Improve** is for the player who made the game. The new version replaces the old one, and keeps its name, address, votes, plays and comments. Each version stays in storage, so its creator can undo one improvement at a time for free.
+- **Remix** is for everyone. It publishes a new game under the remixer's username and credits the original. Later changes to either game do not affect the other.
+
+The model receives the player's text and the current game, without usernames. A larger game costs more to send, so each of these requests reserves its own maximum: at most $0.91 on the default OpenAI model. Actual usage is charged as usual. If the game is reported, undone or improved again while the model works, the improvement is discarded but its cost still counts.
+
+`POST /api/generation` accepts `{prompt}`, `{prompt, improve: id}`, `{prompt, remix: id}` or `{undo: id}`.
 
 ## Try it without a key
 
@@ -42,20 +61,22 @@ OPENAI_API_KEY=replace-with-a-dedicated-server-key
 
 Leave `SLOP_AI_MODEL` unset for these defaults. The [built-in rates](../server/gen/providers.mjs) are USD per million tokens. Each reservation covers one request.
 
+The reservations below are for new games.
+
 | Provider | Default model | Server key | Input / output | Reservation |
 | --- | --- | --- | ---: | ---: |
 | [`openai`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `gpt-6.3-astra` | `OPENAI_API_KEY` | $8 / $40 | $0.491072 |
 | [`anthropic`](https://platform.claude.com/docs/en/about-claude/pricing) | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` | $3 / $15 | $0.184152 |
 | [`bedrock`](https://aws.amazon.com/bedrock/pricing/) | `global.anthropic.claude-sonnet-4-6` | `AWS_BEARER_TOKEN_BEDROCK` | $3 / $15 | $0.184152 |
 
-OpenAI uses medium reasoning effort. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
+OpenAI uses medium reasoning effort for 2D arcade games and low for crafted games, so a complete game fits the three-minute deadline. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
 
 For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_AI_INPUT_USD_PER_MILLION` and `SLOP_AI_OUTPUT_USD_PER_MILLION`. Use positive upper bounds including premiums. Overrides cannot lower the default models' rates.
 
 ## Understand the spending guard
 
 - `SLOP_MONTHLY_USD` defaults to $250. Zero disables generation. The [ledger](../server/gen/budget.mjs) divides the limit across the calendar month, assigning spare cents to the earliest dates. The $31 example gives $1 per day in a 31-day month. Unused daily funds expire at midnight UTC. Both balances must cover a full reservation.
-- Slop budgets 16,384 input tokens, assuming one per request byte plus 4,096 for formatting. Output is capped at 9,000 tokens including reasoning. Requests omit cache writes.
+- Slop budgets 16,384 input tokens for a new game, assuming one per request byte plus 4,096 for formatting. Improving or remixing budgets for the larger request. Output is capped at 9,000 tokens including reasoning. Requests omit cache writes.
 - Slop releases the unused reservation after charging verified usage, rounded up to a microdollar. For example, 1,000 input and 1,000 output tokens on the default OpenAI model cost $0.048, even for an invalid design. Timeouts, unknown usage and expired four-minute reservations count in full.
 - **Set independent provider spending controls.** Estimates cover one persistent SQLite database. Separate databases, restored balances, price changes, provider accounting, storage and taxes can affect your bill.
 
@@ -63,12 +84,12 @@ For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_A
 
 Set `SLOP_AI_ENABLED=1` and restart with `node --env-file=.env server/index.mjs` after building, or follow the [Docker instructions](docker.md). Set it back to `0` and restart to stop new requests. In-flight work may still be billed.
 
-Checks start after five seconds and repeat about once a minute. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes before midnight UTC.
+With `SLOP_AI_SCHEDULED` set, checks start after five seconds and repeat about once a minute. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes before midnight UTC.
 
 Enabling generation or setting `SLOP_SHOW_BUDGET=1` makes balances in microdollars, game counts and resets public at `GET /api/generation`. The `ready` state still respects activity and timing rules.
 
 ## Preserve published games
 
-Keep the asset store private. Slop verifies `games/<id>/v1/game.json` before publishing. Treat these keys as immutable. Players can retrieve validated designs for visible games at `/api/games/<id>/recipe` even after you disable generation.
+Keep the asset store private. Slop verifies `games/<id>/v1/game.json` before publishing. Crafted games also store their code in `code-0.json` and later parts beside it, each under 16 KB. Treat these keys as immutable. Players can retrieve validated designs for visible games at `/api/games/<id>/recipe` even after you disable generation.
 
 Back up SQLite and `<DATA_DIR>/games-store` (default `.data/games-store`) together. When switching to [private S3 storage](docker.md#choose-where-generated-assets-live), copy existing assets with their relative keys intact and include the bucket in backups.

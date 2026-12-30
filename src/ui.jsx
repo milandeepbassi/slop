@@ -42,7 +42,7 @@ export function TopBar({ page, change, submit, create }) {
         <button key={id} onClick={() => change(id)} aria-current={page === id ? 'page' : undefined}><Icon size={20}/>{label}</button>
       )}</nav>
       <div className="top-end">
-        <button onClick={submit} className="primary submit"><Plus size={19} strokeWidth={2.6}/>Submit game</button>
+        <button onClick={create || submit} className="primary submit"><Plus size={19} strokeWidth={2.6}/>{create ? 'Make a game' : 'Submit game'}</button>
         <button onClick={() => change('me')} className="account" aria-label="Your profile" aria-current={page === 'me' ? 'page' : undefined}><Avatar/></button>
       </div>
     </header>
@@ -65,7 +65,7 @@ export function IconBtn({ label, children, className = '', placement = '', ...pr
 export function Creator({ game, full = false }) {
   return <span className="creator">
     {full && <Avatar kind={game.owner || game.source === 'community' ? 'player' : 'slop'} color={game.color}/>}
-    <span className="one-line">{game.owner && full ? 'Made by ' : ''}{game.creator}</span>
+    <span className="one-line">{game.owner && full ? game.remixOf ? 'Remixed by ' : 'Made by ' : ''}{game.creator}</span>
     {game.source === 'seed' && full && <span className="verified" aria-label="Slop original"><Check size={10} strokeWidth={4}/></span>}
     {game.source === 'mix' && full && <Sparkles size={15} color="#ccff38" aria-label="Generated on this device"/>}
     {game.source === 'ai' && full && <Sparkles size={15} color="#ccff38" aria-label="AI design"/>}
