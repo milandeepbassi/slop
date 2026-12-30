@@ -107,8 +107,19 @@ test.describe('Touch prompt',()=>{
   test('shows a recoverable limit, keeps browsing and offers Play without taking over',async({page,studio})=>{
     studio.fail='Please wait a moment before generating another game.'
     await page.goto(studio.home+'/')
+    await expect(page.locator('.deck-header')).not.toContainText('$')
+    await button(page,'Make a game').tap()
+    await expect(page.getByRole('dialog')).toContainText('$249.95 left for AI games this month')
     await page.getByRole('button',{name:/AI game budget/}).tap()
-    await button(page,'Generate a game').tap()
+    await expect(page.getByRole('heading',{name:'AI game budget'})).toBeVisible()
+    await button(page,'Close').tap()
+    await button(page,'Make a game').tap()
+    await page.getByRole('button',{name:/^Submit your own/}).tap()
+    await expect(page).toHaveURL(studio.home+'/submit')
+    await button(page,'Close').tap()
+    await expect(page).toHaveURL(studio.home+'/')
+    await button(page,'Make a game').tap()
+    await page.getByRole('button',{name:/^Generate a game/}).tap()
     const prompt='Dodge ghosts in a haunted maze'
     const idea=page.getByLabel('Describe your game')
     await idea.fill(prompt)

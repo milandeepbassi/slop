@@ -6,7 +6,6 @@
 .details .generation {margin-top:22px}
 .details .generation+.site-credit {margin-top:8px}
 @container(max-width:240px){.generation .gen-more{display:none}}
-.deck-header .generation {display:none}
 .gen-sheet{gap:18px}
 .gen-total,.gen-total>div,.gen-period>div {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .gen-total,.gen-period>div {justify-content:space-between}
@@ -23,21 +22,26 @@
 .gen-sheet .row-action svg:first-child {color:var(--accent)}
 @media(min-width:761px) and (max-height:740px){.details .generation{margin-top:12px}.details .site-credit{margin-top:6px}}
 @media(max-width:760px) {
-  .deck-header .generation{display:inline-flex;min-width:0;pointer-events:auto;margin-left:auto;gap:5px;
-    background:#10111ac9;border:0;font-size:12px;padding:0 10px;min-height:31px}
-  .deck-header .gen-more{display:none}
-  .deck-header .gen-count {padding-left:6px;color:#fff}
   .gen-total {font-size:13px}
 }
-@media(min-width:382px) and (max-width:760px){.deck-header .generation>span:first-of-type .gen-more{display:inline}}
 @media(max-width:370px){
-  .deck-header .generation {font-size:11px;padding:0 7px;gap:4px}
-  .deck-header .generation svg{width:13px}
-  .deck-header .gen-count{padding-left:4px}
   .gen-period {padding:15px}
   .gen-period strong{font-size:21px}
 }
-@media(max-width:340px){.deck-header .generation svg{display:none}}
+
+.create-sheet {gap:14px}
+.create-row {display:flex;align-items:center;gap:14px;padding:15px 14px;text-align:left;border-radius:17px;background:#ffffff0a;border:1px solid #ffffff14}
+.create-row>svg:first-child {box-sizing:content-box;padding:11px;border-radius:13px;background:#ffffff12}
+.create-row.lead>svg:first-child {background:var(--accent);color:var(--base)}
+.create-row>svg:last-child {color:var(--muted)}
+.create-row>span {flex:1;min-width:0;display:grid;gap:4px;font-size:13px;line-height:1.35;color:var(--soft)}
+.create-row strong {font-size:16px;font-weight:680;letter-spacing:-.025em;color:var(--ink)}
+.create-budget {display:grid;gap:10px;padding:8px 4px;font-size:13px;color:var(--soft);text-align:left}
+.create-budget>span:first-child {display:flex;justify-content:space-between;gap:10px}
+.create-budget>span:first-child>span:last-child {white-space:nowrap}
+.create-budget strong {color:var(--ink);font-weight:660}
+.create-budget i {display:block}
+@media(hover:hover){.create-row:hover {background:#ffffff14}}
 
 .prompt-sheet .prompt-body {gap:15px}
 .prompt-sheet .prompt-field {gap:9px}

@@ -32,9 +32,10 @@ test('a funded design is playable and shareable, and a report hides its recipe',
     await btn('Close').click()
     for(const [width,height] of [[320,568],[390,844]]){
       await page.setViewportSize({width,height})
-      await expect(budget).toBeVisible()
-      const meter=await budget.boundingBox()
-      expect(meter.x+meter.width).toBeLessThan((await btn('Pause game').boundingBox()).x)
+      await expect(budget).toBeHidden()
+      await btn('Make a game').click()
+      await expect(dialog.getByText('$249.85 left')).toBeVisible()
+      await btn('Close').click()
     }
     const box=await active.boundingBox()
     await page.mouse.click(box.x+box.width*.4487,box.y+box.height*.4013)
@@ -48,6 +49,7 @@ test('a funded design is playable and shareable, and a report hides its recipe',
     await btn('Send report').click()
     await expect(page.locator('.slide.live')).not.toHaveAttribute('data-game',result.id)
     expect((await page.request.get(home+'/api/games/'+result.id+'/recipe')).status()).toBe(404)
+    await btn('Make a game').click()
     await budget.click()
     await btn('Play a fresh Slop Mix').click()
     await expect(page).toHaveURL(/\/g\/mix-/)

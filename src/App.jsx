@@ -11,7 +11,8 @@ import GameDialogs from './GameDialogs.jsx'
 import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
 import Submit from './Submit.jsx'
-import {GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
+import {CreateDialog, GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
+import {HomeScreenCard, HomeScreenSteps, useHomeScreen} from './HomeScreen.jsx'
 
 const initial = routeFrom(location.pathname, location.search)
 if(initial.mix && canMix) {
@@ -246,24 +247,31 @@ export default function App() {
     setModal(name)
   }
   const prompt=budget?.prompts || generation.creating ? ()=>open('prompt') : null
+  // Without AI generation there's only one way to add a game.
+  const create=budget===null ? null : ()=>open('create')
+  const homeScreen=useHomeScreen(open)
   const NoticeIcon = notice?.icon
   return <>
-    <TopBar page={page} change={navigate} submit={() => submit()}/>
+    <TopBar page={page} change={navigate} submit={() => submit()} create={create}/>
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
     : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
     : <>
-      {game && <Feed games={feed} {...{game,move,muted,changeSound,recordPlay,score,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]}
+      {game && <Feed games={feed} {...{game,move,muted,changeSound,score,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]}
+        swiped={homeScreen.swiped} recordPlay={id=>{recordPlay(id);homeScreen.played()}}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
       {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt}} checkingBudget={budget===undefined} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
+    {modal === 'create' && <CreateDialog {...{budget,prompt,open}} submit={()=>submit()} close={closeModal}/>}
+    {modal === 'homescreen' && <HomeScreenSteps close={closeModal}/>}
     {modal === 'budget' && <GenerationDialog {...{budget,move,prompt}} close={closeModal}/>}
     {modal === 'prompt' && <PromptDialog {...{generation,generate}} close={closeModal}/>}
-    {game && modal && !['submit','comments','budget','prompt'].includes(modal) && <GameDialogs key={modal} {...{game,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
+    {game && modal && !['submit','create','homescreen','comments','budget','prompt'].includes(modal) && <GameDialogs key={modal} {...{game,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
     {readyGame && !modal && !notice && games.some(g=>g.id===readyGame.id) &&
       <GameReady game={readyGame} play={move} dismiss={()=>setReadyGame(null)}/>}
+    {homeScreen.asking && game && page==='feed' && !modal && !notice && !readyGame && <HomeScreenCard {...homeScreen}/>}
     {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
   </>
 }
