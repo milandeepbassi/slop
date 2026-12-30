@@ -1,15 +1,23 @@
-# Friend matches
+# Two-player matches
 
 Pocket Putt has two ways to play. A score challenge gives a friend a number to beat on their own. A match shares one board between two players. The server calculates every shot and saves the result, so the players can put their phones down between turns.
 
 ## Play a match
 
-1. Open Pocket Putt, choose **Play with a friend**, then **Create match**.
+1. Open Pocket Putt and choose **Play 2-player**. **Find an opponent** offers the match to people on Slop. **Invite a friend** gives you a link to send.
 2. Take the opening shot. You can also send the link before playing.
 3. Select **Copy invite** and send the link to one friend. They choose **Join game** to take the second spot. Opening the link alone is safe for previews.
-4. Take turns until somebody wins or the match ends in a draw. Use the same link or open **You → Friend matches** in the browser you started with. A new match has a new link.
+4. Take turns until somebody wins or the match ends in a draw. Use the same link or open **You → Your matches** in the browser you started with. A new match has a new link.
 
 Anyone with the link can see the board. The first person to join claims the remaining spot. Keep the link between the two players until both have joined. Seats are tied to the anonymous browser cookie. A profile, a copied URL or a new tab in a different browser cannot recover a lost seat.
+
+## Find an opponent
+
+Searching takes the seat of whoever has waited longest for that game. If nobody is waiting, it opens a new match and offers it to everyone else with Slop open. The searcher can take the first turn, then keep swiping. Slop tells them when somebody joins. They can still send the link to a friend, and the first person to join gets the seat.
+
+An offer lasts while the searcher has Slop on screen, and for up to 90 seconds afterwards. Opening Slop again brings it back until the match expires. Each browser has one search at a time. **Not now** hides offers for ten minutes. Players stay anonymous and can't message each other.
+
+The **people swiping** count is the number of browsers with Slop on screen in the last two minutes, including yours. It appears from two people upwards.
 
 ## How it works
 
@@ -18,6 +26,7 @@ Anyone with the link can see the board. The first person to join claims the rema
 - The game runs in a separate sandbox. It receives public board state and a seat number, but never receives the invitation ID or cookie. The player frame can propose a move only while it is that player’s turn.
 - A move carries the expected revision. An atomic update checks the seat, turn and revision so a double tap, late request or two open tabs cannot spend the same turn twice. The server computes scores and outcomes. A stale client reloads the saved state.
 - The match page checks for new turns while open and visible. No socket or push service is required. Matches become unavailable after 14 days without a move or join. The server clears expired records in small batches when new matches start.
+- Browsers check in with `POST /api/matches` and `{"here": true}` every 30 seconds while visible. The reply has the live count, open offers and news about the browser's own search. The server keeps a digest of the browser cookie and the last check-in time, and deletes it after two minutes. Searches use the same address with `{"gameId": "putt", "search": true}`. The tables are created on first use.
 
 ## Support another bundled game
 

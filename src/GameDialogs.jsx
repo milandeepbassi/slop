@@ -109,7 +109,7 @@ export default function GameDialogs({game,games,play,modal,close,open,best,notif
           <p>Swipe on the strip below the game. If it stays blank, asks for a password or offers a download, leave and report it.</p>
         </div></div>
       </>}
-      {twoPlayer(game) && <button className="primary" onClick={()=>open('invite')}>Play with a friend</button>}
+      {twoPlayer(game) && <button className="primary" onClick={()=>open('invite')}>Play 2-player</button>}
       <ChangeButtons {...{game,budget,open}}/>
       {game.remixOf && <RemixCredit key={game.remixOf} id={game.remixOf} {...{games,play}}/>}
       <button className="row-action" onClick={() => open('report')}><Flag size={17}/><span>Report game</span><ChevronRight size={16}/></button>
