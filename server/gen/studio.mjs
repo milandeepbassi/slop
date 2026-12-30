@@ -244,14 +244,17 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
 
   // Two players can both ask for tarot. Number the later title instead of
   // discarding a finished game.
+  // Hosts keep listings in either table. Avoid LIKE, which D1 caps at 50 bytes.
+  // Naming is a courtesy: publication still checks for duplicates itself.
   async function freeTitle(title) {
-    // Some hosts cap the length of a LIKE pattern below that of a title.
-    const {results}=await db.prepare('SELECT title FROM '+await gamesTable()+' WHERE lower(substr(title,1,?))=lower(?)')
-      .bind([...title].length,title).all()
-    const taken=new Set(results.map(row=>titleKey(row.title)))
-    let name=title
-    for(let n=2;taken.has(titleKey(name));n++)name=title+' '+n
-    return name
+    try {
+      const {results}=await db.prepare('SELECT title FROM '+await gamesTable()+' WHERE lower(substr(title,1,?))=lower(?)')
+        .bind([...title].length,title).all()
+      const taken=new Set(results.map(row=>titleKey(row.title)))
+      let name=title
+      for(let n=2;taken.has(titleKey(name));n++)name=title+' '+n
+      return name
+    } catch {return title}
   }
 
   async function generate(job,funds,kind,username=null,changing=null) {

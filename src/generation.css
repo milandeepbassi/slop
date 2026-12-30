@@ -87,3 +87,13 @@
   .prompt-sheet .prompt-body {gap:9px}
   .prompt-sheet .prompt-field textarea {min-height:0;height:92px}
 }
+
+.change-buttons {display:flex;flex-wrap:wrap;gap:8px}
+.change-buttons button {display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 13px;border-radius:99px;
+  background:#ffffff14;border:1px solid #ffffff1f;font-size:13px;font-weight:650;letter-spacing:-.018em;color:var(--ink);white-space:nowrap}
+.change-buttons svg {color:var(--accent);flex:none}
+@media(hover:hover){.change-buttons button:hover {background:#ffffff24}}
+.details .change-buttons {margin-top:16px}
+.mobile-meta .change-buttons {pointer-events:auto;margin-top:3px}
+.mobile-meta .change-buttons button {background:#11111a87;backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+.prompt-sheet .prompt-undo {align-self:center;gap:6px;min-height:36px;color:var(--soft)}

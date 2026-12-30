@@ -65,7 +65,7 @@ export function IconBtn({ label, children, className = '', placement = '', ...pr
 export function Creator({ game, full = false }) {
   return <span className="creator">
     {full && <Avatar kind={game.owner || game.source === 'community' ? 'player' : 'slop'} color={game.color}/>}
-    <span className="one-line">{game.owner && full ? 'Made by ' : ''}{game.creator}</span>
+    <span className="one-line">{game.owner && full ? game.remixOf ? 'Remixed by ' : 'Made by ' : ''}{game.creator}</span>
     {game.source === 'seed' && full && <span className="verified" aria-label="Slop original"><Check size={10} strokeWidth={4}/></span>}
     {game.source === 'mix' && full && <Sparkles size={15} color="#ccff38" aria-label="Generated on this device"/>}
     {game.source === 'ai' && full && <Sparkles size={15} color="#ccff38" aria-label="AI design"/>}

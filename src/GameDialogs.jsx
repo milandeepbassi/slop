@@ -1,11 +1,27 @@
-import React, { useState } from 'react'
-import { Copy, Flag, Gamepad2, Share2, Check, Trophy, Globe2, ChevronRight, Play } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
+import { Copy, Flag, Gamepad2, GitFork, Share2, Check, Trophy, Globe2, ChevronRight, Play } from 'lucide-react'
 import { Cover, Creator, Dialog, ErrorNote, SiteCredit, Spinner } from './ui.jsx'
-import { gameLink, copyText, post } from './api.js'
+import { api, gameLink, copyText, post } from './api.js'
 import { simpleNumber } from './model.js'
-import { GenerationButton } from './Generation.jsx'
+import { ChangeButtons, GenerationButton } from './Generation.jsx'
 
-export default function GameDialogs({game,modal,close,open,best,notify,unavailable,budget}) {
+// The original may be older than the feed, or hidden since the remix was made.
+function RemixCredit({id,games,play}) {
+  const listed=games.find(g=>g.id===id)
+  const [found,setFound]=useState()
+  const original=listed ?? found
+  useEffect(()=>{
+    if(listed)return
+    let disposed=false
+    api('/games/'+id).then(({game})=>{if(!disposed)setFound(game)},error=>{if(!disposed && error.status===404)setFound(null)})
+    return ()=>{disposed=true}
+  },[id,listed])
+  if(original===undefined)return null
+  if(!original)return <p className="subtle">Remixed from a game that’s no longer available.</p>
+  return <button className="row-action" onClick={()=>play(original)}><GitFork size={17}/><span>Remixed from <b>{original.title}</b> by {original.creator}</span><ChevronRight size={16}/></button>
+}
+
+export default function GameDialogs({game,games,play,modal,close,open,best,notify,unavailable,budget}) {
   const [reason, setReason] = useState('Game won’t load')
   const [details, setDetails] = useState('')
   const [message, setMessage] = useState('')
@@ -82,7 +98,7 @@ export default function GameDialogs({game,modal,close,open,best,notify,unavailab
       <p className="body-copy">{game.description}</p>
       <div className="instruction"><Gamepad2 size={20}/><div><strong>How to play</strong><p>{game.controls}</p></div></div>
       {game.source==='mix' && <p className="subtle">Generated on your device. Save or share it to play this exact challenge again.</p>}
-      {game.source==='ai' && <p className="subtle">AI designed this game using Slop’s built-in controls, sounds and artwork. Save or share it to play the same stages again.</p>}
+      {game.source==='ai' && <p className="subtle">AI made this game. Save or share it to find it again.</p>}
       <div className="facts">{game.source!=='mix' && <span><Play size={15}/>{simpleNumber(game.playCount)} {game.playCount === 1 ? 'play' : 'plays'}</span>}
         {best != null && <span><Trophy size={15}/>Best {simpleNumber(best)}</span>}
       </div>
@@ -92,6 +108,8 @@ export default function GameDialogs({game,modal,close,open,best,notify,unavailab
           <p>Swipe on the strip below the game. If it stays blank, asks for a password or offers a download, leave and report it.</p>
         </div></div>
       </>}
+      <ChangeButtons {...{game,budget,open}}/>
+      {game.remixOf && <RemixCredit key={game.remixOf} id={game.remixOf} {...{games,play}}/>}
       <button className="row-action" onClick={() => open('report')}><Flag size={17}/><span>Report game</span><ChevronRight size={16}/></button>
       <GenerationButton {...{budget,open}}/>
       <SiteCredit/>

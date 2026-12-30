@@ -3,7 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, ChevronRight, 
 import { Actions, Brand, Cover, Creator, IconBtn, SiteCredit } from './ui.jsx'
 import { advanceWheel, around, simpleNumber, swipeDirection } from './model.js'
 import { Player, toFrame } from './Player.jsx'
-import { GenerationButton } from './Generation.jsx'
+import { ChangeButtons, GenerationButton } from './Generation.jsx'
 
 function Details({game,best,open,toggle,budget}) {
   const steer = game.input === 'arrows'
@@ -13,6 +13,7 @@ function Details({game,best,open,toggle,budget}) {
     <Creator game={game} full/>
     <p className="game-copy">{game.description}</p>
     <Actions {...{game,toggle,open}}/>
+    <ChangeButtons {...{game,budget,open}}/>
     <div className="key-guide">
       {game.source !== 'community' ?
         <div>{steer ? <><kbd><ArrowLeft size={14}/></kbd><kbd><ArrowRight size={14}/></kbd></> :
@@ -100,7 +101,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
     setNextWarm(false)
     const preload = setTimeout(() => setNextWarm(true),300)
     return () => clearTimeout(preload)
-  },[game.id,stopDrag])
+  },[game.id,game.version,stopDrag])
   useEffect(() => {
     const visibility = () => setHidden(document.hidden)
     const full = () => { if (!document.fullscreenElement) setFocusMode(false) }
@@ -249,7 +250,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
     <div className="layout">
       <Details {...{game,best,open,toggle,budget}}/>
       <section ref={deck} className="deck" tabIndex={-1} aria-label="Playable feed" {...gesture}>
-        {frames.map(({item,slot}) => <Player key={item.id} game={item} slot={slot} cycle={cycles[item.id]||0}
+        {frames.map(({item,slot}) => <Player key={item.id+(item.version||'')} game={item} slot={slot} cycle={cycles[item.id]||0}
           play={!slot || seen.includes(item.id) || (slot === 1 && nextWarm && visible)}
           {...{muted,paused,activeFrame,unavailable}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
         <div className="deck-header">
@@ -288,6 +289,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
           <div className="mobile-meta">
             <button className="meta-title" data-swipe onClick={() => open('info')}>{game.title}</button>
             {game.source==='seed' ? <SiteCredit compact/> : <Creator game={game} full/>}
+            <ChangeButtons {...{game,budget,open}}/>
           </div>
         </div>
         <div className="swipe-bar">
