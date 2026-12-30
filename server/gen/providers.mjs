@@ -225,6 +225,14 @@ function resultData(provider, reply) {
   }
 }
 
+// Why a paid reply holds no game, so the host can say so.
+function emptyReason(reply) {
+  if(reply.status==='incomplete' || reply.stop_reason==='max_tokens' || reply.stopReason==='max_tokens')return 'incomplete'
+  const parts=Array.isArray(reply.output) ? reply.output.flatMap(item=>item?.content ?? []) : []
+  if(reply.stop_reason==='refusal' || parts.some(part=>part?.type==='refusal'))return 'refused'
+  return 'malformed'
+}
+
 export function providerFor(env = {}) {
   const provider = env.SLOP_AI_PROVIDER ?? 'openai'
   if (typeof provider !== 'string' || !Object.hasOwn(defaults, provider)) throw new Error('Unsupported AI provider.')
@@ -263,7 +271,7 @@ export function providerFor(env = {}) {
         if (controller.signal.aborted || usage.costMicros > maxMicros) throw new Error()
         const data = resultData(provider, reply)
         if (data && usage.outputTokens === 0) throw new Error()
-        return { data, ...usage }
+        return { data, ...(data === null && { problem: emptyReason(reply) }), ...usage }
       } catch {
         controller.abort()
         throw new Error('AI request failed or usage could not be verified.')

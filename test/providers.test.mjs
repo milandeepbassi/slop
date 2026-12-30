@@ -158,8 +158,8 @@ test('Malformed, incomplete and refused output remains billable when usage is tr
       .map(text => response({ usage, output: [{ type: 'message', content: [{ type: 'output_text', text }] }] })),
   ]
   local(t, i => Response.json(invalid[i]))
-  for (const _ of invalid) assert.deepEqual(await job().run(), {
-    data: null, inputTokens: 111, outputTokens: 9000, costMicros: 111 * 8 + 9000 * 40,
+  for (const i of invalid.keys()) assert.deepEqual(await job().run(), {
+    data: null, problem: ['incomplete', 'refused'][i] ?? 'malformed', inputTokens: 111, outputTokens: 9000, costMicros: 111 * 8 + 9000 * 40,
   })
 })
 

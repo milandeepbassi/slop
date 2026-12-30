@@ -37,10 +37,20 @@ test('every loop gets a budget without changing what the code does',()=>{
 })
 
 test('code that cannot run is rejected before publication',()=>{
-  for(const bad of ['',null,'let x=','start()','const a=1',game+'\nlet x=1',
+  for(const bad of ['',null,'let x=','start()','const a=1','function start(){}','(function(){'+game+'})()',
     'import("x");'+game,'let $slopTick=0;'+game,'S.sprite("x");'+game,'window.foo=1;'+game,'fetch("/");'+game,
     'return {start(){undefinedThing()},draw(){}}','"use strict";with({}){}'+game,game+'}),alert(1),(function(){',' '.repeat(5),'x'.repeat(27_000)])
     assert.throws(()=>prepareCode(bad),TypeError,String(bad).slice(0,60))
+  // Harmless differences in how the reply is laid out.
+  prepareCode(game+';;\nfunction later(){}')
+  for(const [view,args] of [['3d','S,THREE'],['2d','S']])
+    for(const whole of [`function make(${args}){${game}}`,`(${args})=>{${game}}`,`(function(${args}){${game}});`]) {
+      const made=Function('S','THREE',prepareCode(whole,view))({},{})
+      assert.equal(typeof made.start,'function')
+    }
+  // The reason names the culprit, so it can be corrected.
+  assert.throws(()=>prepareCode('foo();'+game),{fault:'undefined name',detail:'foo'})
+  assert.throws(()=>prepareCode('let a=1\nlet b=;\n'+game),error=>error.fault==='syntax' && error.detail.includes('let b=;'))
   // Ordinary local names may match page globals.
   prepareCode('const top=1,name="a",self={top};const location=typeof window;'+game)
   prepareCode('```js\n'+game+'\n```')
