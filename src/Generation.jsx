@@ -162,7 +162,8 @@ const changes={
 
 export function ChangeButtons({game,budget,open,className=''}) {
   const {profile}=useProfile()
-  if(game.source!=='ai' || !budget?.prompts) return null
+  // Submitted games run on their creators' own sites, so Slop can't change them.
+  if(!['ai','seed','mix'].includes(game.source) || !budget?.prompts) return null
   return <div className={'change-buttons '+className}>
     {profile && game.owner===profile.username && <button onClick={()=>open('improve')}><WandSparkles size={15}/>Improve</button>}
     <button onClick={()=>open('remix')}><GitFork size={15}/>Remix</button>
@@ -231,6 +232,7 @@ export function PromptDialog({generation,generate,close,change}) {
           <WandSparkles size={15}/>Use example</button> : <button className="text-link prompt-clear"
             onClick={()=>{edit('');input.current.focus()}}><X size={15}/>Clear</button>}
       </div>
+      {change?.kind==='remix' && change.game.source!=='ai' && <p className="subtle">AI builds a new game from this one’s idea, so expect it to look different. The original stays as it is.</p>}
       <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && ' and this game'}. {change?.kind==='improve'
         ? 'The new version replaces this one. Its name, link and votes stay the same.'
         : <>Your {change ? 'remix' : 'game'} is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}{change ? ' and credits the original' : ', and anyone can remix it'}.</>}</p>

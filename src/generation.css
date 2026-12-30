@@ -96,4 +96,9 @@
 .details .change-buttons {margin-top:16px}
 .mobile-meta .change-buttons {pointer-events:auto;margin-top:3px}
 .mobile-meta .change-buttons button {background:#11111a87;backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px)}
+/* Slop's own games fill the space above, so their button shares the credit's line. */
+.mobile-meta .meta-line {display:flex;align-items:center;gap:8px;white-space:nowrap}
+.mobile-meta .meta-line .site-credit {flex-wrap:nowrap}
+.mobile-meta .meta-line .change-buttons {margin:-4px 0}
+@media(max-width:350px){.mobile-meta .meta-line {gap:5px}.mobile-meta .meta-line .change-buttons svg {display:none}}
 .prompt-sheet .prompt-undo {align-self:center;gap:6px;min-height:36px;color:var(--soft)}

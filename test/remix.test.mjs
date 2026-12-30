@@ -7,9 +7,10 @@ import {studioFor} from '../server/gen/studio.mjs'
 import {providerFor} from '../server/gen/providers.mjs'
 import {example} from '../server/gen/design.mjs'
 import {changeInstructions,craftGame,craftSchema,prepareCode,sourceCode} from '../server/gen/craft.mjs'
+import {editInstructions,editSchema} from '../server/gen/edits.mjs'
 import {changeBrief} from '../server/gen/player-idea.mjs'
 import {generatedMetadata,generatedRecord} from '../server/validation.mjs'
-import {catcher,tarot} from '../quality/fixtures/crafted.mjs'
+import {catcher,shooter3d,tarot,tarot3d} from '../quality/fixtures/crafted.mjs'
 
 const better={...tarot,title:'Another Name',description:'Draw five cards for a longer reading.',accent:'#33ccff'}
 function simulation() {
@@ -25,7 +26,7 @@ function simulation() {
     makeProvider:()=>({prepare:input=>({maxMicros:25_000,async run(){
       sim.runs++
       sim.last=input
-      return {data:input.schema===craftSchema ? await sim.craft() : example(sim.runs),costMicros:15_000}
+      return {data:[craftSchema,editSchema].includes(input.schema) ? {edits:[],...await sim.craft()} : example(sim.runs),costMicros:15_000}
     }})})
   }
   return sim
@@ -58,7 +59,7 @@ test('a creator improves a game in place and can go back one version at a time',
   const first=store.getGame(id,'browser')
   sim.craft=()=>better
   assert.equal(await studio.prompt('Draw five cards',fox,{kind:'improve',id}),id)
-  assert.equal(sim.last.instructions,changeInstructions.improve)
+  assert.equal(sim.last.instructions,editInstructions.improve)
   assert.ok(sim.last.brief.includes('"Draw five cards"'))
   const sent=JSON.parse(sim.last.source)
   assert.equal(sent.code,tarot.code.trim())
@@ -111,7 +112,7 @@ test('a remix is a new credited game, and of the version people see',async t=>{
   sim.craft=()=>({...catcher,title:tarot.title})
   const remix=await studio.prompt('Make it pancakes',frog,{kind:'remix',id})
   assert.notEqual(remix,id)
-  assert.equal(sim.last.instructions,changeInstructions.remix)
+  assert.equal(sim.last.instructions,editInstructions.remix)
   assert.equal(JSON.parse(sim.last.source).description,better.description)
   const game=store.getGame(remix)
   assert.equal(game.remixOf,id)
@@ -195,7 +196,62 @@ test('improve and undo work on a host that names its table submissions',async t=
   assert.equal((await read()).description,tarot.description)
 })
 
-test('the API accepts exactly one change to one AI game',async t=>{
+test('a 3D game is changed by edits, and a game from before 3D is rebuilt',async t=>{
+  const {sim,store,db,studio,fox,frog,id}=await fixture(t)
+  sim.craft=()=>shooter3d
+  const space=await studio.prompt('A space shooter',fox),before=(await studio.recipe(space)).recipe
+  const line=sourceCode(before.code).split('\n').find(text=>text.trim().length>20 && shooter3d.code.split(text).length===2)
+  const {code,...listing}=shooter3d
+  sim.craft=()=>({...listing,cover:[],code:'',description:'Now with a tail wind.',edits:[{find:line,replace:line+'\n/* wind */'}]})
+  await studio.prompt('Add wind',fox,{kind:'improve',id:space})
+  assert.equal(sim.last.schema,editSchema)
+  assert.equal(JSON.parse(sim.last.source).view,'3d')
+  const after=(await studio.recipe(space)).recipe,game=store.getGame(space)
+  assert.equal(sourceCode(after.code),sourceCode(before.code).replace(line,()=>line+'\n/* wind */'))
+  assert.deepEqual([after.view,after.cover,game.render,game.description],['3d',before.cover,'webgl','Now with a tail wind.'])
+  // A passage that no longer matches fails, and leaves the game alone.
+  sim.craft=()=>({...listing,cover:[],code:'',edits:[{find:'not there',replace:''}]})
+  await assert.rejects(studio.prompt('Again',frog,{kind:'remix',id:space}),{code:'FAILED'})
+  assert.deepEqual(store.getGame(space),game)
+  // Take the view out of a stored game, like one made before 3D.
+  const key=[...sim.objects.keys()].find(key=>key.includes(id) && key.endsWith('game.json'))
+  const file=JSON.parse(new TextDecoder().decode(sim.objects.get(key)))
+  delete file.craft.view
+  sim.objects.set(key,new TextEncoder().encode(JSON.stringify(file)))
+  sim.craft=()=>tarot3d
+  const remix=await studio.prompt('Moonlight',frog,{kind:'remix',id})
+  assert.deepEqual([sim.last.schema,sim.last.instructions],[craftSchema,changeInstructions.remix])
+  assert.equal(store.getGame(remix).render,'webgl')
+})
+
+test('anyone can remix Slop’s own games and mixes, but not a game on another site',async t=>{
+  const seed={id:'fest-surf-41',title:'Coconut Caliber',creator:'Slop Arcade',category:'Shooter',color:'#01c4b3',
+    description:'Surf a monster wave.',controls:'Drag to surf.',action:'Drag',input:'point',url:'/games/fest-surf-41/index.html',
+    art:'/games/fest-surf-41/cover.webp',render:'webgl'}
+  const sim=simulation(),store=openStore(':memory:',[seed])
+  t.after(()=>store.close())
+  const {profile:fox}=await profileStore(store.generationDb,{now:sim.now}).claim('space_fox')
+  const studio=paced(sim,studioFor({...sim,store}))
+  // Hosts keep these titles outside the table of published games.
+  sim.craft=()=>({...tarot,title:'COCONUT caliber'})
+  const remix=await studio.prompt('Set it in space',fox,{kind:'remix',id:seed.id})
+  assert.deepEqual(JSON.parse(sim.last.source),{title:seed.title,category:seed.category,description:seed.description,controls:seed.controls,action:seed.action})
+  const game=store.getGame(remix)
+  assert.deepEqual([game.remixOf,game.owner,game.title],[seed.id,'space_fox','COCONUT caliber 2'])
+  await studio.prompt('Faster',fox,{kind:'improve',id:remix})
+  assert.equal(store.getGame(remix).remixOf,seed.id)
+  await assert.rejects(studio.prompt('Faster',fox,{kind:'improve',id:seed.id}),{status:404})
+  sim.clock+=3600_000
+  const mix='mix-vault-00000011'
+  assert.equal(store.getGame(await studio.prompt('Slower',fox,{kind:'remix',id:mix})).remixOf,mix)
+  const runs=sim.runs
+  const outside=studioFor({...sim,store:{...store,preview:()=>({...seed,source:'community'})}})
+  await assert.rejects(outside.prompt('Mine',fox,{kind:'remix',id:'g-1'}),{status:409,code:'NOT_REMIXABLE'})
+  await assert.rejects(studio.prompt('Mine',fox,{kind:'remix',id:'nothing'}),{status:404})
+  assert.equal(sim.runs,runs)
+})
+
+test('the API accepts exactly one change to one game',async t=>{
   const sim=simulation(),app=createArcade({port:0,dataDir:':memory:',generation:sim})
   t.after(()=>app.close())
   const home='http://127.0.0.1:'+(await app.listen()).port
@@ -220,12 +276,12 @@ test('the API accepts exactly one change to one AI game',async t=>{
 test('links between games survive storage and reject anything else',()=>{
   const id='ai-'+'a'.repeat(24),version='ai-'+'b'.repeat(24),remixOf='ai-'+'c'.repeat(24)
   const meta={id,title:'T',description:'D',controls:'C',category:'Puzzle',action:'Tap #1 ~ now',input:'tap',color:'#112233',cover:0}
-  for(const links of [{},{version},{remixOf},{version,remixOf}]) {
+  for(const links of [{},{version},{remixOf},{version,remixOf},{remixOf:'fest-surf-41'},{version,remixOf:'bloom'}]) {
     const game=generatedMetadata(generatedRecord({...meta,...links}))
     assert.equal(game.action,meta.action)
     assert.deepEqual([game.version,game.remixOf],[links.version,links.remixOf])
   }
-  for(const bad of [{version:id},{remixOf:'bloom'},{remixOf:null}])assert.throws(()=>generatedRecord({...meta,...bad}))
+  for(const bad of [{version:id},{version:'bloom'},{remixOf:id},{remixOf:'a#b'},{remixOf:'a b'},{remixOf:null}])assert.throws(()=>generatedRecord({...meta,...bad}))
 })
 
 test('the largest game to change fits, and reserves the cost of its own size',()=>{

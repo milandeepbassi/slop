@@ -52,6 +52,7 @@
 !server/gen/budget.sql
 !server/gen/craft.mjs
 !server/gen/design.mjs
+!server/gen/edits.mjs
 !server/gen/providers.mjs
 !server/gen/studio.mjs
 !server/gen/three-names.mjs

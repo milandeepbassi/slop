@@ -20,10 +20,10 @@ Keep personal details and sign-in codes out of prompts. Any visitor can play the
 
 ## Improve and remix
 
-Every AI game can be changed with another prompt, including older and scheduled ones. Games made before 3D are rebuilt in 3D, unless the request asks to keep them 2D.
+Every game in the feed can be remixed, except games submitted from other sites, because Slop has no copy of their code. AI games can also be improved by their creators. Games made before 3D are rebuilt in 3D, unless the request asks to keep them 2D. For newer ones, the model returns [edits](../server/gen/edits.mjs) to the code instead of the whole game, so everything the request does not mention stays as it was. An edit that matches no passage, or more than one, fails like any other broken reply.
 
 - **Improve** is for the player who made the game. The new version replaces the old one, and keeps its name, address, votes, plays and comments. Each version stays in storage, so its creator can undo one improvement at a time for free.
-- **Remix** is for everyone. It publishes a new game under the remixer's username and credits the original. Later changes to either game do not affect the other.
+- **Remix** is for everyone. It publishes a new game under the remixer's username and credits the original. Later changes to either game do not affect the other. For Slop's own games, including Slop Mix, the model sees only the title, category, description and controls. It builds a new game from that idea, in 3D unless the request asks for 2D.
 
 The model receives the player's text and the current game, without usernames. A larger game costs more to send, so each of these requests reserves its own maximum: at most $0.91 on the default OpenAI model. Actual usage is charged as usual. If the game is reported, undone or improved again while the model works, the improvement is discarded but its cost still counts.
 
