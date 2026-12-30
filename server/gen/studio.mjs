@@ -15,7 +15,9 @@ const gameId = /^ai-[a-f0-9]{24}$/
 // Kept for the operator, because a rejected game has no page. The player's
 // words are left out.
 const claimedKey = id => 'games/'+id+'/v1/reviewed.json'
-const rejectedKey = id => 'games/'+id+'/v1/rejected.json'
+// The attempt that paid for a draft. The game gets its own when published.
+const draftJob = 'draft-'
+const rejectedKey = id => 'games/'+id.replace(draftJob,'ai-')+'/v1/rejected.json'
 const partBytes = 15_000
 const maxParts = 6
 const encoder = new TextEncoder()
@@ -25,7 +27,9 @@ const promptCooldown = 2000
 // Slop's own 3D games cost as much as a player's, so only a few are made a day.
 const ownGamesDaily = 5
 const dayMs = 24*3600_000
-const playerHourly = 5
+// For each player. A remix is a new game, and an improvement is an edit.
+const gamesHourly = 5
+const editsHourly = 15
 // Players' ideas miss more often than Slop's own briefs. The budget still caps
 // the cost, so a few odd requests should not close generation for everyone.
 const promptFailures = 24
@@ -46,10 +50,10 @@ const needsPerson = 'Game crashed, needs a person'
 const promptLimits = {
   BUSY:'A game is being made. Please try again in a moment.',
   COOLDOWN:'Give it a couple of seconds before making another game.',
-  DAY_LIMIT:'Today’s AI budget is used up. Try again after midnight UTC.',
-  MONTH_LIMIT:'This month’s AI budget is used up. Try again next month.',
-  ROLLOVER:'The daily AI budget is about to reset. Try again after midnight UTC.',
-  PLAYER_LIMIT:'You’ve made five games or changes in the last hour. Please try again later.'
+  WEEK_LIMIT:'This week’s AI budget is used up. It refills on Monday.',
+  ROLLOVER:'The weekly AI budget is about to refill. Try again in a few minutes.',
+  PLAYER_LIMIT:`You’ve made ${gamesHourly} new games in the last hour, which is the most for now. You can still improve the games you have.`,
+  EDIT_LIMIT:`You’ve made ${editsHourly} edits in the last hour, which is the most for now. Please try again later.`
 }
 const promptError = code => Object.hasOwn(promptLimits,code)
   ? new ApiError(429,code,promptLimits[code])
@@ -93,11 +97,18 @@ const crafted = {
 const describe = recipe => isCrafted(recipe) ? describeCraft(recipe) : describeDesign(recipe)
 
 export function budgetConfig(env) {
-  const money=String(env.SLOP_MONTHLY_USD ?? '250').trim()
+  const {SLOP_WEEKLY_USD:weekly,SLOP_MONTHLY_USD:monthly}=env
   const seconds=String(env.SLOP_AI_INTERVAL_SECONDS ?? '3600').trim()
-  if(!/^(?:0|[1-9][0-9]{0,5})(?:[.][0-9]{1,2})?$/.test(money)) throw Error('Invalid monthly amount')
   if(!/^[0-9]{1,6}$/.test(seconds) || +seconds<60 || +seconds>86400) throw Error('Invalid generation interval')
-  return {monthlyMicros:Math.round(Number(money)*100)*10_000,cooldownMs:+seconds*1000}
+  function micros(amount) {
+    const money=String(amount).trim()
+    if(!/^(?:0|[1-9][0-9]{0,5})(?:[.][0-9]{1,2})?$/.test(money)) throw Error('Invalid budget amount')
+    return Math.round(Number(money)*100)*10_000
+  }
+  // A host that still sets the older monthly amount gets a quarter of it each
+  // week, and never more than the default.
+  const weeklyMicros=weekly ? micros(weekly) : monthly ? Math.min(60_000_000,Math.floor(micros(monthly)/4)) : 60_000_000
+  return {weeklyMicros,cooldownMs:+seconds*1000}
 }
 
 // Scheduled designs and authenticated requests share one budget table,
@@ -107,8 +118,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   let config
   try {config=budgetConfig(env)} catch {}
   const show=env.SLOP_SHOW_BUDGET==='1' || env.SLOP_AI_ENABLED==='1'
-  const enabled=!!config?.monthlyMicros && env.SLOP_AI_ENABLED==='1' && !!assets
-  const ledger=createBudget(db,{...(config??{monthlyMicros:0}),now})
+  const enabled=!!config?.weeklyMicros && env.SLOP_AI_ENABLED==='1' && !!assets
+  const ledger=createBudget(db,{...(config??{weeklyMicros:0}),now})
   // Slop's own games are off unless the host asks for '3d' ones or the cheap '2d' arcade format.
   const own=['3d','2d'].includes(env.SLOP_AI_SCHEDULED) ? env.SLOP_AI_SCHEDULED : 'off'
   const requests=enabled && env.SLOP_AI_PROMPTS==='1'
@@ -138,13 +149,15 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const current=await ledger.snapshot()
     let maxMicros=0
     try { if(enabled) maxMicros=(await prepare({schema,brief:brief(0)})).maxMicros } catch {}
-    const {day,month,totalGames,busy}=current
+    const {day,week,totalGames,busy}=current
     const state=!maxMicros ? 'paused' : busy ? 'building' : day.failures>=(requests?promptFailures:3) ? 'paused'
-      : month.remainingMicros<maxMicros ? 'month' : day.remainingMicros<maxMicros ? 'day' : 'ready'
+      : week.remainingMicros<maxMicros ? 'week' : 'ready'
     function safe({limitMicros,remainingMicros,heldMicros,games,resetAt}){
       return {limitMicros,remainingMicros,heldMicros,games,resetAt}
     }
-    return {visible:true,state,totalGames,day:safe(day),month:safe(month),
+    return {visible:true,state,totalGames,day:safe(day),week:safe(week),
+      // Pages opened before the budget became weekly still look for a month.
+      month:safe(week),
       ...(requests && maxMicros>0 && {prompts:true})}
   }
 
@@ -171,7 +184,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const current=await ledger.snapshot()
     if(current.busy || current.nextAttemptAt) return {state:'waiting'}
     if(current.day.failures>=3) return {state:'paused'}
-    if(Date.parse(current.day.resetAt)-now()<utcReserveWindow) return {state:'rollover'}
+    if(Date.parse(current.week.resetAt)-now()<utcReserveWindow) return {state:'rollover'}
     // Prime two games, then pause production when the arcade is quiet.
     if(current.totalGames>=2) {
       const last=await db.prepare('SELECT last_play_ms FROM generation_activity WHERE singleton=1').first()
@@ -222,7 +235,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     if(!waiting.length)return null
     const current=await requests.snapshot()
     if(current.busy || current.nextAttemptAt || current.day.failures>=promptFailures ||
-       Date.parse(current.day.resetAt)-now()<utcReserveWindow)return null
+       Date.parse(current.week.resetAt)-now()<utcReserveWindow)return null
     const {results:tried}=await db.prepare('SELECT game_id,details,created_at FROM reports WHERE reason IN (?,?,?) ORDER BY created_at DESC LIMIT 500')
       .bind(...Object.values(repairing)).all()
     const recent=tried.filter(report=>report.created_at>since)
@@ -354,16 +367,19 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(current.busy)throw promptError('BUSY')
       if(current.nextAttemptAt)throw promptError('COOLDOWN')
       if(current.day.failures>=promptFailures)throw promptError('PAUSED')
-      if(Date.parse(current.day.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
+      if(Date.parse(current.week.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
       // Count successful publications even if they have since been hidden.
       // A failed or rejected attempt never consumes a player's hourly slot.
-      const owner=await db.prepare(`SELECT p.username, COUNT(b.job_id) AS made
+      // New games are drafts, or published at once under their attempt's own ID.
+      const owner=await db.prepare(`SELECT p.username, COUNT(b.job_id) AS total,
+          COUNT(CASE WHEN b.job_id GLOB '${draftJob}*' OR EXISTS (SELECT 1 FROM ${await gamesTable()} g WHERE g.id=b.job_id) THEN 1 END) AS made
         FROM profiles p LEFT JOIN game_owners o ON o.username=p.username
         LEFT JOIN generation_budget b ON b.job_id=o.game_id AND b.outcome='success' AND b.charged_micros>0 AND b.finished_ms>?
         WHERE p.username=? AND p.profile_key=? GROUP BY p.username`)
         .bind(checkedAt-3600_000,profile.username,profile.key).first()
       if(!owner)throw signIn()
-      if(owner.made>=playerHourly)throw promptError('PLAYER_LIMIT')
+      if(change?.kind==='improve' ? owner.total-owner.made>=editsHourly : owner.made>=gamesHourly)
+        throw promptError(change?.kind==='improve' ? 'EDIT_LIMIT' : 'PLAYER_LIMIT')
       const request=changing?.request ?? {schema:craftSchema,brief:description,instructions:newGameInstructions,effort:'low'}
       const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
       // The conditional reserve excludes any publication in the preceding
@@ -422,7 +438,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const startedAt=now(),current=await requests.snapshot()
     if(current.busy)throw promptError('BUSY')
     if(current.day.failures>=promptFailures)throw promptError('PAUSED')
-    if(Date.parse(current.day.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
+    if(Date.parse(current.week.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
     const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
     // Each draft is reviewed once, however often it is asked for.
     if(await assets.get(claimedKey(id)).catch(()=>null))throw noDraft()
@@ -480,7 +496,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   async function generate(job,funds,kind,username=null,changing=null,drafting=null) {
     const improved=changing?.kind==='improve' ? changing.target : null
     // A draft has its own ID, because its game gets a ledger row when published.
-    const id=idForGame(),fileId=drafting?.id ?? id
+    const id=(drafting ? draftJob : '')+idForGame().slice(drafting ? 3 : 0),fileId=drafting?.id ?? id
     const hold=await funds.reserve(job.maxMicros,id)
     if(!hold.ok) return {state:hold.code}
     let actualMicros=null, reason='provider', draft=null

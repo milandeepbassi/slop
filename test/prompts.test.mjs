@@ -14,7 +14,7 @@ const january=Date.UTC(2028,0,1,12)
 function simulation() {
   const sim={
     clock:january,runs:0,max:25_000,cost:15_000,objects:new Map(),schedule:false,
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'3.10'},
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'0.10'},
     now:()=>sim.clock,
     assets:{
       async put(key,body){sim.objects.set(key,new TextEncoder().encode(body))},
@@ -111,7 +111,7 @@ test('invalid, invisible or sensitive ideas never reach a provider or reserve bu
 test('self-hosting requires opt-in',async t=>{
   const {sim,store,profile}=await fixture(t)
   for(const env of [{SLOP_AI_ENABLED:'1'},{SLOP_AI_ENABLED:'0',SLOP_AI_PROMPTS:'1'},
-    {...sim.env,SLOP_MONTHLY_USD:'0'},{...sim.env,SLOP_AI_PROMPTS:'0'}]){
+    {...sim.env,SLOP_WEEKLY_USD:'0'},{...sim.env,SLOP_AI_PROMPTS:'0'}]){
     const studio=studioFor({...sim,store,env})
     assert.ok(!(await studio.status()).prompts)
     await assert.rejects(studio.prompt(idea,profile),{status:503})
@@ -119,7 +119,7 @@ test('self-hosting requires opt-in',async t=>{
   assert.equal(sim.runs,0)
 })
 
-test('manual and scheduled jobs share one hold and a hard daily and monthly stop',async t=>{
+test('manual and scheduled jobs share one hold and a hard weekly stop',async t=>{
   const {sim,studio,submit}=await fixture(t)
   assert.equal((await studio.tick()).state,'published')
   await assert.rejects(submit(),{code:'COOLDOWN'})
@@ -137,10 +137,10 @@ test('manual and scheduled jobs share one hold and a hard daily and monthly stop
   sim.clock+=2000
   assert.equal((await studio.tick()).state,'waiting')
   sim.max=80_000
-  await assert.rejects(submit(),{status:429,code:'DAY_LIMIT'})
-  sim.max=3_100_000
-  await assert.rejects(submit(),{status:429,code:'MONTH_LIMIT'})
-  sim.clock=Date.UTC(2028,0,1,23,59)
+  await assert.rejects(submit(),{status:429,code:'WEEK_LIMIT',message:/refills on Monday/})
+  sim.max=25_000
+  // Midnight is only a stop at the end of the week, a Sunday.
+  sim.clock=Date.UTC(2028,0,2,23,59)
   await assert.rejects(submit(),{status:429,code:'ROLLOVER'})
   assert.equal(sim.runs,2)
 })
@@ -268,7 +268,7 @@ test('Slop makes at most five of its own 3D games a day, spread out, whatever pl
   sim.clock=Date.UTC(2028,0,2,0,1)
   let n=0
   sim.craft=()=>({...tarot3d,title:'Table '+ ++n})
-  sim.env.SLOP_AI_SCHEDULED='3d'
+  Object.assign(sim.env,{SLOP_AI_SCHEDULED:'3d',SLOP_WEEKLY_USD:'1'})
   const studio=studioFor({...sim,store})
   const made=[]
   for(let hour=0;hour<24;hour++) {
@@ -407,13 +407,16 @@ test('a new game stays a private draft until its maker has tested and published 
 })
 
 test('drafts count once each towards the hourly allowance',async t=>{
-  const {sim,studio,profile}=await replies(t,Array(6).fill({data:tarot3d}),5)
+  const {sim,store,studio,profile}=await replies(t,[...Array(5).fill({data:tarot3d}),{data:{...tarot3d,code:'',cover:[],edits:[{find:'Tap the deck to draw',replace:'Pick 1'}]}}],5)
   sim.max=sim.cost=2_000
   for(const n of Array.from({length:5},(_,i)=>i+1)) {
     await studio.publishDraft((await studio.prompt(idea,profile,null,draftId(n))).id,profile)
     sim.clock+=2000
   }
   await assert.rejects(studio.prompt(idea,profile,null,draftId(6)),{code:'PLAYER_LIMIT'})
+  // Edits have an allowance of their own.
+  const [game]=store.games()
+  await studio.prompt('Better',profile,{kind:'improve',id:game.id})
 })
 
 test('a draft gets two reviews, expires after a day and survives a bad review',async t=>{

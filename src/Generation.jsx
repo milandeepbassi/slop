@@ -11,13 +11,12 @@ const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'})
 const count = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const money = n=>usd.format(Math.floor(n/10000)/100)
 const short = n=>n>=1000_000_000 ? '$'+count.format(Math.floor(n/1e6)) : money(n).replace(/\.00$/,'')
-const states = {ready:'Ready',building:'Designing a game',day:'Daily stop',month:'Monthly stop',paused:'Paused'}
-const remaining = g=>money(g.month.remainingMicros)+' left this month'
-const validBudget = b=>b?.visible && states[b.state] && b.month && b.day && Number.isSafeInteger(b.totalGames)
+const states = {ready:'Ready',building:'Designing a game',week:'Weekly stop',paused:'Paused'}
+const remaining = g=>money(g.week.remainingMicros)+' left this week'
+const validBudget = b=>b?.visible && states[b.state] && b.week && Number.isSafeInteger(b.totalGames)
 const example='Make me a space shooter where I’m a bunny blasting stars, dodging meteors and fighting a giant bat at the end.'
 const stopped={
-  day:'Today’s AI budget is used up. Try again after midnight UTC.',
-  month:'This month’s AI budget is used up. Try again next month.',
+  week:'This week’s AI budget is used up. It refills on Monday.',
   paused:'AI generation is paused right now.',
   building:'A game is being built. Please wait a moment.'
 }
@@ -75,6 +74,8 @@ async function finishDraft(draft,prompt,show) {
   show('publish')
   return patiently({publish:best.id})
 }
+
+const hourly='Each player can make 5 new games and 15 edits an hour. A remix counts as a new game.'
 
 export function useGeneration(load) {
   const [budget,setBudget]=useState()
@@ -213,13 +214,13 @@ export function GenerationButton({budget:b,open}) {
   const title=budgetTitle(b)
   return <button className="generation" onClick={()=>open('budget')} aria-label={title} title={title}>
     <Sparkles size={15} strokeWidth={2.3}/>
-    <span>{b.offline?'Offline':short(b.month.remainingMicros)}<span className="gen-more">{b.offline?'':' left'}</span></span>
+    <span>{b.offline?'Offline':short(b.week.remainingMicros)}<span className="gen-more">{b.offline?'':' left'}</span></span>
     <span className="gen-count">{count.format(b.totalGames)} AI<span className="gen-more"> {b.totalGames===1?'game':'games'}</span></span>
   </button>
 }
 
 export function CreateDialog({budget:b,close,prompt,submit,open}) {
-  const left=b?.month.limitMicros>0 ? 100*b.month.remainingMicros/b.month.limitMicros : 0
+  const left=b?.week.limitMicros>0 ? 100*b.week.remainingMicros/b.week.limitMicros : 0
   return <Dialog title="Make a game" close={close}>
     <div className="sheet-body create-sheet">
       {prompt && <button className="create-row lead" onClick={prompt}>
@@ -229,7 +230,7 @@ export function CreateDialog({budget:b,close,prompt,submit,open}) {
         <Link2 size={22}/><span><strong>Submit your own</strong><span>Already made one? Add its link</span></span><ChevronRight size={18}/>
       </button>
       {b && <button className="create-budget" aria-label={budgetTitle(b)} onClick={()=>open('budget')}>
-        <span><span><strong>{money(b.month.remainingMicros)} left</strong> {b.offline?'at last update':'for AI games this month'}</span><span>{simpleNumber(b.totalGames)} made</span></span>
+        <span><span><strong>{money(b.week.remainingMicros)} left</strong> {b.offline?'at last update':'for AI games this week'}</span><span>{simpleNumber(b.totalGames)} made</span></span>
         <span className="gen-track" aria-hidden="true"><i style={{width:left+'%'}}/></span>
       </button>}
     </div>
@@ -253,9 +254,9 @@ export function GenerationDialog({budget:b,close,prompt}) {
           <div><Sparkles size={18}/><strong>{simpleNumber(b.totalGames)}</strong> AI {b.totalGames===1?'game':'games'} created</div>
           <span data-running={['ready','building'].includes(b.state)&&!b.offline}>{b.offline?'Last update':states[b.state]}</span>
         </div>
-        <Allowance label="Today" period={b.day}/>
-        <Allowance label="This month" period={b.month}/>
-        <p className="body-copy">Slop reserves the cost of each new game before it starts. If the next game won’t fit, generation stops. The daily budget resets at midnight UTC.</p>
+        <Allowance label="This week" period={b.week}/>
+        <p className="body-copy">{hourly}</p>
+        <p className="body-copy">Slop reserves the cost of each new game before it starts. If the next game won’t fit, generation stops. The budget refills every Monday at midnight UTC.</p>
         <p className="subtle">These figures track Slop’s generation budget in USD. They include pending requests. Playing games is always free.</p>
       </>}
       {b?.prompts && <button className="primary" onClick={prompt}><Sparkles size={17}/>Generate a game</button>}
@@ -359,6 +360,7 @@ export function PromptDialog({generation,generate,close,change}) {
       <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && ' and this game'}. {change?.kind==='improve'
         ? 'The new version replaces this one. Its name, link and votes stay the same.'
         : <>Your {change ? 'remix' : 'game'} is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}{change ? ' and credits the original' : ', and anyone can remix it'}.</>}</p>
+      <p className="subtle">{hourly}</p>
       <ErrorNote message={error || unavailable}/>
       <button className="primary" disabled={!ready || !idea.trim() || !!unavailable} onClick={()=>generate(idea,change)}>
         <Sparkles size={18}/>{copy?.verb || 'Generate'}
