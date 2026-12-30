@@ -4,7 +4,7 @@ Want your own hosted game in the feed? [Submit a link](docs/creators.md). To cha
 
 ## How changes go live
 
-The Arcade workflow checks the build, server, Chromium, WebKit and Docker. Pull requests run without production credentials. If you add commits after approval, the maintainer reviews the new version.
+The Arcade workflow checks the build, server, Chromium, WebKit and Docker. Browser tests are split across several machines, and all of them must pass. Pull requests run without production credentials. If you add commits after approval, the maintainer reviews the new version.
 
 When the owner approves and merges a contribution, the same checks run on the merged commit. The release workflow publishes that commit if it is still the tip of `main`. The owner can also merge their own in-repository changes or publish a tested `main` commit manually. Forks run independently. They have no access to the original site's publishing credentials.
 

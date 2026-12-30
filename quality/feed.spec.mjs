@@ -24,6 +24,9 @@ const current = async (page,id) => {
   await expect(page.locator('.slide.live')).toHaveAttribute('data-game',id)
   await expect(active(page)).toBeVisible({timeout:12500})
 }
+// A slow machine can still be sliding the next game in after a fixed wait,
+// and a touch then lands outside it.
+const settled = page => page.waitForFunction(() => !document.querySelector('.slide.live').getAnimations().length)
 async function drag(page,x,y,dx,dy) {
   await page.mouse.move(x,y)
   await page.mouse.down()
@@ -287,6 +290,7 @@ test.describe('portrait interactions', () => {
     await current(page,currentID)
     for (const expected of ['stack','ice','bloom','drift','desk','nova','putt','nova','desk','drift','bloom','ice','stack','rush']) {
       await page.waitForTimeout(420)
+      await settled(page)
       const index=id=>catalog.findIndex(g=>g.id===id)
       const dir = index(expected) < index(currentID) ? 1 : -1
       await drag(page,188,dir===1?250:515,2,dir*229)
@@ -298,10 +302,12 @@ test.describe('portrait interactions', () => {
     const seen=(await entry.json()).games.filter(g=>g.playCount)
     expect(seen.map(g=>g.id),'vertical swipes should not count as gameplay').toEqual([])
     await page.waitForTimeout(420)
+    await settled(page)
     const next=await btn(page,'Next game').boundingBox()
     await drag(page,next.x+next.width*.5,next.y+next.height*.5,0,-228)
     await current(page,'stack')
     await page.waitForTimeout(400)
+    await settled(page)
     await page.touchscreen.tap(186,415)
     await expect(page.locator('.feed')).toHaveClass(/in-play/)
     await expect(btn(page,'Upvote')).toBeHidden()
