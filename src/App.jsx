@@ -287,6 +287,11 @@ export default function App() {
     setModal(null)
     history.replaceState({},'','/me')
   }
+  // iOS mutes Web Audio in silent mode unless the page plays as media. That can
+  // stop the player's own music, so only ask for it while sound is on.
+  useEffect(() => {
+    if (navigator.audioSession) navigator.audioSession.type = muted ? 'auto' : 'playback'
+  },[muted])
   function changeSound() {
     write('muted',!muted)
     setMuted(!muted)
