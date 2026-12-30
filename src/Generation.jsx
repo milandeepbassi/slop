@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react'
-import {ChevronRight, GitFork, Link2, Sparkles, Play, Undo2, X, WandSparkles} from 'lucide-react'
-import {api} from './api.js'
+import {Check, ChevronRight, GitFork, Link2, Sparkles, Play, Undo2, X, WandSparkles} from 'lucide-react'
+import {api, read, write} from './api.js'
+import {playtest} from './playtest.js'
 import {Cover, Creator, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
 import {simpleNumber} from './model.js'
@@ -19,6 +20,60 @@ const stopped={
   month:'This month’s AI budget is used up. Try again next month.',
   paused:'AI generation is paused right now.',
   building:'A game is being built. Please wait a moment.'
+}
+
+const lost='Slop couldn’t confirm the result. Check My games before trying again.'
+const rest=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+const isId=id=>/^ai-[a-f0-9]{24}$/.test(id)
+const newId=()=>'ai-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
+// The server can still be writing a game when a phone locks or a page reloads.
+const longestWrite=5*60_000
+const ask=data=>api('/generation',{method:'POST',data,timeout:300000})
+// Another player's game can hold the generator for a moment.
+async function patiently(data,tries=8) {
+  for(;;) {
+    try {return await ask(data)} catch(error) {
+      if(--tries<=0 || (error.status && !['BUSY','UNCONFIRMED'].includes(error.code)))throw error
+      await rest(6000)
+    }
+  }
+}
+
+// Two tabs must not finish the same draft at once.
+function alone(run,skip=false) {
+  if(!navigator.locks)return skip ? undefined : run()
+  return navigator.locks.request('slop-making',{ifAvailable:true},lock=>lock || !skip ? run() : undefined)
+}
+async function waitForDraft(id,since) {
+  for(;;) {
+    try {return await ask({draft:id})} catch(error) {
+      if((error.status && error.code!=='NO_DRAFT') || !(Date.now()-since<longestWrite))throw error
+    }
+    await rest(15000)
+  }
+}
+
+/* A new game is written, played by a test in this browser, improved with what
+  the test saw, tested again and only then published. The draft's ID is kept on
+  this device, never the idea, so a reload picks up where it stopped. */
+async function finishDraft(draft,prompt,show) {
+  let best,score=-1
+  for(let reviewed=draft.round>0;;reviewed=true) {
+    show(reviewed ? 'check' : 'test')
+    const result=await playtest(draft.recipe)
+    // Without a result, trust the newer version.
+    const now=result ? result.score : 2
+    if(now>=score || (now===2 && score>0)) {best=draft;score=now}
+    write('draft',{...read('draft'),id:best.id})
+    if(draft.round>=2 || (reviewed && now>1))break
+    show('improve')
+    try {
+      draft=(await patiently({draft:draft.id,report:result?.report || 'The test could not run on this device.',...(prompt && {prompt})})).draft
+    } catch {break}
+  }
+  if(!score)throw Object.assign(Error('That game didn’t come out right, so it wasn’t published. Please try again.'),{status:503})
+  show('publish')
+  return patiently({publish:best.id})
 }
 
 export function useGeneration(load) {
@@ -71,19 +126,32 @@ export function useGeneration(load) {
     setError('')
     try {
       if(!await ensureProfile()) return
-      setCreating(change || {kind:'new'})
       const data={prompt,...(change && {[change.kind]:change.game.id})}
-      const result=await api('/generation',{method:'POST',data,timeout:300000})
+      const tested=!change || change.kind==='remix'
+      const result=await alone(async()=>{
+        if(!tested) {setCreating(change);return ask(data)}
+        const id=newId(),kind=change?.kind || 'new'
+        const show=step=>setCreating({...change,kind,step})
+        show('write')
+        write('draft',{id,kind,at:Date.now()})
+        const made=await ask({...data,test:id}).catch(error=>{
+          if(error.status)throw error
+          return waitForDraft(id,Date.now())
+        })
+        return made.draft ? finishDraft(made.draft,prompt,show) : made
+      })
+      if(tested)write('draft',null)
       const {id,game}=result
-      if(!/^ai-[a-f0-9]{24}$/.test(id) || (change && (change.kind==='remix')===(id===change.game.id)) || game?.id!==id || game.source!=='ai' || game.url!=='/games/studio/index.html')
-        throw Error('Slop couldn’t confirm the result. Check My games before trying again.')
+      if(!isId(id) || (change && (change.kind==='remix')===(id===change.game.id)) || game?.id!==id || game.source!=='ai' || game.url!=='/games/studio/index.html')
+        throw Error(lost)
       if(validBudget(result.budget)){
         revision.current++
         setBudget(result.budget)
       }else refresh.current()
       return game
     } catch(e) {
-      setError(e.status ? e.message : 'Slop couldn’t confirm the result. Check My games before trying again.')
+      if(e.status && e.code!=='UNCONFIRMED')write('draft',null)
+      setError(e.status ? e.message : lost)
       if(e.status===401)refreshProfile().catch(()=>{})
       refresh.current()
     } finally {
@@ -91,7 +159,51 @@ export function useGeneration(load) {
       setCreating(null)
     }
   }
-  return {budget,creating,error,requestGame,refresh:refresh.current,clearError:()=>setError('')}
+  // Finish a game that a reload or a closed tab interrupted. Another open tab
+  // may still be making it, so this only starts when nobody else is.
+  async function resume() {
+    const saved=read('draft')
+    if(!saved || !isId(saved.id) || pending.current)return
+    pending.current=true
+    try {
+      return await alone(async()=>{
+        const kind=saved.kind==='remix' ? 'remix' : 'new',show=step=>setCreating({kind,step})
+        show('write')
+        const {draft}=await waitForDraft(saved.id,saved.at)
+        const {id,game,budget:next}=await finishDraft(draft,undefined,show)
+        write('draft',null)
+        if(!isId(id) || game?.id!==id || game.source!=='ai')return
+        if(validBudget(next))setBudget(next)
+        return {game,kind}
+      },true)
+    } catch(e) {
+      if(e.status && e.code!=='UNCONFIRMED')write('draft',null)
+      // There may never have been a game to finish.
+      if(e.code!=='NO_DRAFT')setError(e.status ? e.message : lost)
+    } finally {
+      pending.current=false
+      setCreating(null)
+    }
+  }
+  return {budget,creating,error,requestGame,resume,refresh:refresh.current,clearError:()=>setError('')}
+}
+
+const steps=[['write','Writing your game'],['test','Playing it to find problems'],['improve','Fixing and improving it'],['check','Playing it again'],['publish','Publishing it']]
+function Steps({now}) {
+  const at=steps.findIndex(([key])=>key===now)
+  return <ol className="making-steps">{steps.map(([key,label],i)=>
+    <li key={key} data-state={i<at ? 'done' : i===at ? 'now' : 'next'} aria-current={i===at ? 'step' : undefined}>
+      <span>{i<at ? <Check size={14} strokeWidth={3}/> : i===at ? <Spinner/> : null}</span>{label}
+    </li>)}</ol>
+}
+// Shown first in My games while something is being made.
+export function MakingCard({creating}) {
+  const {kind,step,game}=creating
+  return <section className="making" role="status" aria-label="Being made">
+    <div><Sparkles size={18}/><strong>{step ? kind==='remix' ? 'Your remix is being made' : 'Your new game is being made' : kind==='undo' ? 'Going back…' : 'Improving '+game.title}</strong></div>
+    {step ? <><Steps now={step}/><p className="subtle">This usually takes 2 to 4 minutes. Keep Slop open. It will appear here when it’s ready.</p></>
+      : <p className="subtle">{changes[kind]?.done || 'This only takes a moment.'}</p>}
+  </section>
 }
 
 const budgetTitle = b=>'AI game budget · '+(b.offline?'Last update · ':'')+remaining(b)+' · '+simpleNumber(b.totalGames)+' generated'
@@ -229,8 +341,9 @@ export function PromptDialog({generation,generate,close,change}) {
   }
   return <Dialog title={copy?.title || 'Generate a game'} className="prompt-sheet" close={close}>
     {creating ? <div className="sheet-body prompt-progress" role="status">
-      <Spinner label="Generating"/><h3>{creating.kind==='undo' ? 'Going back…' : copy?.busy || 'Making your game…'}</h3>
-      {creating.kind!=='undo' && <p className="body-copy">This usually takes a minute or two. Leave this open to play as soon as it’s ready, or keep browsing. {copy?.done || 'You’ll find it under You → My games.'}</p>}
+      {!creating.step && <Spinner label="Generating"/>}<h3>{creating.kind==='undo' ? 'Going back…' : copy?.busy || 'Making your game…'}</h3>
+      {creating.step && <Steps now={creating.step}/>}
+      {creating.kind!=='undo' && <p className="body-copy">This usually takes {creating.step ? '2 to 4 minutes' : 'a minute or two'}. Leave this open to play as soon as it’s ready, or keep browsing Slop. {copy?.done || 'You’ll find it under You → My games.'}</p>}
       <button className="secondary" onClick={close}>Keep browsing</button>
     </div> : <div className="sheet-body prompt-body">
       {change && <div className="mini-game"><Cover game={change.game}/><div><strong>{change.game.title}</strong><Creator game={change.game}/></div></div>}

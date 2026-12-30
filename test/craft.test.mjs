@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {changeInstructions,craftGame,craftInstructions,craftPoster,craftSchema,describeCraft,prepareCode,sceneAPI,sourceCode,storedCraft,studioAPI} from '../server/gen/craft.mjs'
+import {changeInstructions,craftGame,craftInstructions,craftPoster,craftSchema,describeCraft,newGameInstructions,prepareCode,sceneAPI,sourceCode,storedCraft,studioAPI} from '../server/gen/craft.mjs'
 import {threeNames} from '../server/gen/three-names.mjs'
 import {providerFor} from '../server/gen/providers.mjs'
 import {playerBrief} from '../server/gen/player-idea.mjs'
@@ -14,8 +14,8 @@ test('the longest player request fits the existing price ceiling',()=>{
   const env={SLOP_AI_ENABLED:'1',OPENAI_API_KEY:'local-test'}
   for(const provider of ['openai','anthropic','bedrock']) {
     const job=providerFor({...env,ANTHROPIC_API_KEY:'x',AWS_BEARER_TOKEN_BEDROCK:'x',SLOP_AI_PROVIDER:provider})
-      .prepare({schema:craftSchema,brief:playerBrief('飛'.repeat(240)),instructions:craftInstructions,effort:'low'})
-    if(provider==='openai')assert.equal(job.maxMicros,16_384*8+9000*40)
+      .prepare({schema:craftSchema,brief:playerBrief('飛'.repeat(240)),instructions:newGameInstructions,effort:'low'})
+    if(provider==='openai')assert.equal(job.maxMicros,32_768*8+12_000*40)
   }
   for(const name of [...studioAPI,...sceneAPI])assert.ok(craftInstructions.includes('S.'+name) || ['w','h'].includes(name),name)
 })

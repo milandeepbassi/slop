@@ -291,7 +291,7 @@ test('the largest game to change fits, and reserves the cost of its own size',()
     const prepare=providerFor({...env,SLOP_AI_PROVIDER}).prepare
     const small=prepare(request(JSON.stringify(tarot))).maxMicros,large=prepare(request('"\n'.repeat(13_000))).maxMicros
     assert.ok(small<large)
-    if(SLOP_AI_PROVIDER==='openai')assert.ok(large<1_000_000)
+    if(SLOP_AI_PROVIDER==='openai')assert.ok(large<1_200_000)
     assert.throws(()=>prepare(request('x'.repeat(48_001))))
   }
 })

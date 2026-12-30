@@ -16,17 +16,22 @@
   let tweens=[],timers=[],motes=[],buttons=[],click=null,press=null
   let audio,master,stage
   let slipped=null,failing=0,strikes=0
+  let trial=null
 
+  // Name the line in the game's own code, so the report can be acted on.
+  // Stored code starts with a "use strict" line that its source doesn't have.
+  // Safari ignores the script's own name and gives the page's instead.
+  function describe(error) {
+    const line=/(?:slop-game\.js|\/index\.html[^:\s]*):(\d+)/.exec(error?.stack)?.[1]
+    return String(error?.message||error).slice(0,250)+(line?' (line '+(line-1)+')':'')
+  }
   function crash(error) {
     if(broken)return
     broken=true
     cancelAnimationFrame(raf)
+    if(trial)return trial.fault(error,true)
     console.warn('This game stopped:',error?.message||error)
-    // Name the line in the game's own code, so the report can be acted on.
-    // Stored code starts with a "use strict" line that its source doesn't have.
-    // Safari ignores the script's own name and gives the page's instead.
-    const line=/(?:slop-game\.js|\/index\.html[^:\s]*):(\d+)/.exec(error?.stack)?.[1]
-    post('failed',{error:String(error?.message||error).slice(0,250)+(line?' (line '+(line-1)+')':'')})
+    post('failed',{error:describe(error)})
   }
   function safely(run) {
     if(broken)return
@@ -41,7 +46,8 @@
     steps=0
     try {return run()} catch(error) {
       if(state==='idle'||steps>loopBudget||(input&&++strikes>4))return crash(error)
-      if(!input&&!failing&&!slipped)console.warn('This game slipped:',error?.message||error)
+      if(trial)trial.fault(error)
+      else if(!input&&!failing&&!slipped)console.warn('This game slipped:',error?.message||error)
       slipped=error||Error('Unknown error')
     }
   }
@@ -108,6 +114,7 @@
       if(size<=9 || ((!lines||rows.length<=lines) && rows.every(row=>ctx.measureText(row).width<=width)))break
       size=max(9,size-1)
     }
+    trial?.words(String(value),rows,x,y,size,align)
     ctx.textAlign=align
     ctx.textBaseline='middle'
     ctx.fillStyle=color
@@ -124,6 +131,7 @@
     ctx.beginPath()
     ctx.roundRect(x,y,w,h,max(0,min(r,Math.abs(w)/2,Math.abs(h)/2)))
     finishShape(fill??(stroke?null:'#ffffff'),stroke,line)
+    if(fill)trial?.cover(x,y,w,h)
     ctx.restore()
   }
   function circle(x,y,r,{fill,stroke,line=2}={}) {
@@ -280,9 +288,12 @@
     // Paint with the flat helpers on another canvas.
     function paintOn(target,color,run) {
       const flat=ctx
+      const watching=trial
       ctx=target
       plainInk=color
-      try {run()} finally {ctx=flat;plainInk='#ffffff'}
+      // Words on a sign are not words on the screen.
+      trial=null
+      try {run()} finally {ctx=flat;plainInk='#ffffff';trial=watching}
     }
     const api={
       scene,camera,
@@ -355,6 +366,7 @@
       },
       hit(x,y,list) {
         const wanted=[...list].filter(item=>item?.isObject3D)
+        if(trial)trial.targets=wanted
         for(const {object} of cast(x,y).intersectObjects(wanted.filter(o=>o.visible)))
           for(let o=object;o;o=o.parent)if(wanted.includes(o))return o
         return null
@@ -410,6 +422,17 @@
         camera.updateProjectionMatrix()
         renderer.render(scene,camera)
         camera.position.x=x
+      },
+      settle:()=>scene.updateMatrixWorld(),
+      // Few colours in the finished picture means there is nothing to see.
+      colours() {
+        this.render(0)
+        const small=document.createElement('canvas'),pen=small.getContext('2d')
+        small.width=small.height=24
+        pen.drawImage(view3d,0,0,24,24)
+        const {data}=pen.getImageData(0,0,24,24),seen=new Set()
+        for(let i=0;i<data.length;i+=4)seen.add((data[i]>>4)+','+(data[i+1]>>4)+','+(data[i+2]>>4))
+        return seen.size
       },
       // Give up sharpness, then shadows, before giving up smooth motion.
       pace(seconds) {
@@ -502,7 +525,8 @@
     const jolt=shaking?sin(clock*90)*shaking*22:0
     if(stage) {
       ctx.clearRect(0,0,w,h)
-      stage.render(jolt)
+      if(trial)stage.settle()
+      else stage.render(jolt)
     } else {
       ctx.fillStyle=recipe.background
       ctx.fillRect(0,0,w,h)
@@ -529,7 +553,7 @@
   }
   function frame(stamp) {
     raf=0
-    if(frozen||broken||!game)return
+    if(frozen||broken||trial||!game)return
     const dt=last?clamp((stamp-last)/1000,0,.05):0
     const passed=last?(stamp-last)/1000:0
     if(stage&&dt)stage.pace(passed)
@@ -611,6 +635,147 @@
     addEventListener('resize',resize)
   }
 
+  /* Play a new game before anyone else does. This runs about two minutes of it
+    as fast as the device can, pressing what is on the screen, and reports what
+    went wrong. It cannot judge if a game is fun or play it well. */
+  function test() {
+    const step=1/30,longest=100,total=170,replays=3
+    const faults=new Map(),crowded=new Map(),outside=new Map(),ends=[]
+    let time=0,started=0,wait=.6,drag=null,held=null,words=[],looked=0,blank=0,pressed=0,stopped=false
+    const seen=(map,key)=>map.set(key,(map.get(key)||0)+1)
+    const short=value=>'"'+value.replace(/\s+/g,' ').slice(0,40)+'"'
+    muted=true
+    cancelAnimationFrame(raf)
+    raf=0
+    trial={
+      targets:[],
+      fault(error,fatal) {
+        // Some games are one very long line, so quote the code as well.
+        const [,line,column]=/slop-game\.js:(\d+):(\d+)/.exec(error?.stack)||[]
+        const near=line?(lead+recipe.code).split('\n')[line-1]?.slice(max(0,column-41),+column+40).replaceAll('$slopTick();','').trim():''
+        const name=describe(error)+(near?' near: '+near:''),old=faults.get(name)
+        faults.set(name,{count:(old?.count||0)+1,at:old?.at??time,fatal:fatal||old?.fatal})
+      },
+      words(value,rows,x,y,size,align) {
+        if(!looked||ctx.globalAlpha<.6||!value.trim())return
+        const width=max(...rows.map(row=>ctx.measureText(row).width)),m=ctx.getTransform(),s=canvas.width/view.w*view.s
+        const left=align==='center'?x-width/2:align==='right'||align==='end'?x-width:x
+        // Rows are drawn around their middle. Ignore the space around letters.
+        const a=m.transformPoint(new DOMPoint(left,y-size*.36)),b=m.transformPoint(new DOMPoint(left+width,y+(rows.length-1)*size*1.28+size*.36))
+        const flat=p=>({x:p.x/s-view.x/view.s,y:p.y/s-view.y/view.s})
+        if(Math.abs(m.b)>.01)return
+        words.push({value,from:flat(a),to:flat(b)})
+      },
+      cover(x,y,w,h) {
+        if(!looked||ctx.globalAlpha<.8)return
+        const m=ctx.getTransform(),s=canvas.width/view.w*view.s
+        const a=m.transformPoint(new DOMPoint(x,y)),b=m.transformPoint(new DOMPoint(x+w,y+h))
+        const l=a.x/s-view.x/view.s,t=a.y/s-view.y/view.s,r=b.x/s-view.x/view.s,d=b.y/s-view.y/view.s
+        words=words.filter(o=>o.to.x<l||o.from.x>r||o.to.y<t||o.from.y>d)
+      }
+    }
+    function look() {
+      for(const [i,a] of words.entries()) {
+        if(a.from.x<-4||a.to.x>W+4||a.from.y<-4||a.to.y>H+4)seen(outside,short(a.value))
+        for(const b of words.slice(i+1)) {
+          const w=min(a.to.x,b.to.x)-max(a.from.x,b.from.x),h=min(a.to.y,b.to.y)-max(a.from.y,b.from.y)
+          const least=min((a.to.x-a.from.x)*(a.to.y-a.from.y),(b.to.x-b.from.x)*(b.to.y-b.from.y))
+          // The same words twice in one place are a shadow.
+          if(a.value!==b.value&&w>3&&h>3&&w*h>least*.2)seen(crowded,short(a.value)+' and '+short(b.value))
+        }
+      }
+      words=[]
+      try {
+        const colours=stage?stage.colours():9
+        blank=colours<3?blank+1:0
+      } catch(error) {crash(error)}
+    }
+    const send=(name,...args)=>{if(state==='play'&&!broken)return attempt(()=>game[name]?.(...args),true)}
+    function act() {
+      // Let go of whatever was held first, as a finger would.
+      if(held) {send('key',held,false);held=null}
+      if(drag) {const {x,y}=drag;drag=null;send('up',x,y)}
+      strikes=0
+      const roll=random(),shown=trial.targets.filter(o=>o.visible&&o.parent)
+      wait=.2+random()*.6
+      pressed++
+      if(buttons.length&&roll<.5) {
+        const [x,y,w,h]=buttons[Math.floor(random()*buttons.length)]
+        click={x:x+w/2,y:y+h/2}
+        return
+      }
+      let x=30+random()*300,y=110+random()*440
+      if(stage&&shown.length&&random()<.7)({x,y}=stage.kit.screen(shown[Math.floor(random()*shown.length)]))
+      if(roll>.88&&game.key) {
+        held=['left','right','space'][Math.floor(random()*3)]
+        send('key',held,true)
+        return
+      }
+      if(buttons.some(b=>inside(x,y,...b))) {click={x,y};return}
+      send('down',x,y)
+      if(roll>.7) {drag={x,y,vx:(random()-.5)*400,vy:(random()-.5)*400};return}
+      send('up',x,y)
+      send('tap',x,y)
+    }
+    function play() {
+      time+=step
+      if(state==='over') {
+        if(!ends[ends.length-1]||ends[ends.length-1].run!==started)ends.push({run:started,at:time-started,title:over.title})
+        if(overAt<1.2) {
+          advance(step)
+        } else if(ends.length>=replays)return false
+        else {drag=held=null;trial.targets=[];wait=.6;begin();started=time}
+      } else {
+        if(time-started>longest)return false
+        if(drag) {
+          drag.x=clamp(drag.x+drag.vx*step,8,W-8)
+          drag.y=clamp(drag.y+drag.vy*step,70,H-20)
+          send('move',drag.x,drag.y)
+        }
+        if((wait-=step)<=0)act()
+        attempt(()=>advance(step))
+      }
+      if(broken)return false
+      looked=round(time*30)%23===0
+      safely(paint)
+      settle(step)
+      if(looked&&!broken)look()
+      looked=0
+      return !broken&&time<total
+    }
+    function report() {
+      const lines=[],often=(map,label)=>{
+        const list=[...map].filter(([,n])=>n>5).sort((a,b)=>b[1]-a[1]).slice(0,3)
+        if(list.length)lines.push(label+' '+list.map(([key])=>key).join('; ')+'.')
+      }
+      for(const [name,{count,at,fatal}] of [...faults].slice(0,4))
+        lines.push((fatal?'The game stopped with this error ':'Error ')+'after '+round(at)+' seconds'+(count>1?', '+count+' times':'')+': '+name)
+      if(blank>3)lines.push('The 3D view looked empty, in one plain colour.')
+      if(ends.length)lines.push('It reached the end '+ends.length+' times, after '+ends.map(e=>round(e.at)).join(', ')+' seconds, showing '+short(ends[0].title)+'.')
+      if(!ends.length&&!broken)lines.push('Random play did not reach an end in '+round(time)+' seconds.')
+      if(ends.some(e=>e.at<6))lines.push('A round that ends within 6 seconds is probably unfair.')
+      often(crowded,'Text that seems to overlap:')
+      often(outside,'Text partly off the screen:')
+      if(!faults.size)lines.push('No errors.')
+      return {report:lines.join('\n').slice(0,900),errors:faults.size,stopped:broken,ends:ends.length,blank:blank>3,inputs:pressed}
+    }
+    begin()
+    // Messages keep their speed in a background tab, where timers don't.
+    const next=new MessageChannel()
+    next.port1.onmessage=()=>{
+      if(stopped)return
+      const until=performance.now()+24
+      while(performance.now()<until)if(!play()) {
+        stopped=true
+        const result=report()
+        broken=true
+        return post('tested',result)
+      }
+      next.port2.postMessage(0)
+    }
+    next.port2.postMessage(0)
+  }
+
   // Page objects a game has no use for. Its own local names may reuse them.
   const hidden=('window self globalThis document parent top frames opener location navigator history fetch XMLHttpRequest '+
     'WebSocket EventSource Worker SharedWorker RTCPeerConnection postMessage open close alert confirm prompt importScripts '+
@@ -635,12 +800,12 @@
     library.onerror=()=>crash(Error('Could not load the 3D library'))
     document.head.append(library)
   }
+  const key='slopCraft',lead=key+'(function(S,THREE,$slopTick,setTimeout,clearTimeout,'+hidden.join(',')+'){return (function(){'
   function start() {
     let make
-    const key='slopCraft'
     window[key]=run=>{make=run}
     const script=document.createElement('script')
-    script.textContent=key+'(function(S,THREE,$slopTick,setTimeout,clearTimeout,'+hidden.join(',')+'){return (function(){'+recipe.code+'\n})()})\n//# sourceURL=slop-game.js'
+    script.textContent=lead+recipe.code+'\n})()})\n//# sourceURL=slop-game.js'
     document.head.append(script)
     script.remove()
     delete window[key]
@@ -665,6 +830,8 @@
     if(type==='slop:build'&&typeof e.data.recipe?.code==='string') {
       e.stopImmediatePropagation()
       if(!recipe) {recipe=e.data.recipe;build()}
+    } else if(type==='slop:test') {
+      if(game&&!broken&&!trial)test()
     } else if(type==='slop:pause') {
       // The feed repeats this message. Only a change may interrupt a press.
       if(frozen===!!e.data.paused)return

@@ -18,6 +18,20 @@ A 3D game draws with [three.js](../public/games/studio/three.js) in a scene that
 Before publishing, the server parses the code, rejects syntax errors, unknown names and imports, and adds a limit to every loop. It cannot run the game or judge whether it is fun. While playing, the frame skips a step that throws and carries on, and stops a game that keeps failing. The code runs only in the browser, inside the [studio frame](../public/games/studio/crafted.js). That frame is sandboxed with an opaque origin. Its policy blocks `eval`, and it cannot read the page, cookies or the API. Treat a crafted game like a community game: it is public immediately, and one report hides it until review. If a player's game fails these checks, the model gets the reason and one chance to correct it, or to start again if there is nothing to correct. That second attempt has its own reservation. The reason and the rejected code are kept in storage as `games/<id>/v1/rejected.json`, without the player's words. No page serves that file. Failed attempts still cost money. Player requests pause after 24 failed attempts in a UTC day, and scheduled games after three.
 Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
 
+## How a new game is tested
+
+In the app, a new game or remix takes several steps, and **My games** shows which one it is on:
+
+1. The model [writes the game](../server/gen/craft.mjs), with two [finished games](../server/gen/examples.mjs) as examples of quality. It is saved as a private draft.
+2. The player's browser [plays the draft](../src/playtest.js) in a hidden studio frame. In a few seconds it runs up to about three minutes of play with random taps, drags and keys. It reports errors with their line, whether the game ends, text that overlaps or leaves the screen, and an empty 3D view.
+3. The model reviews the draft with that report and returns edits that fix and improve it.
+4. The browser tests the new version. If it still has errors, there is one more review.
+5. The best version is published. A game that stops or shows nothing in every version is not.
+
+A draft has no page or listing. Only its maker can review or publish it, for 24 hours. The browser remembers its ID, so a reload continues the work, but never the idea. A test cannot judge whether a game is fun, and random play rarely wins. Each review is a paid request of its own, and the whole game counts once towards the player's hourly limit.
+
+The app sends `{prompt, test: draftId}` with a new random ID, then `{draft: id, report, prompt}` for a review and `{publish: id}` at the end. `{draft: id}` alone reads a draft again. Without `test`, a request publishes the first version directly.
+
 ## Improve and remix
 
 Every game in the feed can be remixed, except games submitted from other sites, because Slop has no copy of their code. AI games can also be improved by their creators. Games made before 3D are rebuilt in 3D, unless the request asks to keep them 2D. For newer ones, the model returns [edits](../server/gen/edits.mjs) to the code instead of the whole game, so everything the request does not mention stays as it was. An edit that matches no passage, or more than one, fails like any other broken reply.
@@ -25,7 +39,7 @@ Every game in the feed can be remixed, except games submitted from other sites, 
 - **Improve** is for the player who made the game. The new version replaces the old one, and keeps its name, address, votes, plays and comments. Each version stays in storage, so its creator can undo one improvement at a time for free.
 - **Remix** is for everyone. It publishes a new game under the remixer's username and credits the original. Later changes to either game do not affect the other. For Slop's own games, including Slop Mix, the model sees only the title, category, description and controls. It builds a new game from that idea, in 3D unless the request asks for 2D.
 
-The model receives the player's text and the current game, without usernames. A larger game costs more to send, so each of these requests reserves its own maximum: at most $0.91 on the default OpenAI model. Actual usage is charged as usual. If the game is reported, undone or improved again while the model works, the improvement is discarded but its cost still counts.
+The model receives the player's text and the current game, without usernames. A larger game costs more to send, so each of these requests reserves its own maximum: at most $1.16 on the default OpenAI model. Actual usage is charged as usual. If the game is reported, undone or improved again while the model works, the improvement is discarded but its cost still counts.
 
 `POST /api/generation` accepts `{prompt}`, `{prompt, improve: id}`, `{prompt, remix: id}` or `{undo: id}`.
 
@@ -73,19 +87,19 @@ The reservations below are for new games.
 
 | Provider | Default model | Server key | Input / output | Reservation |
 | --- | --- | --- | ---: | ---: |
-| [`openai`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `gpt-6.3-astra` | `OPENAI_API_KEY` | $8 / $40 | $0.491072 |
-| [`anthropic`](https://platform.claude.com/docs/en/about-claude/pricing) | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` | $3 / $15 | $0.184152 |
-| [`bedrock`](https://aws.amazon.com/bedrock/pricing/) | `global.anthropic.claude-sonnet-4-6` | `AWS_BEARER_TOKEN_BEDROCK` | $3 / $15 | $0.184152 |
+| [`openai`](https://developers.openai.com/api/docs/models/gpt-6.3-astra) | `gpt-6.3-astra` | `OPENAI_API_KEY` | $8 / $40 | $0.742144 |
+| [`anthropic`](https://platform.claude.com/docs/en/about-claude/pricing) | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` | $3 / $15 | $0.278304 |
+| [`bedrock`](https://aws.amazon.com/bedrock/pricing/) | `global.anthropic.claude-sonnet-4-6` | `AWS_BEARER_TOKEN_BEDROCK` | $3 / $15 | $0.278304 |
 
-OpenAI uses medium reasoning effort for 2D arcade games and low for crafted games, so a complete game fits the three-minute deadline. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
+OpenAI uses medium reasoning effort for 2D arcade games and low for writing crafted games, so a complete game fits the four-minute deadline. Reviews of a new game use medium. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
 
 For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_AI_INPUT_USD_PER_MILLION` and `SLOP_AI_OUTPUT_USD_PER_MILLION`. Use positive upper bounds including premiums. Overrides cannot lower the default models' rates.
 
 ## Understand the spending guard
 
 - `SLOP_MONTHLY_USD` defaults to $250. Zero disables generation. The [ledger](../server/gen/budget.mjs) divides the limit across the calendar month, assigning spare cents to the earliest dates. The $31 example gives $1 per day in a 31-day month. Unused daily funds expire at midnight UTC. Both balances must cover a full reservation.
-- Slop budgets 16,384 input tokens for a new game, assuming one per request byte plus 4,096 for formatting. Improving or remixing budgets for the larger request. Output is capped at 9,000 tokens including reasoning. Requests omit cache writes.
-- Slop releases the unused reservation after charging verified usage, rounded up to a microdollar. For example, 1,000 input and 1,000 output tokens on the default OpenAI model cost $0.048, even for an invalid design. Timeouts, unknown usage and expired four-minute reservations count in full.
+- Slop budgets 32,768 input tokens for a new game, assuming one per request byte plus 4,096 for formatting. Improving or remixing budgets for the larger request. Output is capped at 12,000 tokens including reasoning. Requests omit cache writes.
+- Slop releases the unused reservation after charging verified usage, rounded up to a microdollar. For example, 1,000 input and 1,000 output tokens on the default OpenAI model cost $0.048, even for an invalid design. Timeouts, unknown usage and expired five-minute reservations count in full.
 - **Set independent provider spending controls.** Estimates cover one persistent SQLite database. Separate databases, restored balances, price changes, provider accounting, storage and taxes can affect your bill.
 
 ## Start and monitor

@@ -42,7 +42,7 @@ test('The default Astra request is inert until prepared, reserved and run exactl
   assert.equal(provider.provider, 'openai')
   assert.equal(provider.model, 'gpt-6.3-astra')
   const attempt = provider.prepare(input)
-  assert.equal(attempt.maxMicros, 16_384 * 8 + 9000 * 40)
+  assert.equal(attempt.maxMicros, 32_768 * 8 + 12_000 * 40)
   assert.equal(calls.length, 0)
   assert.ok(!JSON.stringify({ provider, attempt }).includes(credential))
   const first = attempt.run()
@@ -62,7 +62,7 @@ test('The default Astra request is inert until prepared, reserved and run exactl
   assert.equal(call.body.service_tier, 'default')
   assert.deepEqual(call.body.reasoning, { effort: 'medium' })
   assert.deepEqual(call.body.prompt_cache_options, { mode: 'explicit' })
-  assert.equal(call.body.max_output_tokens, 9000)
+  assert.equal(call.body.max_output_tokens, 12_000)
   assert.equal(call.body.store, false)
   assert.equal(call.body.input, input.brief)
   assert.deepEqual(call.body.text.format, { type: 'json_schema', name: 'slop_game', schema, strict: true })
@@ -82,7 +82,7 @@ test('Direct Claude and Bedrock use their own structured output envelopes and gl
   }))
   for (const env of [anthropic, { ...bedrock, AWS_REGION: 'eu-west-1' }]) {
     const attempt = job(env)
-    assert.equal(attempt.maxMicros, 16_384 * 3 + 9000 * 15)
+    assert.equal(attempt.maxMicros, 32_768 * 3 + 12_000 * 15)
     assert.deepEqual(await attempt.run(), { data: spec, costMicros: 1100 * 3 + 928 * 15, inputTokens: 1100, outputTokens: 928 })
   }
   const [direct, aws] = calls
@@ -93,7 +93,7 @@ test('Direct Claude and Bedrock use their own structured output envelopes and gl
   assert.equal(direct.body.inference_geo, 'global')
   assert.equal(direct.body.model, 'claude-sonnet-4-6')
   assert.equal(direct.body.messages[0].content, input.brief)
-  assert.equal(direct.body.max_tokens, 9000)
+  assert.equal(direct.body.max_tokens, 12_000)
   assert.equal(direct.body.output_config.format.type, 'json_schema')
   const shape = direct.body.output_config.format.schema
   assert.equal(shape.additionalProperties, false)
@@ -104,7 +104,7 @@ test('Direct Claude and Bedrock use their own structured output envelopes and gl
   assert.equal(aws.url, 'https://bedrock-runtime.eu-west-1.amazonaws.com/model/global.anthropic.claude-sonnet-4-6/converse')
   assert.equal(aws.headers.authorization, 'Bearer ' + credential)
   assert.equal(aws.body.messages[0].content[0].text, input.brief)
-  assert.equal(aws.body.inferenceConfig.maxTokens, 9000)
+  assert.equal(aws.body.inferenceConfig.maxTokens, 12_000)
   assert.equal(aws.body.serviceTier.type, 'default')
   assert.equal(aws.body.outputConfig.textFormat.type, 'json_schema')
   assert.deepEqual(JSON.parse(aws.body.outputConfig.textFormat.structure.jsonSchema.schema), shape)
@@ -145,7 +145,7 @@ test('Custom rates use integer fixed point and round up once per attempt', async
   local(t, () => Response.json(response({ model: 'custom', usage: { input_tokens: 27, output_tokens: 1 } })))
   const attempt = job({ ...openai, SLOP_AI_MODEL: 'custom',
     SLOP_AI_INPUT_USD_PER_MILLION: '0.15', SLOP_AI_OUTPUT_USD_PER_MILLION: '0.900001' })
-  assert.equal(attempt.maxMicros, 10558)
+  assert.equal(attempt.maxMicros, 15716)
   assert.equal((await attempt.run()).costMicros, 5)
 })
 
@@ -169,7 +169,7 @@ test('Unexpected pricing and missing, inconsistent or excessive usage fail close
     response({ usage: null }), response({ usage: {} }), response({ service_tier: 'fast' }),
     response({ model: 'unexpected' }), response({ error: { message: credential } }),
     ...[{ input_tokens: 0 }, { input_tokens: 1.5 }, { output_tokens: 0 }, { output_tokens: -1 }, { output_tokens: '9' },
-      { total_tokens: 110 }, { output_tokens: 9001 }, { input_tokens: 16385 },
+      { total_tokens: 110 }, { output_tokens: 12_001 }, { input_tokens: 32_769 },
       { input_tokens_details: { cache_write_tokens: 1 } }, { output_tokens_details: { reasoning_tokens: 11 } }]
       .map(fields => response({ usage: { ...usage, ...fields } })),
     { usage: { ...usage, cache_creation_input_tokens: 17 } },
@@ -214,7 +214,7 @@ test('Deadline aborts an in-flight request and consumes the attempt', async t =>
   }))
   let expire
   t.mock.method(globalThis, 'setTimeout', (callback, delay) => {
-    assert.ok(delay >= 120000 && delay < 240000)
+    assert.ok(delay >= 120000 && delay < 300000)
     expire = callback
     return 0
   })

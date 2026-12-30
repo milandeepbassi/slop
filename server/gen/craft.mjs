@@ -1,6 +1,7 @@
 import {parse} from './acorn.mjs'
 import {vectorContext} from './vector.mjs'
 import {threeNames} from './three-names.mjs'
+import {examples} from './examples.mjs'
 
 /*
  * Crafted games. A player asks for an idea and the model writes that game as
@@ -70,7 +71,10 @@ Compose a real place: ground, background scenery, and a clear focus filling the 
 
 Quality bar: text at least 13px with strong contrast, touch targets at least 44px, nothing overlapping or cut off, feedback for every action, varied content between replays. Ignore input while an animation would break the state.
 draw runs on every frame, including in the middle of a tween or S.after, and right after a button in it returns true. When a move takes time, change the turn, the phase and the data together once it ends, or have draw check that the item exists. For example, never raise the turn number before the next card has been dealt. Real time games start gently and get harder. Show progress, score or turns when they matter.
-Write compact code, normally 5000 to 11000 characters and never above 20000. No comments. Trace one full game in your head from start to S.finish, including the frames between turns, and fix every undefined name or missing item before answering.`
+Write compact code, normally 8000 to 16000 characters and never above 22000. No comments. Trace one full game in your head from start to S.finish, including the frames between turns, and fix every undefined name or missing item before answering.`
+
+// For a game written from nothing. Changes to a game have its own code to follow.
+export const newGameInstructions=craftInstructions+examples
 
 // Added to the instructions above when a player changes a published game.
 const changing=`
@@ -81,8 +85,8 @@ The view stays as it is, unless the request asks for the other. A game with no v
 If the current game has no code, rebuild its idea as one complete 3D game from the details given, with the request applied.
 Return the complete game in the schema, with all of its code. Never return a fragment, a diff or a placeholder for unchanged code. `
 export const changeInstructions=Object.freeze({
-  improve:craftInstructions+changing+'This is the creator improving their own game. Keep its subject, look and controls unless the request changes them. Update the description, controls and cover only where the change makes them wrong.',
-  remix:craftInstructions+changing+'This is another player making their own version. Keep what makes the original recognisable, and give the remix its own title and cover that show what is different.'
+  improve:newGameInstructions+changing+'This is the creator improving their own game. Keep its subject, look and controls unless the request changes them. Update the description, controls and cover only where the change makes them wrong.',
+  remix:newGameInstructions+changing+'This is another player making their own version. Keep what makes the original recognisable, and give the remix its own title and cover that show what is different.'
 })
 
 const fail=(reason,detail='')=>{throw Object.assign(new TypeError('Invalid crafted game: '+reason),{fault:reason,detail})}

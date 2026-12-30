@@ -2,7 +2,7 @@ import {invalid,text} from '../validation.mjs'
 
 // Only an idea belongs in the provider request. Use the normalized copy
 // for checks so pasted sign-in codes cannot hide behind invisible spaces.
-function playerText(input,label,empty) {
+export function playerText(input,label,empty) {
   const idea=text(input,label,240).replace(/\s+/gu,' ')
   const plain=idea.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u2060\ufeff]/gu,'')
   if(!plain.trim() || /^[\p{Cf}\p{M}\s]+$/u.test(plain))throw invalid(empty)

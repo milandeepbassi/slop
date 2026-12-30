@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto'
 import { createBudget } from './budget.mjs'
 import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
-import { changeBrief, houseIdea, playerBrief } from './player-idea.mjs'
-import { changeInstructions, craftGame, craftInstructions, craftSchema, describeCraft, isCrafted, sourceCode, storedCraft } from './craft.mjs'
-import { changedGame, correctRequest, editInstructions, editSchema, repairRequest } from './edits.mjs'
+import { changeBrief, houseIdea, playerBrief, playerText } from './player-idea.mjs'
+import { changeInstructions, craftGame, craftSchema, describeCraft, isCrafted, newGameInstructions, sourceCode, storedCraft } from './craft.mjs'
+import { changedGame, correctRequest, editInstructions, editSchema, repairRequest, reviewRequest } from './edits.mjs'
 import { mixGame } from '../../mix/index.mjs'
 import { ApiError, generatedMetadata, generatedRecord, isGeneratedId, titleKey } from '../validation.mjs'
 
@@ -14,6 +14,7 @@ const partKey = (id,n) => 'games/'+id+'/v1/code-'+n+'.json'
 const gameId = /^ai-[a-f0-9]{24}$/
 // Kept for the operator, because a rejected game has no page. The player's
 // words are left out.
+const claimedKey = id => 'games/'+id+'/v1/reviewed.json'
 const rejectedKey = id => 'games/'+id+'/v1/rejected.json'
 const partBytes = 15_000
 const maxParts = 6
@@ -29,6 +30,10 @@ const dayMs = 24*3600_000
 const promptFailures = 24
 // A second try has to finish while the player is still waiting for the first.
 const secondTryBefore = 110_000
+// A correction is short, so it may start later than a whole new game.
+const correctBefore = 180_000
+// A draft gets one review and, if that breaks something, one more.
+const draftReviews = 2
 const crashReason = 'Game crashed'
 // Error text can vary from run to run, so stop one game filling the queue.
 const openCrashes = 5
@@ -52,6 +57,7 @@ const promptError = code => Object.hasOwn(promptLimits,code)
     : code==='REFUSED' ? 'The AI turned that idea down. Try describing it another way.'
     : code==='FAILED' ? 'That game didn’t come out right, so it wasn’t published. Please try again.'
     : 'AI generation is unavailable right now. Please try again later.')
+const noDraft = () => new ApiError(404,'NO_DRAFT','That game is no longer waiting. Please make it again.')
 const notYours = () => new ApiError(403,'NOT_OWNER','Only the player who made this game can improve it. You can remix it instead.')
 const changed = () => new ApiError(409,'GAME_CHANGED','This game changed in the meantime, so nothing was replaced. Take another look before trying again.')
 const idForGame = () => 'ai-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
@@ -152,7 +158,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   // Players' games have an owner. Slop's own do not.
   async function ownGamesSince(time) {
     return db.prepare(`SELECT COUNT(*) AS made FROM generation_budget b LEFT JOIN game_owners o ON o.game_id=b.job_id
-      WHERE b.outcome='success' AND b.started_ms>=? AND o.game_id IS NULL`).bind(time).first('made')
+      WHERE b.outcome='success' AND b.started_ms>=? AND o.game_id IS NULL
+        AND EXISTS (SELECT 1 FROM ${await gamesTable()} g WHERE g.id=b.job_id)`).bind(time).first('made')
   }
 
   async function tick() {
@@ -176,7 +183,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(await ownGamesSince(dayStart)>(now()-dayStart)/dayMs*ownGamesDaily) return {state:'waiting'}
       let job
       try {
-        job=await prepare({schema:craftSchema,brief:playerBrief(houseIdea(seed)),instructions:craftInstructions,effort:'low'})
+        job=await prepare({schema:craftSchema,brief:playerBrief(houseIdea(seed)),instructions:newGameInstructions,effort:'low'})
       } catch {return {state:'unconfigured'}}
       return generate(job,ledger,crafted)
     }
@@ -331,7 +338,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     }
   }
 
-  async function prompt(input,profile,change=null) {
+  // `draftId` keeps the finished game as a draft for its maker's browser to play
+  // first, and returns that draft instead of a published ID. The browser picks
+  // the ID, so it can still find the draft after losing its connection.
+  async function prompt(input,profile,change=null,draftId=null) {
     if(!requests)throw promptError('DISABLED')
     const signIn=()=>new ApiError(401,'PROFILE_REQUIRED','Claim a username or sign in first.')
     if(!profile?.username || !profile.key)throw signIn()
@@ -348,19 +358,21 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       // A failed or rejected attempt never consumes a player's hourly slot.
       const owner=await db.prepare(`SELECT p.username, COUNT(b.job_id) AS made
         FROM profiles p LEFT JOIN game_owners o ON o.username=p.username
-        LEFT JOIN generation_budget b ON b.job_id=o.game_id AND b.outcome='success' AND b.finished_ms>?
+        LEFT JOIN generation_budget b ON b.job_id=o.game_id AND b.outcome='success' AND b.charged_micros>0 AND b.finished_ms>?
         WHERE p.username=? AND p.profile_key=? GROUP BY p.username`)
         .bind(checkedAt-3600_000,profile.username,profile.key).first()
       if(!owner)throw signIn()
       if(owner.made>=3)throw promptError('PLAYER_LIMIT')
-      const request=changing?.request ?? {schema:craftSchema,brief:description,instructions:craftInstructions,effort:'low'}
+      const request=changing?.request ?? {schema:craftSchema,brief:description,instructions:newGameInstructions,effort:'low'}
       const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
       // The conditional reserve excludes any publication in the preceding
       // cooldown. Never use an owner count older than that window.
       if(now()-checkedAt>=promptCooldown)throw promptError('BUSY')
-      let result=await generate(job,requests,crafted,owner.username,changing)
-      if(result.rejected && now()-checkedAt<secondTryBefore)
-        result=await secondTry(result,request,owner.username,changing)
+      if(draftId && await assets.get(fileKey(draftId)).catch(()=>null))throw noDraft()
+      const drafting=draftId ? {id:draftId,round:0} : null
+      let result=await generate(job,requests,crafted,owner.username,changing,drafting)
+      if(result.rejected)result=await secondTry(result,request,owner.username,changing,drafting,now()-checkedAt)
+      if(result.state==='draft')return result.draft
       if(result.state==='changed')throw changed()
       if(result.state==='published')return result.id
       throw promptError(result.rejected?.fault==='refused' ? 'REFUSED' : result.state.toUpperCase())
@@ -372,16 +384,76 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
 
   // One slip should not cost a player their game. Correct a game that is nearly
   // right, and ask again for anything else. This is a paid attempt of its own.
-  async function secondTry(first,request,username,changing) {
+  async function secondTry(first,request,username,changing,drafting,elapsed) {
     const {draft,...fault}=first.rejected
     // A change is checked against the current game, so only ask for it again.
     const fix=changing?.accept ? null : correctRequest(draft,fault)
+    if(elapsed>=(fix ? correctBefore : secondTryBefore))return first
     const shorter=['incomplete','length'].includes(fault.fault) ? '\nKeep the code under 12000 characters.' : ''
     let job
     try {job=await prepare(fix?.request ?? {...request,brief:request.brief+shorter})} catch {return first}
-    const result=await generate(job,corrections,crafted,username,fix ? {...changing,accept:fix.accept} : changing)
+    const result=await generate(job,corrections,crafted,username,fix ? {...changing,accept:fix.accept} : changing,drafting)
     // Nothing was spent if another player got in first.
-    return ['published','failed','changed','unconfirmed'].includes(result.state) ? result : first
+    return ['published','draft','failed','changed','unconfirmed'].includes(result.state) ? result : first
+  }
+
+  // A draft lives in storage only. It has no listing, so nobody can open it,
+  // and only its maker can review or publish it, within a day.
+  async function draftOf(id,profile) {
+    if(!requests)throw promptError('DISABLED')
+    try {
+      const {draft}=await readFile(fileKey(id))
+      if(draft?.owner===profile.username && now()-draft.made<dayMs)return {draft,recipe:await stored(id)}
+    } catch {}
+    throw noDraft()
+  }
+  const draftFor=async(id,profile)=>{
+    const {draft,recipe}=await draftOf(id,profile)
+    return {id,round:draft.round,recipe}
+  }
+
+  // Second pass over a draft, with what the test in the browser saw.
+  async function review(id,report,input,profile) {
+    const {draft,recipe}=await draftOf(id,profile)
+    const idea=input===undefined ? null : playerText(input,'Game idea','Describe your game idea.')
+    if(draft.round>=draftReviews)throw noDraft()
+    const {request,accept}=reviewRequest(recipe,report,idea)
+    const startedAt=now(),current=await requests.snapshot()
+    if(current.busy)throw promptError('BUSY')
+    if(current.day.failures>=promptFailures)throw promptError('PAUSED')
+    if(Date.parse(current.day.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
+    const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
+    // Each draft is reviewed once, however often it is asked for.
+    if(await assets.get(claimedKey(id)).catch(()=>null))throw noDraft()
+    await assets.put(claimedKey(id),JSON.stringify({id}),'application/json')
+    const changing={accept,...(draft.remixOf && {target:{game:{id:draft.remixOf,title:''}},kind:'remix'})}
+    const drafting={id:idForGame(),round:draft.round+1}
+    let result=await generate(job,corrections,crafted,profile.username,changing,drafting)
+    if(result.rejected && now()-startedAt<secondTryBefore) {
+      const again=await generate(await prepare(request),corrections,crafted,profile.username,changing,drafting)
+      if(again.state==='draft')result=again
+    }
+    if(result.state==='draft')return result.draft
+    throw promptError(result.state.toUpperCase())
+  }
+
+  // The draft was paid for when it was written, so this only lists it. It uses
+  // a free row of the ledger, which keeps one record for each published game.
+  async function publishDraft(id,profile) {
+    const {draft,recipe}=await draftOf(id,profile)
+    if(await store.generated(id))return id
+    const owner=await db.prepare('SELECT username FROM profiles WHERE username=? AND profile_key=?').bind(profile.username,profile.key).first()
+    if(!owner)throw new ApiError(401,'PROFILE_REQUIRED','Claim a username or sign in first.')
+    const hold=await corrections.reserve(1,id)
+    if(!hold.ok)throw promptError(hold.code)
+    let done
+    try {
+      const meta={id,...describeCraft({...recipe,title:await freeTitle(recipe.title)}),...(draft.remixOf && {remixOf:draft.remixOf})}
+      done=await store.publishGenerated(meta,plan=>corrections.publish(hold.id,0,plan,owner.username))
+    } catch {throw promptError('UNCONFIRMED')}
+    if(!done.ok)throw promptError('UNCONFIRMED')
+    if(!done.published)throw promptError('FAILED')
+    return id
   }
 
   // Two players can both ask for tarot. Number the later title instead of
@@ -404,9 +476,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     try {await assets.put(rejectedKey(id),JSON.stringify({id,reason,detail,message:String(fault.message).slice(0,300),code}),'application/json')} catch {}
   }
 
-  async function generate(job,funds,kind,username=null,changing=null) {
+  async function generate(job,funds,kind,username=null,changing=null,drafting=null) {
     const improved=changing?.kind==='improve' ? changing.target : null
-    const id=idForGame()
+    // A draft has its own ID, because its game gets a ledger row when published.
+    const id=idForGame(),fileId=drafting?.id ?? id
     const hold=await funds.reserve(job.maxMicros,id)
     if(!hold.ok) return {state:hold.code}
     let actualMicros=null, reason='provider', draft=null
@@ -421,13 +494,21 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(improved)accepted.title=improved.game.title
       else if(kind===crafted)accepted.title=await freeTitle(accepted.title,changing?.target?.game.title)
       const meta={id,...kind.describe(accepted),...(changing?.target && !improved && {remixOf:changing.target.game.id})}
-      const files=kind.files(id,accepted,improved && {previous:improved.files}).map(([key,body])=>[key,JSON.stringify(body)])
+      const files=kind.files(fileId,accepted,drafting ? {draft:{round:drafting.round,owner:username,made:now(),...(meta.remixOf && {remixOf:meta.remixOf})}}
+        : improved && {previous:improved.files}).map(([key,body])=>[key,JSON.stringify(body)])
       if(files.some(([,body])=>encoder.encode(body).length>16384)) throw Error('Game is too large')
       reason='storage'
       for(const [key,body] of files) {
         await assets.put(key,body,'application/json')
         const bytes=await assets.get(key)
         if(!bytes||new TextDecoder().decode(bytes)!==body) throw Error('Verification failed')
+      }
+      if(drafting) {
+        const paid=await funds.settle(hold.id,{success:true,actualMicros,games:0})
+        if(!paid.ok) return {state:'unconfirmed'}
+        // Counts towards its maker's hourly allowance. Reviews are part of it.
+        if(!drafting.round)await db.prepare('INSERT INTO game_owners(game_id,username) VALUES(?,?)').bind(id,username).run()
+        return {state:'draft',draft:{id:fileId,round:drafting.round,recipe:{...accepted}}}
       }
       reason='publish'
       let committed
@@ -480,5 +561,5 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       return {recipe,version}
     } catch {throw unavailable()}
   }
-  return {status,notePlay,tick,prompt,undo,recipe,crashed}
+  return {status,notePlay,tick,prompt,draftFor,review,publishDraft,undo,recipe,crashed}
 }

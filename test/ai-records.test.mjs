@@ -227,7 +227,7 @@ function local(t) {
     const ledger = createBudget(db, { now: () => clock, cooldownMs: 60000 });
     const publish = record => store.publishGenerated(record, plan => ledger.publish(record.id, 1200, plan));
     assert.ok((await ledger.reserve(25000, meta.id)).ok);
-    clock += 240000;
+    clock += 300000;
     assert.deepEqual(await publish(meta), { ok: false });
     assert.equal(await store.generated(meta.id), null);
     const expired = await ledger.snapshot();
