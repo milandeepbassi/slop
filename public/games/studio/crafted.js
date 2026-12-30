@@ -15,6 +15,7 @@
   let steps=0,clock=0,shaking=0,over=null,overAt=0
   let tweens=[],timers=[],motes=[],buttons=[],click=null,press=null
   let audio,master,stage
+  let slipped=false,failing=0,strikes=0
 
   function crash(error) {
     if(broken)return
@@ -27,6 +28,24 @@
     if(broken)return
     steps=0
     try {return run()} catch(error) {crash(error)}
+  }
+  // A game often reads something a moment before it exists, such as the next
+  // card while this one slides away. Skip that step and carry on. Give up when
+  // the game cannot recover, or was never able to draw.
+  function attempt(run,input=false) {
+    if(broken)return
+    steps=0
+    try {return run()} catch(error) {
+      if(state==='idle'||steps>loopBudget||(input&&++strikes>4))return crash(error)
+      if(!input&&!failing&&!slipped)console.warn('This game slipped:',error?.message||error)
+      slipped=true
+    }
+  }
+  function settle(seconds) {
+    // A finished game keeps showing its result.
+    failing=slipped&&state!=='over'?failing+min(seconds,.25):0
+    if(failing>1.5)crash(Error('The game kept failing'))
+    slipped=false
   }
   function tick() {if(++steps>loopBudget)throw Error('Loop limit')}
 
@@ -228,6 +247,13 @@
       capsule:(r=.3,l=1)=>new T.CapsuleGeometry(r,l,6,20),
       torus:(r=.5,t=.15)=>new T.TorusGeometry(r,t,14,40),
       gem:(r=.5)=>new T.OctahedronGeometry(r),
+      // A card's body, with the same round corners as the faces S.sign paints.
+      slab(w,h,d) {
+        const r=min(w,h)*.066,x=w/2,y=h/2,edge=new T.Shape()
+        edge.moveTo(r-x,-y).lineTo(x-r,-y).quadraticCurveTo(x,-y,x,r-y).lineTo(x,y-r).quadraticCurveTo(x,y,x-r,y)
+          .lineTo(r-x,y).quadraticCurveTo(-x,y,-x,y-r).lineTo(-x,r-y).quadraticCurveTo(-x,-y,r-x,-y)
+        return new T.ExtrudeGeometry(edge,{depth:d,bevelEnabled:false,curveSegments:6}).translate(0,0,-d/2)
+      },
       floor:(w=20,d=w)=>new T.PlaneGeometry(w,d).rotateX(-PI/2)
     }
     function shape(kind,size) {
@@ -295,7 +321,7 @@
       card(front,back,w=1.4,h=2,options={}) {
         const {fill='#fff8ea',backFill=recipe.accent,color=ink(fill),depth=.05}=options
         const card=place(new T.Group(),options)
-        api.mesh('box',[w,h,depth],fill,{parent:card,rough:.5})
+        api.mesh('slab',[w,h,depth],fill,{parent:card,rough:.5})
         const face={parent:card,z:depth/2+.006,fill,color}
         api.sign(front,w*.97,h*.97,face)
         api.sign(back,w*.97,h*.97,{...face,z:-face.z,ry:PI,fill:backFill,color:ink(backFill)})
@@ -399,7 +425,8 @@
   function reset() {
     tweens=[];timers=[];motes=[];buttons=[]
     click=press=over=null
-    clock=shaking=0
+    clock=shaking=failing=strikes=0
+    slipped=false
     safely(()=>{stage?.reset();game.start()})
   }
   function begin() {
@@ -480,7 +507,7 @@
     world()
     buttons=[]
     ctx.save()
-    game.draw()
+    attempt(()=>game.draw())
     ctx.restore()
     click=null
     world()
@@ -500,9 +527,12 @@
     raf=0
     if(frozen||broken||!game)return
     const dt=last?clamp((stamp-last)/1000,0,.05):0
-    if(stage&&dt)stage.pace((stamp-last)/1000)
+    const passed=last?(stamp-last)/1000:0
+    if(stage&&dt)stage.pace(passed)
     last=stamp
-    safely(()=>{advance(dt);paint()})
+    attempt(()=>advance(dt))
+    safely(paint)
+    settle(passed)
     if(!broken)raf=requestAnimationFrame(frame)
   }
   function playback() {
@@ -526,14 +556,14 @@
   const drop=()=>{
     const held=press
     press=null
-    if(held && !held.button && state==='play')safely(()=>game.up?.(held.x,held.y))
+    if(held && !held.button && state==='play')attempt(()=>game.up?.(held.x,held.y),true)
   }
   // A key let go while paused or outside the frame never sends its keyup.
   const keys=new Set()
   function release() {
     const held=[...keys]
     keys.clear()
-    if(state==='play')for(const name of held)safely(()=>game.key?.(name,false))
+    if(state==='play')for(const name of held)attempt(()=>game.key?.(name,false),true)
   }
   function listen() {
     addEventListener('pointerdown',e=>{
@@ -542,13 +572,13 @@
       press={id:e.pointerId,sx:e.clientX,sy:e.clientY,moved:false,state,...p,
         button:buttons.some(b=>inside(p.x,p.y,...b))}
       try {canvas.setPointerCapture(e.pointerId)} catch {}
-      if(state==='play'&&!press.button&&safely(()=>game.down?.(p.x,p.y))===true)window.SlopFeed?.claim(e.pointerId)
+      if(state==='play'&&!press.button&&attempt(()=>game.down?.(p.x,p.y),true)===true)window.SlopFeed?.claim(e.pointerId)
     })
     addEventListener('pointermove',e=>{
       if(!press||e.pointerId!==press.id)return
       Object.assign(press,point(e))
       if(Math.hypot(e.clientX-press.sx,e.clientY-press.sy)>11)press.moved=true
-      if(state==='play'&&press.state==='play'&&!press.button)safely(()=>game.move?.(press.x,press.y))
+      if(state==='play'&&press.state==='play'&&!press.button)attempt(()=>game.move?.(press.x,press.y),true)
     })
     addEventListener('pointerup',e=>{
       if(!press||e.pointerId!==press.id)return
@@ -557,8 +587,8 @@
       if(done.state!==state)return
       if(state==='play') {
         if(done.button) {if(!done.moved)click=done;return}
-        safely(()=>game.up?.(done.x,done.y))
-        if(!done.moved&&state==='play')safely(()=>game.tap?.(done.x,done.y))
+        attempt(()=>game.up?.(done.x,done.y),true)
+        if(!done.moved&&state==='play')attempt(()=>game.tap?.(done.x,done.y),true)
       } else if(!done.moved&&(state==='idle'||overAt>1.1))begin()
     })
     addEventListener('pointercancel',e=>{if(press?.id===e.pointerId)drop()})
@@ -571,7 +601,7 @@
       if(down&&e.repeat)return
       if(down)keys.add(name)
       else if(!keys.delete(name))return
-      if(state==='play')safely(()=>game.key?.(name,down))
+      if(state==='play')attempt(()=>game.key?.(name,down),true)
       else if(down&&name==='space'&&(state==='idle'||overAt>1.1))begin()
     })
     addEventListener('resize',resize)
