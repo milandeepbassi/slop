@@ -13,7 +13,7 @@ test.describe(name,()=>{
     const objects=new Map(),errors=[]
     let clock=Date.UTC(2028,0,1,8),reply=tarot
     const app=createArcade({port:0,dataDir:':memory:',generation:{
-      env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>clock,
+      env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>clock,
       makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:reply})})}),
       assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
     }})

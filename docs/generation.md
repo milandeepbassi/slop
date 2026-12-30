@@ -4,8 +4,8 @@ Studio can request new game designs in the background. **Model calls cost money 
 
 There are two kinds of AI game:
 
-- **Scheduled games** use Slop's own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three arcade stages. Slop rejects code, URLs and unknown fields.
-- **Player prompts** become [crafted games](../server/gen/craft.mjs). The model writes the rules and drawing code for that idea, so a tarot prompt can deal and turn cards. They are 3D unless the player asks for 2D.
+- **Scheduled games** start from Slop's own ideas, without any player text or activity. By default they are 3D crafted games, up to five a UTC day and spread across it. `SLOP_AI_SCHEDULED=2d` makes cheap 2D arcade games from a [design schema](../server/gen/design.mjs) instead, as often as the interval allows, and `SLOP_AI_SCHEDULED=off` makes none.
+- **Player prompts** also become [crafted games](../server/gen/craft.mjs). The model writes the rules and drawing code for that idea, so a tarot prompt can deal and turn cards. They are 3D unless the player asks for 2D.
 
 ## Player prompts
 
@@ -69,7 +69,7 @@ The reservations below are for new games.
 | [`anthropic`](https://platform.claude.com/docs/en/about-claude/pricing) | `claude-sonnet-4-6` | `ANTHROPIC_API_KEY` | $3 / $15 | $0.184152 |
 | [`bedrock`](https://aws.amazon.com/bedrock/pricing/) | `global.anthropic.claude-sonnet-4-6` | `AWS_BEARER_TOKEN_BEDROCK` | $3 / $15 | $0.184152 |
 
-OpenAI uses medium reasoning effort for scheduled games and low for player prompts, so a complete game fits the three-minute deadline. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
+OpenAI uses medium reasoning effort for 2D arcade games and low for crafted games, so a complete game fits the three-minute deadline. Both Claude options use global routing. Grant the [Bedrock bearer key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html) access to the global inference profile. Storage credentials are separate.
 
 For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_AI_INPUT_USD_PER_MILLION` and `SLOP_AI_OUTPUT_USD_PER_MILLION`. Use positive upper bounds including premiums. Overrides cannot lower the default models' rates.
 

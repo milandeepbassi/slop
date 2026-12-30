@@ -15,7 +15,7 @@ const better={...tarot,title:'Another Name',description:'Draw five cards for a l
 function simulation() {
   const sim={
     clock:Date.UTC(2028,0,1,12),runs:0,craft:()=>tarot,objects:new Map(),schedule:false,
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'31'},
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'31'},
     now:()=>sim.clock,
     assets:{
       // Like the live bucket, refuse to replace a stored file.
