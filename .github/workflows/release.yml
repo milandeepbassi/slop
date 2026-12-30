@@ -90,7 +90,7 @@ jobs:
           DATA_REFERENCE: ${{ secrets.PUBLISH_DATA }}
         run: |
           cd "$RUNNER_TEMP/host"
-          node build.mjs >"$RUNNER_TEMP/package.log" 2>&1 || { echo "Production build failed."; exit 1; }
+          node build.mjs >"$RUNNER_TEMP/package.log" 2>&1 || { echo "Production build failed."; node "$GITHUB_WORKSPACE/.github/seal-log.mjs" "$RUNNER_TEMP/package.log"; exit 1; }
       - name: Ensure main has not advanced
         env:
           GH_TOKEN: ${{ github.token }}
