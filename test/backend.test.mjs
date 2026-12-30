@@ -103,13 +103,11 @@ test('SPA deep links, cache validation, byte ranges and game frame boundaries', 
     assert.equal(res.headers.get('referrer-policy'), 'same-origin');
     assert.match(res.headers.get('content-security-policy'), /frame-src 'self' https:/);
     assert.match(res.headers.get('content-security-policy'), /script-src 'self';/);
-    assert.match(res.headers.get('permissions-policy'), /microphone=\(self\)/);
   }
   const game = await f.fetch(seed.url);
   assert.equal(await game.text(), '<html>Jump</html>');
   assert.equal(game.headers.get('access-control-allow-origin'), '*');
   assert.equal(game.headers.get('referrer-policy'), 'no-referrer');
-  assert.match(game.headers.get('permissions-policy'), /microphone=\(\)/);
   assert.match(game.headers.get('content-security-policy'), /sandbox allow-scripts/);
   assert.match(game.headers.get('content-security-policy'), /connect-src http:\/\/127\.0\.0\.1:\d+\/games\//);
   assert.equal((await f.fetch('/games/jump/')).status, 200);

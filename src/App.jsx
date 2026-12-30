@@ -10,12 +10,13 @@ import Feed from './Feed.jsx'
 import Library from './Library.jsx'
 import {useProfile} from './Profile.jsx'
 import GameDialogs from './GameDialogs.jsx'
+import {usePlayers} from './usePlayers.js'
 import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
 import Submit from './Submit.jsx'
 import {CreateDialog, GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
 import {HomeScreenCard, HomeScreenSteps, useHomeScreen} from './HomeScreen.jsx'
-import Match, {Invite} from './Match.jsx'
+import Match, {Invite, MatchCard} from './Match.jsx'
 import {matchId, matchPath, rememberMatch, twoPlayer} from './matches.js'
 
 const initial = routeFrom(location.pathname, location.search)
@@ -68,6 +69,9 @@ export default function App() {
     setNotice({ text, icon })
     noticeTimer.current = setTimeout(() => setNotice(null),2500)
   },[])
+  const players=usePlayers(hydrated)
+  // Already looking at that match, so there's no news to give.
+  useEffect(()=>{if(players.found && players.found.id===invite.id)players.clearFound()},[players.found,players.clearFound,invite.id])
   const {mixState,toggle:reactTo,onComments}=useReactions({current,setGames,updated,pending,hydrated,notify})
   const game = mixGame(current,mixState[current]) || games.find(x => x.id === current) || games[0]
   const feed = useFeed(games,game?.id,recents,mixState)
@@ -193,6 +197,14 @@ export default function App() {
     setTarget(0)
     setInvite({id,gameId,created})
   }
+  // Somebody else may take the offered seat first. Then this opens a new search.
+  async function acceptMatch(gameId) {
+    try {
+      const {match}=await post('/matches',{gameId,search:true})
+      players.accepted(gameId)
+      visitMatch(gameId,match.id,match)
+    } catch(e) { notify(e.message,AlertTriangle) }
+  }
   function leaveMatch(){
     if(history.state?.friend)history.back()
     else move(game.id)
@@ -252,11 +264,6 @@ export default function App() {
     setModal(null)
     history.replaceState({},'','/me')
   }
-  // iOS mutes Web Audio in silent mode unless the page plays as media. That can
-  // stop the player's own music, so only ask for it while sound is on.
-  useEffect(() => {
-    if (navigator.audioSession) navigator.audioSession.type = muted ? 'auto' : 'playback'
-  },[muted])
   function changeSound() {
     write('muted',!muted)
     setMuted(!muted)
@@ -303,6 +310,12 @@ export default function App() {
   // Without AI generation there's only one way to add a game.
   const create=budget===null ? null : ()=>open('create')
   const homeScreen=useHomeScreen(open)
+  const twoPlayers=id=>games.find(g=>g.id===id && twoPlayer(g))
+  const foundGame=players.found && players.found.id!==invite.id && twoPlayers(players.found.gameId)
+  const waitingGame=!homeScreen.playing && players.waiting.map(w=>twoPlayers(w.gameId)).find(Boolean)
+  const matchCard=foundGame ? <MatchCard key={players.found.id} game={foundGame} found dismiss={players.clearFound}
+    accept={()=>{players.clearFound();visitMatch(foundGame.id,players.found.id)}}/> :
+    waitingGame && !invite.id && page==='feed' ? <MatchCard key={waitingGame.id} game={waitingGame} dismiss={players.decline} accept={()=>acceptMatch(waitingGame.id)}/> : null
   const NoticeIcon = notice?.icon
   const inviteDialog=game && modal==='invite' && twoPlayer(game) &&
     <Invite {...{game,hydrated,visitMatch}} close={closeModal}/>
@@ -310,13 +323,14 @@ export default function App() {
     <Match key={invite.id} {...{game,hydrated,muted,changeSound,recordPlay}} id={invite.id} created={invite.created}
       back={leaveMatch} again={()=>open('invite')} dialog={!!modal}/>
     {inviteDialog}
+    {!modal && matchCard}
   </>
   return <>
-    <TopBar page={page} change={navigate} submit={() => submit()} create={create}/>
+    <TopBar page={page} change={navigate} submit={() => submit()} create={create} online={players.online}/>
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
     : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
     : <>
-      {game && <Feed games={feed} {...{game,move,muted,changeSound,score,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]}
+      {game && <Feed games={feed} {...{game,move,muted,changeSound,score,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]} online={players.online}
         swiped={homeScreen.swiped} recordPlay={id=>{recordPlay(id);homeScreen.played()}}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
@@ -332,7 +346,8 @@ export default function App() {
     {game && modal && !['submit','create','homescreen','comments','budget','prompt','invite'].includes(modal) && <GameDialogs key={modal} {...{game,games,play,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
     {readyGame && !modal && !notice && games.some(g=>g.id===readyGame.game.id) &&
       <GameReady {...readyGame} play={move} dismiss={()=>setReadyGame(null)}/>}
-    {homeScreen.asking && game && page==='feed' && !modal && !notice && !readyGame && <HomeScreenCard {...homeScreen}/>}
+    {!modal && !notice && !readyGame && matchCard}
+    {homeScreen.asking && game && page==='feed' && !modal && !notice && !readyGame && !matchCard && <HomeScreenCard {...homeScreen}/>}
     {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
   </>
 }

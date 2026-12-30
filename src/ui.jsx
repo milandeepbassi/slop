@@ -33,7 +33,12 @@ export function Avatar({ kind = 'player', color, className = '' }) {
   </svg>
 }
 
-export function TopBar({ page, change, submit, create }) {
+// One person is only you, so the count starts at two.
+export function Swiping({ online }) {
+  return online > 1 ? <span className="swiping"><i/>{online.toLocaleString('en')} people swiping</span> : null
+}
+
+export function TopBar({ page, change, submit, create, online }) {
   const tabs = [['feed', 'Feed', Gamepad2], ['explore','Explore',Compass], ['saved','Saved',Bookmark]]
   return <>
     <header className="top">
@@ -42,6 +47,7 @@ export function TopBar({ page, change, submit, create }) {
         <button key={id} onClick={() => change(id)} aria-current={page === id ? 'page' : undefined}><Icon size={20}/>{label}</button>
       )}</nav>
       <div className="top-end">
+        <Swiping online={online}/>
         <button onClick={create || submit} className="primary submit"><Plus size={19} strokeWidth={2.6}/>{create ? 'Make a game' : 'Submit game'}</button>
         <button onClick={() => change('me')} className="account" aria-label="Your profile" aria-current={page === 'me' ? 'page' : undefined}><Avatar/></button>
       </div>

@@ -60,7 +60,7 @@ export function useHomeScreen(open) {
     } catch { /* The browser withdrew its prompt. The card stays snoozed. */ }
   }
   return {
-    asking, add, dismiss,
+    asking, playing, add, dismiss,
     swiped:()=>{setPlaying(false);setSwipes(n=>n+1)},
     // Starting a game puts the card away for the rest of this visit.
     played:()=>{setPlaying(true);if(asking)setDone(true)},

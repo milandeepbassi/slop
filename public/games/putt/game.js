@@ -419,7 +419,7 @@
   }
 
   function player(seat) {
-    return match.seat === seat ? 'You' : match.seat ? 'Friend' : 'Player ' + seat
+    return match.seat === seat ? 'You' : match.seat ? 'Rival' : 'Player ' + seat
   }
   function shotNumber() {
     const {strokes, limit} = match.state
