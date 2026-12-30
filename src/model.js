@@ -1,12 +1,14 @@
 export function routeFrom(path, query = '') {
   const match = /^\/g\/([\w-]{1,80})\/?$/.exec(path)
-  const values = new URLSearchParams(query).getAll('beat')
+  const params = new URLSearchParams(query)
+  const values = params.getAll('beat')
+  const invites=params.getAll('match')
+  const invite=match && invites.length===1 && /^[a-f0-9]{32}$/.test(invites[0]) ? invites[0] : ''
   const score = values.length===1 && /^[1-9]\d{0,11}$/.test(values[0]) ? Number(values[0]) : 0
   const page = ['/explore', '/saved', '/me'].includes(path) ? path.slice(1) : 'feed'
   return {
     page, id: match?.[1], modal: path === '/submit' ? 'submit' : null,
-    target: match && Number.isSafeInteger(score) && score > 0 && score < 1e12 ? score : 0,
-    mix:path==='/mix',
+    invite, target: match && !invite && Number.isSafeInteger(score) && score > 0 && score < 1e12 ? score : 0,
     missing: !match && page === 'feed' && !['/', '/submit','/mix'].includes(path),
   }
 }

@@ -6,11 +6,14 @@ import { matchesETag } from './static.mjs';
 import { posterPath, posterResponse } from './gen/poster-response.mjs';
 import { digest, randomToken } from './store.mjs';
 import { commentHours, commentMinutes, commentRequest, commentReviewPath } from './community.mjs';
+import { matchBodyBytes, matchHours, matchMinutes, matchRequest } from './matches.mjs';
+import * as putt from '../public/games/putt/rules.mjs';
 import { ApiError, communityReportLimit, invalid, decision, gameURL, report, stateChanges, submission, token } from './validation.mjs';
 
 const MAX_BODY = 16 * 1024;
 const MINUTE = 60_000;
 const decoder = new TextDecoder('utf-8', { fatal: true });
+const matchRules = { putt };
 
 function rateLimiter() {
   const counters = new Map();
@@ -36,8 +39,8 @@ function rateLimiter() {
   };
 }
 
-async function jsonBody(req, allowCover = false) {
-  const limit = MAX_BODY + (allowCover ? maxCoverField : 0);
+async function jsonBody(req, allowCover = false, maxBody = MAX_BODY) {
+  const limit = maxBody + (allowCover ? maxCoverField : 0);
   const tooLarge = () => new ApiError(413, 'BODY_TOO_LARGE', 'Request body is too large.');
   if (Number(req.headers['content-length']) > limit) throw tooLarge();
   if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
@@ -57,8 +60,8 @@ async function jsonBody(req, allowCover = false) {
     throw invalid('Send valid JSON.');
   }
   if (parsed === null || Array.isArray(parsed) || typeof parsed !== 'object') throw invalid('Send a JSON object.');
-  if (allowCover && length > MAX_BODY &&
-      (typeof parsed.coverData !== 'string' || length - Buffer.byteLength(parsed.coverData) > MAX_BODY)) throw tooLarge();
+  if (allowCover && length > maxBody &&
+      (typeof parsed.coverData !== 'string' || length - Buffer.byteLength(parsed.coverData) > maxBody)) throw tooLarge();
   return parsed;
 }
 
@@ -121,6 +124,15 @@ export function createAPI(store, { adminKey, trustProxy, studio, edition }) {
       return res.writeHead(image.status, image.headers).end(image.body);
     }
     const browser = () => browserHash(req, res, origin.protocol === 'https:');
+    if (path.startsWith('/api/matches')) {
+      const charge = group => Object.hasOwn(matchMinutes, group)
+        ? consume(ip, group, matchMinutes[group])
+        : consume(ip, group, matchHours[group], 60 * MINUTE);
+      return sendJSON(res, ...await matchRequest({
+        method, path, browser, charge, db: store.generationDb, rules: matchRules,
+        readBody: () => jsonBody(req, false, matchBodyBytes),
+      }));
+    }
     const profile=accountSession(store.generationDb,headers.cookie,origin.protocol==='https:');
     const profileLimit=action=>consume(ip,action,accountHourly[action],60*MINUTE);
     if(path.startsWith('/api/profile')){

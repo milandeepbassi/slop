@@ -1,4 +1,4 @@
-/* Pocket Putt — small, offline, top-down mini golf. Model units are metres. */
+/* Pocket Putt — top-down mini golf. Model units are metres. */
 (() => {
   'use strict'
   const play = document.getElementById('play')
@@ -11,8 +11,10 @@
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
   const mix = (a, b, t) => a + (b - a) * t
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const duel = new URLSearchParams(location.search).get('duel') === '1'
+  const host = duel ? new URL(location.href).origin : '*'
   const send = (type, extra = {}) => {
-    if (window.parent !== window) window.parent.postMessage({type:'slop:' + type, ...extra}, '*')
+    if (window.parent !== window) window.parent.postMessage({type:'slop:' + type, ...extra}, host)
   }
   const ink = '#0a4050', paper = '#fffdf0', coral = '#ff4937'
   const face = 'ui-rounded,"Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif'
@@ -32,7 +34,13 @@
   let runStarted = false, next = null, lastHole = null, sunkAt = 0
   let tip = '', tipUntil = 0, trail = [], sparks = [], glitter = [], foam = []
   let roundBest = 0
+  let match = null, pending = false, replay = null, actor = 1, flightFrames = 0
   const kit = ['#fff240','#ff4556','#ffffff','#0ad699','#ff9355','#5894fa']
+
+  function canPutt() {
+    return !duel || (!!match && !pending && !replay && match.seat !== 0 &&
+      match.seat === match.turn && match.winner === null)
+  }
 
   // The projection matches the orthographic cameras used for the island models.
   function project(x, y, z = 0) {
@@ -198,6 +206,7 @@
   }
 
   function resize() {
+    if (!course) return
     W = Math.max(1, window.innerWidth)
     H = Math.max(1, window.innerHeight)
     dpr = clamp(window.devicePixelRatio || 1, 1, 2.15)
@@ -210,7 +219,13 @@
     headerY = Math.max(62, Math.min(H * .115, 64 + (H - 540) * .10)) + 16 * unit
     hintY = H - Math.max(115 + 19*unit, H * .17)
     if (H < 460) {headerY = H * .15; hintY = H * .80}
-    const top = headerY + 27 * unit, bottom = hintY - 23 * unit
+    if (duel) {
+      unit = Math.min(Math.max(1, W - 16) / 320, clamp(Math.min(W / 364, (H - 135) / 465), .82, 1.35))
+      const margin = clamp((H - 560) * .11, 7, 42)
+      headerY = 66 + margin + 27 * unit
+      hintY = H - 68 - margin - 17 * unit
+    }
+    const top = headerY + (duel ? 34 : 27) * unit, bottom = hintY - 23 * unit
     cx = W * .492
     cy = (top + bottom) / 2 + 4 * unit
     s = Math.max(1, Math.min(W * 1.114 / camera.w, (bottom - top) / (camera.h * .82)))
@@ -229,7 +244,7 @@
       const t = reduced ? 0 : time
       const size = 38 * unit
       const x = W * .895 + Math.sin(.47 * t) * 9 * unit
-      const y = headerY + 30 * unit + Math.sin(.74 * t) * 6 * unit
+      const y = headerY + (duel ? 55 : 30) * unit + Math.sin(.74 * t) * 6 * unit
       ctx.save()
       ctx.translate(x,y)
       ellipse(ctx,2*unit,8*unit,size*.38,size*.23,'#07648443',-.37)
@@ -288,26 +303,32 @@
     g.restore()
   }
 
-  function drawBall() {
-    if (mode === 'end' && lastHole?.made) return
-    const p = mode === 'sunk' && lastHole?.made ? clamp((time - sunkAt) * 5, 0, 1) : 0
+  function drawBall(b = ball, seat = actor) {
+    const active = b === ball
+    if ((mode === 'end' && lastHole?.made) || (b.sunk && (!active || mode === 'rest'))) return
+    const p = active && mode === 'sunk' && lastHole?.made ? clamp((time - sunkAt) * 5, 0, 1) : 0
     if (p === 1) return
-    const [x,y] = project(mix(ball.x,course.cup[0],p),mix(ball.y,course.cup[1],p),R*(1-p))
+    const [x,y] = project(mix(b.x,course.cup[0],p),mix(b.y,course.cup[1],p),R*(1-p))
     const r = R * s * (1-p)
-    if (mode === 'rest' && !input && !keyAiming) {
+    if (active && mode === 'rest' && !input && !keyAiming && canPutt()) {
       const fade = reduced ? .6 : (.83 * time) % 1
       ring(ctx,x,y+r*.41,r * (1.58 + fade * 1.4), camera.k,'rgba(255,255,255,' + (.69*(1-fade)) + ')',2*unit)
       ring(ctx,x,y+r*.41,r * 1.5,camera.k,'#fffef5d0',1.45*unit)
     }
     const shadow = radial(ctx,x+r*.25,y+r*.62,r*1.55,[[0,'#174537b0'],[.63,'#17453743'],[1,'#17453700']])
     ellipse(ctx,x+r*.25,y+r*.62,r*1.5,r*1.15,shadow)
-    const shine = radial(ctx,x-.31*r,y-.53*r,r*1.58,[[0,'#fff'],[.45,'#fffeef'],[.76,'#e2edf4'],[.94,'#a8c0d9'],[1,'#7799ab']])
+    sphere(x,y,r,seat,b.distance || 0)
+  }
+  function sphere(x,y,r,seat,distance) {
+    const shine = radial(ctx,x-.31*r,y-.53*r,r*1.58,seat === 2 ?
+      [[0,'#fff0e4'],[.39,'#ff7e65'],[.66,'#ff453b'],[.89,'#d5263f'],[1,'#9e1940']] :
+      [[0,'#fff'],[.45,'#fffeef'],[.76,'#e2edf4'],[.94,'#a8c0d9'],[1,'#7799ab']])
     ellipse(ctx,x,y,r,r,shine)
     ring(ctx,x,y,r,1,'#2a6b6a4a',.7*unit)
     // Surface dimples roll across the lit hemisphere at the actual ball speed.
     for (let row=-2; row<=2; row++) {
       for (let j=0;j<10;j++) {
-        const a = j*twoPi/10 + row*.27 + ball.distance/R
+        const a = j*twoPi/10 + row*.27 + distance/R
         const h = Math.sin(row*.45), k = Math.cos(row*.45)
         if (Math.cos(a)<0) continue
         const u = Math.sin(a)*k
@@ -328,9 +349,9 @@
       }
       return
     }
-    if (mode !== 'rest') return
+    if (mode !== 'rest' || !canPutt()) return
     if (!input && !keyAiming) {
-      if (strokes || level) return
+      if (duel || strokes || level) return
       for (let i=0;i<8;i++) {
         const pulse = reduced ? 0 : (time*.7)%1
         const d = .68 + (i+pulse)*.26
@@ -397,7 +418,84 @@
     }
   }
 
+  function player(seat) {
+    return match.seat === seat ? 'You' : match.seat ? 'Friend' : 'Player ' + seat
+  }
+  function shotNumber() {
+    const {strokes, limit} = match.state
+    return replay ? replay.stroke : Math.min(limit, strokes[actor-1] + (match.turn ? 1 : 0))
+  }
+  function turnHeader() {
+    const u = unit, x = W / 2, y = headerY
+    const {hole, holes, points, limit} = match.state
+    ctx.save()
+    ctx.shadowColor='#006f9170';ctx.shadowBlur=9*dpr*u;ctx.shadowOffsetY=3.5*dpr*u
+    pill(ctx,x-160*u,y-27*u,320*u,54*u,paper)
+    ctx.restore()
+    for (const seat of [1, 2]) {
+      const mid = x + (seat === 1 ? -104 : 104) * u
+      if (seat === actor && (replay || match.turn)) {
+        pill(ctx,mid-52*u,y-23*u,104*u,46*u,seat === 1 ? '#c8f1f5' : '#ffe1d3')
+      }
+      sphere(mid-32*u,y,9.5*u,seat,0)
+      label(player(seat),mid+12*u,y-8*u,14*u)
+      const before = mode === 'flight' && replay?.won === seat ? 1 : 0
+      const won = points[seat-1] - before
+      label(won + (won === 1 ? ' hole' : ' holes'),mid+12*u,y+9*u,12*u,'#296174',750)
+    }
+    flag(ctx,x-23*u,y-.5*u,u*9.5,true)
+    label(((replay?.hole ?? hole)+1) + ' / ' + holes.length,x+7*u,y-8*u,14.6*u)
+    label(!match.turn && !replay ? 'Final' : 'Putt '+shotNumber()+'/'+(replay?.limit ?? limit),x,y+9*u,12*u,'#296174',750)
+  }
+  function turnHint() {
+    const {last, limit} = match.state
+    if (replay && mode === 'flight') return replay.seat === match.seat ? 'Your putt' : player(replay.seat) + '’s putt'
+    if (pending) return 'Sending putt…'
+    if (last?.won != null && (replay || time < tipUntil || !match.turn)) {
+      if (last.won === 0) return 'Hole tied'
+      const closest = !last.balls.some(b => b.sunk)
+      return player(last.won) + ' won the hole' + (closest ? ' · Closest to the cup' : '!')
+    }
+    if (last?.seat === 1 && last.balls[0].sunk) {
+      if (match.seat === 2) return 'Sink this to tie the hole'
+      return player(1) + (last.stroke === 1 ? ' got a hole in one!' : ' sank it in ' + last.stroke)
+    }
+    if (shotNumber() === limit) return 'Final putt · Closest to the cup wins'
+    if (reduced && last && time < tipUntil) {
+      const b = last.balls[last.seat-1]
+      const d = Math.hypot(b.x-course.cup[0], b.y-course.cup[1]).toFixed(1)
+      return player(last.seat) + ' finished ' + d + ' m from the cup'
+    }
+    if (!canPutt()) return 'Fewer putts win the hole'
+    if (!strokes) return 'Tap a spot or hold to aim'
+    return course.title + '  ·  ' + Math.hypot(ball.x-course.cup[0], ball.y-course.cup[1]).toFixed(1) + ' m to cup'
+  }
   function hud() {
+    const u = unit
+    if (duel) turnHeader()
+    else soloHeader()
+    if (mode === 'end') return
+    const rightPad = duel ? 0 : Math.min(64,W*.19)
+    const center=Math.min(W*.5, W-rightPad-115*u)
+    if (input || keyAiming) {
+      pill(ctx, center-106*u, hintY-17*u,212*u,34*u,'#073b4be8')
+      const p = power / Putting.maximum
+      label('Power',center-72*u,hintY,13*u,paper)
+      pill(ctx,center-41*u,hintY-4*u,108*u,8*u,'#ffffff34')
+      pill(ctx,center-41*u,hintY-4*u,Math.max(3,108*p)*u,8*u,p>.74?'#ff8c47':'#ffe551')
+      label(Math.round(100*p)+'%',center+85*u,hintY,11*u,paper,800)
+    } else if (duel || mode === 'rest') {
+      const defaultTip = !strokes && (level===0 || time<tipUntil)
+      const text = duel ? turnHint() : time<tipUntil && tip ? tip : defaultTip ? hints[level] : course.title + '   ·   ' + score.toLocaleString() + ' pts'
+      ctx.font = '800 '+(13.8*u)+'px '+face
+      const width = Math.min(W-rightPad-8, ctx.measureText(text).width+34*u)
+      const mid=Math.min(W/2,W-rightPad-width/2)
+      pill(ctx,mid-width/2,hintY-16.5*u,width,33*u,'#073949d8')
+      const size = Math.min(13.8*u, (width-18) * 13.8*u/ctx.measureText(text).width)
+      label(text,mid,hintY-.1*u,size,paper,800)
+    }
+  }
+  function soloHeader() {
     const u = unit, x = W*.5, y = headerY, hw = 236*u, hh = 39*u
     ctx.save()
     ctx.shadowColor='#006f9170'; ctx.shadowBlur=9*dpr*u; ctx.shadowOffsetY=3.5*dpr*u
@@ -432,27 +530,6 @@
       label('9 holes · '+total+' shots',ox,oy+1*u,15*u,paper,750)
       label('Best this session  '+roundBest.toLocaleString(),ox,oy+24*u,12*u,'#9bdfdc',650)
       retry.style.top = (oy + 45*u) + 'px'
-      return
-    }
-
-    const rightPad=Math.min(64,W*.19)
-    const center=Math.min(W*.5, W-rightPad-115*u)
-    if (input || keyAiming) {
-      pill(ctx, center-106*u, hintY-17*u,212*u,34*u,'#073b4be8')
-      const p = power / Putting.maximum
-      label('Power',center-72*u,hintY,13*u,paper)
-      pill(ctx,center-41*u,hintY-4*u,108*u,8*u,'#ffffff34')
-      pill(ctx,center-41*u,hintY-4*u,Math.max(3,108*p)*u,8*u,p>.74?'#ff8c47':'#ffe551')
-      label(Math.round(100*p)+'%',center+85*u,hintY,11*u,paper,800)
-    } else if (mode === 'rest') {
-      const defaultTip = !strokes && (level===0 || time<tipUntil)
-      const text = time<tipUntil && tip ? tip : defaultTip ? hints[level] : course.title + '   ·   ' + score.toLocaleString() + ' pts'
-      ctx.font = '800 '+(13.8*u)+'px '+face
-      const width = Math.min(W-rightPad-8, ctx.measureText(text).width+34*u)
-      const mid=Math.min(W/2,W-rightPad-width/2)
-      pill(ctx,mid-width/2,hintY-16.5*u,width,33*u,'#073949d8')
-      const size = Math.min(13.8*u, (width-18) * 13.8*u/ctx.measureText(text).width)
-      label(text,mid,hintY-.1*u,size,paper,800)
     }
   }
   function draw() {
@@ -460,6 +537,13 @@
     ctx.clearRect(0,0,W,H)
     water()
     const [x,y] = project(...course.cup)
+    if (duel) {
+      const other = (replay || match.state).balls[2-actor]
+      ctx.save()
+      if (input || keyAiming) ctx.globalAlpha = .6
+      drawBall(other, 3-actor)
+      ctx.restore()
+    }
     path()
     flag(ctx,x,y,s*.97)
     drawBall()
@@ -510,38 +594,117 @@
     ball=Putting.shoot(...course.tee,0,0)
     defaultAim()
     // Discard decoded boards as we leave them to keep phone memory bounded.
+    const following = duel ? match.state.holes[(replay?.hole ?? match.state.hole)+1] : i+1
     cards.forEach((art,n) => {
-      if (art && n !== i && n !== i+1) {
+      if (art && n !== i && n !== following) {
         art.onload=null
         cards[n]=null
       }
     })
     loadCard(i)
     resize()
-    live.textContent='Hole '+(i+1)+' of '+COURSES.length+'. '+course.title+'. Par '+course.par+'.'
+    if (!duel) live.textContent='Hole '+(i+1)+' of '+COURSES.length+'. '+course.title+'. Par '+course.par+'.'
     // Preload only one small adjacent island, never all nine on the first frame.
-    if (i>0) loadCard(i+1)
+    if (i>0 && following !== undefined) loadCard(following)
   }
+
+  function turnStatus() {
+    const ready = canPutt()
+    play.style.cursor = ready ? 'crosshair' : 'default'
+    play.setAttribute('aria-disabled', String(!ready))
+    if (!match) return
+    const {hole, holes, points} = match.state
+    const hint = 'Hole ' + ((replay?.hole ?? hole)+1) + ' of ' + holes.length + '. ' + course.title + '. '
+    live.textContent = hint + player(1) + ' ' + points[0] + ', ' + player(2) + ' ' + points[1] + '. ' +
+      (ready ? 'Your putt. ' : '') + turnHint()
+  }
+  function showTurn(shot = null) {
+    const {holes, hole, balls, turn} = match.state
+    replay = shot
+    actor = shot?.seat || turn || match.seat || 1
+    const island = holes[shot?.hole ?? hole]
+    if (!course || island !== level) initHole(island)
+    input=null;keyAiming=false;trail=[];next=null;lastHole=null
+    mode='rest';tipUntil=time+2.8
+    strokes = shot?.stroke ?? match.state.strokes[actor-1]
+    ball = {...(shot?.from ?? balls[actor-1]), distance: 0}
+    if (shot) {
+      aim=shot.angle;power=shot.power
+      launch()
+    } else defaultAim()
+    turnStatus()
+  }
+  function receiveTurn(update) {
+    const incoming = update.match
+    if (!incoming?.state || !Number.isSafeInteger(incoming.revision) ||
+        incoming.revision < (match?.revision ?? 0) || typeof update.pending !== 'boolean') return
+    const changed = incoming.revision !== match?.revision
+    if (!changed && incoming.seat === match.seat && incoming.joined === match.joined && pending === update.pending) return
+    match = incoming
+    pending = update.pending
+    // Only a new revision can start a replay. Polling and a friend joining
+    // while a putt is being lined up must leave the aim and charge untouched.
+    if (changed) {
+      sparks=[]
+      showTurn(reduced ? null : match.state.last)
+    } else {
+      if (!canPutt() && (input || keyAiming)) cancel()
+      turnStatus()
+    }
+    draw()
+    wake()
+  }
+  function finishPutt() {
+    // Snap to the server's resting point, including on different JS engines.
+    const end = replay.balls[actor-1]
+    ball = {...end, distance:ball.distance}
+    if (!end.sunk && replay.won === null) return showTurn()
+    mode='sunk';sunkAt=time;trail=[]
+    lastHole={made:end.sunk}
+    if (end.sunk) celebrate()
+    next=time+.78
+    turnStatus()
+  }
+
   function restart() {
+    if (duel) return
     score=0; total=0; runStarted=false;retry.hidden=true
     accumulated=0
     initHole(0)
     wake()
   }
   function fire() {
-    if (mode !== 'rest' || paused || document.hidden) return
+    if (mode !== 'rest' || paused || document.hidden || !canPutt()) return
     input=null;keyAiming=false
+    if (duel) {
+      const angle = Math.abs(aim) <= Math.PI ? aim : Math.atan2(Math.sin(aim), Math.cos(aim))
+      pending=true
+      send('move',{revision:match.revision,move:{angle,power:clamp(power,.24,Putting.maximum)}})
+      turnStatus()
+      draw()
+      return
+    }
     if (!runStarted) {
       runStarted=true;send('play');loadCard(1)
     }
-    ball=Putting.shoot(ball.x,ball.y,aim,power)
     strokes++;total++
+    launch()
+    live.textContent='Shot '+strokes+'.'
+    wake()
+  }
+  function launch() {
+    ball=Putting.shoot(ball.x,ball.y,aim,power)
+    flightFrames=0
     mode='flight';accumulated=0;trail=[]
     effect(742,176,.14,.5)
     effect(1540,718,.055,.28)
     burst(ball.x,ball.y,false,4)
-    live.textContent='Shot '+strokes+'.'
-    wake()
+  }
+  function celebrate() {
+    burst(...course.cup,true,55)
+    effect(527,221,.16,.55)
+    effect(262,870,.16,.25,.085)
+    effect(1630,1270,.31,.15,.105)
   }
   function endHole(made) {
     const diff=course.par-strokes
@@ -551,10 +714,7 @@
     mode='sunk';sunkAt=time;trail=[]
     lastHole={made,name,plus}
     if (made) {
-      burst(...course.cup,true,55)
-      effect(527,221,.16,.55)
-      effect(262,870,.16,.25,.085)
-      effect(1630,1270,.31,.15,.105)
+      celebrate()
     } else {
       effect(186,106,.15,.36)
     }
@@ -572,6 +732,10 @@
       lastClack=time
       effect(386 + 10*ball.impact, 165, .1, Math.min(.5,ball.impact*.045))
       burst(ball.x,ball.y,false,Math.min(9,Math.ceil(ball.impact)))
+    }
+    if (duel) {
+      if (!ball.speed || ++flightFrames >= 500) finishPutt()
+      return
     }
     if (ball.sunk) return endHole(true)
     if (!ball.speed) {
@@ -601,7 +765,7 @@
         trail.push([ball.x,ball.y])
         if (trail.length>10) trail.shift()
       }
-      accumulated += dt
+      accumulated += dt * (duel ? 1.4 : 1)
       while (accumulated >= Putting.step) {
         accumulated -= Putting.step
         fixed()
@@ -612,6 +776,7 @@
       for (const p of sparks) { p.x+=p.vx*dt; p.y+=p.vy*dt;p.vy+=dt*525*unit }
     }
     if (mode==='sunk' && time>=next) {
+      if (duel) return showTurn()
       if (level+1 < COURSES.length) initHole(level+1)
       else {
         mode='end'
@@ -633,7 +798,7 @@
     if (mode!=='end' && !(reduced && mode==='rest' && !input && !sparks.length && time>tipUntil)) frame=requestAnimationFrame(loop)
   }
   function wake() {
-    if (!frame && !paused && !document.hidden) {
+    if (course && !frame && !paused && !document.hidden) {
       stamp=0
       frame=requestAnimationFrame(loop)
     }
@@ -657,11 +822,11 @@
   }
   function cancel() {
     input=null;keyAiming=false
-    if (mode==='rest') defaultAim()
+    if (mode==='rest' && ball) defaultAim()
     draw()
   }
   function movingOut(e) {
-    if(input.adjusting || window.SlopFeed?.owns?.(e.pointerId)){
+    if(duel || input.adjusting || window.SlopFeed?.owns?.(e.pointerId)){
       input.adjusting=true
       return false
     }
@@ -669,7 +834,8 @@
     return Math.abs(dy)>34 && Math.abs(dy)>Math.abs(dx)*1.13
   }
   play.addEventListener('pointerdown',e=>{
-    if (e.button!==0 || !e.isPrimary || mode!=='rest' || input || paused || document.hidden) return
+    if (e.button!==0 || !e.isPrimary || mode!=='rest' || input || paused || document.hidden || !canPutt()) return
+    if (duel) window.SlopFeed?.claim?.(e.pointerId)
     unlockAudio()
     play.setPointerCapture(e.pointerId)
     input={id:e.pointerId,x:e.clientX,y:e.clientY,at:time,d:power}
@@ -695,7 +861,7 @@
   play.addEventListener('contextmenu',e=>e.preventDefault())
   const activation=k=>k==='Space'|| k==='Enter'
   window.addEventListener('keydown',e=>{
-    if (paused || e.ctrlKey || e.metaKey || e.altKey || document.hidden) return
+    if (paused || e.ctrlKey || e.metaKey || e.altKey || document.hidden || !canPutt()) return
     if (e.code==='Escape' || e.code==='KeyC') { if (input || keyAiming) cancel(); return }
     if (mode==='end' && activation(e.code)) {
       e.preventDefault()
@@ -735,16 +901,20 @@
     } else wake()
   }
   window.addEventListener('message',e=>{
-    if (e.source!==window.parent || !e.data || typeof e.data!=='object') return
+    if (e.source!==window.parent || (duel && e.origin!==host) || !e.data || typeof e.data!=='object') return
     const m=e.data
+    if (duel && m.type==='slop:turn') receiveTurn(m)
     if (m.type==='slop:pause' && typeof m.paused==='boolean') {paused=m.paused;synchronize()}
     if (m.type==='slop:mute' && typeof m.muted==='boolean') {muted=m.muted;synchronize()}
-    if (m.type==='slop:restart') restart()
+    if (!duel && m.type==='slop:restart') restart()
   })
   document.addEventListener('visibilitychange',synchronize)
   window.addEventListener('blur',()=>{if(input || keyAiming) cancel()})
   window.addEventListener('resize',()=>{cancel();resize();wake()})
-  retry.addEventListener('click',()=>{restart();play.focus({preventScroll:true})})
-  restart()
+  if (duel) turnStatus()
+  else {
+    retry.addEventListener('click',()=>{restart();play.focus({preventScroll:true})})
+    restart()
+  }
   send('ready')
 })()

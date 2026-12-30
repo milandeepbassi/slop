@@ -65,7 +65,7 @@ const test=base.extend({
 test('Explore lets players edit an example and publish once after claiming a username',async({page,studio})=>{
   studio.profile=null
   await page.goto(studio.home+'/explore')
-  await expect(button(page,'Play Slop Mix')).toBeVisible()
+  await expect(button(page,'Play Slop Mix')).toHaveCount(0)
   await button(page,'Generate a game').click()
   const idea=page.getByLabel('Describe your game')
   const submit=button(page,'Generate')
@@ -144,23 +144,23 @@ test.describe('Touch prompt',()=>{
   })
 })
 
-test('daily stop leaves local Mix available and never submits a prompt',async({page,studio})=>{
+test('daily stop leaves the catalogue playable and never submits a prompt',async({page,studio})=>{
   studio.budget.state='day'
   await page.goto(studio.home+'/explore')
-  await expect(button(page,'Play Slop Mix')).toBeVisible()
+  await expect(button(page,'Play Slop Mix')).toHaveCount(0)
   await button(page,'Generate a game').click()
   await button(page,'Use example').click()
   await expect(page.getByRole('alert')).toContainText('midnight UTC')
   await expect(button(page,'Generate')).toBeDisabled()
   await button(page,'Close').click()
-  await button(page,'Play Slop Mix').click()
-  await expect(page).toHaveURL(/\/g\/mix-/)
+  await button(page,'Play a random game').click()
+  await expect(page.locator('.slide.live')).not.toHaveAttribute('data-game',/^mix-/)
   expect(studio.requests).toEqual([])
 })
 
 test('an expired session preserves the draft and never automatically retries',async({page,studio})=>{
   await page.goto(studio.home+'/explore')
-  await expect(button(page,'Play Slop Mix')).toBeVisible()
+  await expect(button(page,'Play Slop Mix')).toHaveCount(0)
   await button(page,'Generate a game').click()
   await expect(page.locator('#prompt-privacy')).toContainText('@testplayer')
   studio.profile=null

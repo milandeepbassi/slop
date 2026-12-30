@@ -1,6 +1,6 @@
 # Generate games on your own server
 
-Slop Mix makes seeded games locally. Studio can also request new game designs in the background. **Model calls cost money and start disabled.** Swiping and replaying games never call a provider directly.
+Studio can request new game designs in the background. **Model calls cost money and start disabled.** Swiping and replaying games never call a provider directly.
 
 The server sends its own brief and [design schema](../server/gen/design.mjs), excluding player text and activity. The model picks controls, worlds and objectives for two or three stages. The bundled player runs validated JSON designs. Slop rejects code, URLs and unknown fields.
 

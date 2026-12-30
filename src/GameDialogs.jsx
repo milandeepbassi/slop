@@ -4,6 +4,7 @@ import { Cover, Creator, Dialog, ErrorNote, SiteCredit, Spinner } from './ui.jsx
 import { gameLink, copyText, post } from './api.js'
 import { simpleNumber } from './model.js'
 import { GenerationButton } from './Generation.jsx'
+import {twoPlayer} from './matches.js'
 
 export default function GameDialogs({game,modal,close,open,best,notify,unavailable,budget}) {
   const [reason, setReason] = useState('Game won’t load')
@@ -92,6 +93,7 @@ export default function GameDialogs({game,modal,close,open,best,notify,unavailab
           <p>Swipe on the strip below the game. If it stays blank, asks for a password or offers a download, leave and report it.</p>
         </div></div>
       </>}
+      {twoPlayer(game) && <button className="primary" onClick={()=>open('invite')}>Play with a friend</button>}
       <button className="row-action" onClick={() => open('report')}><Flag size={17}/><span>Report game</span><ChevronRight size={16}/></button>
       <GenerationButton {...{budget,open}}/>
       <SiteCredit/>

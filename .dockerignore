@@ -29,6 +29,8 @@
 
 !server/api.mjs
 !server/accounts.mjs
+!server/matches.mjs
+!server/matches.sql
 !server/profiles.mjs
 !server/profiles.sql
 !server/gen/poster-response.mjs
@@ -59,6 +61,7 @@
 !public/slop-512.png
 !public/social.png
 !public/games/bridge.js
+!public/games/putt/rules.mjs
 !public/games/*/index.html
 !public/games/*/*.js
 !public/games/*/*.webp

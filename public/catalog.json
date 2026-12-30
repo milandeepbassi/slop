@@ -99,6 +99,8 @@
   },
   {
     "id": "putt",
+    "turns": true,
+    "turnInstructions": "Tap a spot or hold to adjust power, then release to putt. Alternate strokes. Fewer putts win the hole. At the stroke limit, closest wins. Win the most of three holes.",
     "title": "Pocket Putt",
     "creator": "Slop Arcade",
     "category": "Sports",
