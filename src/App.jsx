@@ -13,6 +13,8 @@ import GameDialogs from './GameDialogs.jsx'
 import {usePlayers} from './usePlayers.js'
 import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
+import Leaderboard from './Leaderboard.jsx'
+import { rankRun } from './scores.js'
 import Submit from './Submit.jsx'
 import {CreateDialog, GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
 import {HomeScreenCard, HomeScreenSteps, useHomeScreen} from './HomeScreen.jsx'
@@ -45,6 +47,7 @@ export default function App() {
   const promptVisible=useRef(false)
   promptVisible.current=modal==='prompt'
   const [shareScore, setShareScore] = useState(null)
+  const [rank, setRank] = useState(null)
   const [target, setTarget] = useState(initial.target)
   const [invite,setInvite]=useState({id:initial.invite,gameId:initial.id})
   const [muted, setMuted] = useState(() => read('muted',true) !== false)
@@ -295,6 +298,14 @@ export default function App() {
       return next
     })
   },[])
+  const rankGame = useCallback((entry, value) => {
+    if (!(value > 0)) return
+    // Playing never waits for the leaderboard. A missed score is sent again
+    // with the next better run, or when the player opens the board.
+    rankRun(entry,value,hydrated).then(board => {
+      if (board?.mine) setRank({id:entry.id,version:entry.version,place:board.mine.rank})
+    }).catch(() => {})
+  },[])
   const toggle = (field,entry=game) => reactTo(field,entry)
   const open = (name,run) => {
     setShareScore(name === 'share' && Number.isSafeInteger(run) && run > 0 ? run : null)
@@ -330,20 +341,21 @@ export default function App() {
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
     : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
     : <>
-      {game && <Feed games={feed} {...{game,move,muted,changeSound,score,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]} online={players.online}
-        swiped={homeScreen.swiped} recordPlay={id=>{recordPlay(id);homeScreen.played()}}
+      {game && <Feed games={feed} {...{game,move,muted,changeSound,score,rankGame,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]} online={players.online}
+        rank={rank?.id===game.id && rank.version===game.version ? rank.place : 0} swiped={homeScreen.swiped} recordPlay={id=>{recordPlay(id);homeScreen.played()}}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
       {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt,visitMatch,hydrated}} creating={generation.creating} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
+    {game && modal === 'leaderboard' && <Leaderboard key={game.id} {...{game,hydrated}} best={bests[game.id]} close={closeModal}/>}
     {modal === 'create' && <CreateDialog {...{budget,prompt,open}} submit={()=>submit()} close={closeModal}/>}
     {modal === 'homescreen' && <HomeScreenSteps close={closeModal}/>}
     {modal === 'budget' && <GenerationDialog {...{budget,prompt}} close={closeModal}/>}
     {modal === 'prompt' && <PromptDialog {...{generation,generate,change}} close={closeModal}/>}
     {inviteDialog}
-    {game && modal && !['submit','create','homescreen','comments','budget','prompt','invite'].includes(modal) && <GameDialogs key={modal} {...{game,games,play,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
+    {game && modal && !['submit','create','leaderboard','homescreen','comments','budget','prompt','invite'].includes(modal) && <GameDialogs key={modal} {...{game,games,play,modal,notify,unavailable,open,budget}} best={modal==='share' && shareScore!=null ? shareScore : bests[game.id]} close={closeModal}/>}
     {readyGame && !modal && !notice && games.some(g=>g.id===readyGame.game.id) &&
       <GameReady {...readyGame} play={move} dismiss={()=>setReadyGame(null)}/>}
     {!modal && !notice && !readyGame && matchCard}

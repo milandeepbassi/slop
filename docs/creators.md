@@ -36,6 +36,8 @@ function finishRound(points) {
 }
 ```
 
+`score` also adds the run to your game’s leaderboard. Send a whole number once per round, with higher scores being better.
+
 Start muted. Send the play event only after a real move. Let the player finish a vertical gesture before counting a tap. When a drag begins on a control that needs vertical motion, call `window.SlopFeed?.claim?.(event.pointerId)` inside its pointerdown handler. Swipes elsewhere can still change games. For a whole play area that needs vertical drags, set `data-swipe="off"` on the helper script. Test without the helper as well.
 
 [Back to Slop](../README.md)
