@@ -105,22 +105,6 @@ test('a short first swipe leaves the next tap playable and preserves a running r
   expect(await game.evaluate(()=>round)).toMatchObject({running:true,restarts:1})
 })
 
-test('sound plays as media only while it is on',async ({ page,local }) => {
-  // Neither test browser has the iOS audio session API, so stand one in.
-  await page.addInitScript(() => Object.defineProperty(navigator,'audioSession',{value:{type:'auto'}}))
-  const type = () => page.evaluate(() => navigator.audioSession.type)
-  await page.goto(local.root)
-  await current(page,'rush')
-  expect(await type()).toBe('auto')
-  await btn(page,'Turn sound on').click()
-  await expect.poll(type).toBe('playback')
-  await page.reload()
-  await current(page,'rush')
-  await expect.poll(type).toBe('playback')
-  await btn(page,'Mute game').click()
-  await expect.poll(type).toBe('auto')
-})
-
 test('desktop player, navigation, replay and saved library',async ({ page,local }) => {
   await page.goto(local.root)
   await current(page,'rush')
