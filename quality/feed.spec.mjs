@@ -59,6 +59,52 @@ test('a game reacting on pointer down counts the tap and hold but ignores a swip
   await page.mouse.up()
 })
 
+test('a short first swipe leaves the next tap playable and preserves a running round',async ({page,local})=>{
+  await page.goto(local.root)
+  await current(page,'rush')
+  const game=page.frames().find(f=>f.url().includes('/games/rush'))
+  const box=await active(page).boundingBox()
+  const x=box.x+box.width*.4, y=box.y+box.height*.5
+  await page.evaluate(()=>{
+    window.starts=0
+    window.releases=0
+    addEventListener('message',e=>{
+      if(e.data?.type==='slop:play')window.starts++
+      if(e.data?.type==='slop:release')window.releases++
+    })
+  })
+  // Model a game that starts its clock on the first press, before the
+  // bridge knows if the finger is trying to leave the game.
+  await game.evaluate(()=>{
+    window.round={running:false,restarts:0,repeat:false}
+    SlopFeed.on('restart',()=>{round.running=false;round.restarts++})
+    addEventListener('pointerdown',e=>{
+      e.stopImmediatePropagation()
+      if(!round.running||round.repeat)SlopFeed.play()
+      round.running=true
+    },true)
+  })
+  async function shortSwipe(n){
+    await page.mouse.move(x,y)
+    await page.mouse.down()
+    await page.mouse.move(x,y-24)
+    await page.mouse.up()
+    await expect.poll(()=>page.evaluate(()=>window.releases)).toBe(n)
+    await current(page,'rush')
+  }
+  await shortSwipe(1)
+  expect(await page.evaluate(()=>window.starts)).toBe(0)
+  expect(await game.evaluate(()=>round)).toMatchObject({running:false,restarts:1})
+  await page.mouse.click(x,y)
+  await expect.poll(()=>page.evaluate(()=>window.starts)).toBe(1)
+  // Some games signal play on every press. A later swipe must not
+  // restart a round the player has already begun.
+  await game.evaluate(()=>{round.repeat=true})
+  await shortSwipe(2)
+  expect(await page.evaluate(()=>window.starts)).toBe(1)
+  expect(await game.evaluate(()=>round)).toMatchObject({running:true,restarts:1})
+})
+
 test('sound plays as media only while it is on',async ({ page,local }) => {
   // Neither test browser has the iOS audio session API, so stand one in.
   await page.addInitScript(() => Object.defineProperty(navigator,'audioSession',{value:{type:'auto'}}))

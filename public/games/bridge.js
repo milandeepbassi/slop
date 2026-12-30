@@ -14,15 +14,28 @@
   // A game may react to the first touch before we know whether the player
   // meant to swipe past. Let it react instantly, but count only a tap, a
   // hold or a gesture that actually belongs to the game.
+  let played = false
+  function sendPlay() {
+    played = true
+    post('play')
+  }
+  function cancelStart(start) {
+    // A short vertical drag can settle back onto this game. Undo the
+    // provisional start so the next tap can start a fresh round. Once
+    // gameplay has been confirmed, a swipe must never reset progress.
+    if (!start?.play || played) return
+    start.play = false
+    events.dispatchEvent(new Event('restart'))
+  }
   function commitPlay(start) {
     if (!start?.play || start.mode === 'feed' || paused) return
     start.play = false
-    post('play')
+    sendPlay()
   }
   function play() {
     if (paused || gesture?.mode === 'feed') return
     if (!gesture || !bundled || !allowSwipe || gesture.mode === 'game') {
-      post('play')
+      sendPlay()
       return
     }
     const start = gesture
@@ -72,6 +85,7 @@
       if (paused) gesture = null
       events.dispatchEvent(new CustomEvent('pause', { detail: paused }))
     } else if (type === 'slop:restart') {
+      played = false
       gesture = null
       events.dispatchEvent(new Event('restart'))
     } else if (type === 'slop:hello') {
@@ -117,6 +131,7 @@
             clientX:e.clientX, clientY:e.clientY, bubbles:true
           }))
           gesture = active
+          cancelStart(active)
         }
       }
       if (gesture.mode === 'feed') {
@@ -131,6 +146,7 @@
       const start = gesture
       gesture = null
       if (e.type === 'pointerup') commitPlay(start)
+      else if (e.isTrusted) cancelStart(start)
       if (start.mode !== 'feed' || !e.isTrusted) return
       e.stopImmediatePropagation()
       suppressClick = true
