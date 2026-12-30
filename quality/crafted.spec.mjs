@@ -116,6 +116,28 @@ test('a broken game offers a way out, and cannot freeze or read the page',async(
   finally {await other.app.close()}
 })
 
+test.describe('touch play',()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:844}})
+  test('one tap starts a sandboxed 3D game with window input handlers',async({page})=>{
+    const {app,frame,live}=await arcade(page,shooter3d)
+    try {
+      await expect(live).toBeVisible()
+      await expect(frame.locator('#status')).toContainText('Tap to start')
+      // The studio listens on window. Use a single real touch, with no
+      // mouse-click fallback, in case the frame misses that first contact.
+      await live.evaluate(node=>{
+        window.starts=0
+        addEventListener('message',e=>{
+          if(e.source===node.contentWindow&&e.data?.type==='slop:play')window.starts++
+        })
+      })
+      await page.touchscreen.tap(...await spot(live,180,300))
+      await expect(frame.locator('#status')).not.toContainText('Tap to start')
+      await expect.poll(()=>page.evaluate(()=>window.starts)).toBe(1)
+    }finally{await app.close()}
+  })
+})
+
 // Reads the scene's own canvas, which sits under the flat one.
 const colours=frame=>frame.locator('canvas[aria-hidden]').evaluate(scene=>new Promise(done=>requestAnimationFrame(()=>{
   const c=document.createElement('canvas'),x=c.getContext('2d')
