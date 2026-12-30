@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
 import {createArcade} from '../server/index.mjs'
-import {catcher,tarot} from './fixtures/crafted.mjs'
+import {catcher,shooter3d,tarot} from './fixtures/crafted.mjs'
 
 const button=(page,name)=>page.getByRole('button',{name,exact:true})
 const better={...tarot,description:'Draw three cards from a brighter deck.',background:'#0a3b46',accent:'#5ff0d0'}
@@ -14,7 +14,7 @@ test.describe(name,()=>{
     let clock=Date.UTC(2028,0,1,8),reply=tarot
     const app=createArcade({port:0,dataDir:':memory:',generation:{
       env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>clock,
-      makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:reply})})}),
+      makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:{edits:[],...reply}})})}),
       assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
     }})
     const home='http://127.0.0.1:'+(await app.listen()).port,headers={origin:home}
@@ -73,6 +73,32 @@ test.describe(name,()=>{
       await shot('details')
       await page.getByRole('button',{name:/^Remixed from Velvet Tarot by @space_fox/}).click()
       await expect(page).toHaveURL(home+'/g/'+id)
+
+      // Slop's own games can be remixed by anyone, and improved by nobody.
+      for(const id of ['putt','rush']) {
+        await page.goto(home+'/g/'+id)
+        await expect(live).toBeVisible()
+        await expect(change('Remix')).toBeVisible()
+        await expect(change('Improve')).toHaveCount(0)
+        if(name!=='desktop') {
+          const pill=await change('Remix').boundingBox(),next=await button(page,'Next game').boundingBox()
+          expect(pill.x+pill.width).toBeLessThanOrEqual(next.x)
+        }
+        await shot(id)
+      }
+      await change('Remix').click()
+      await expect(page.getByText('new game from this one’s idea')).toBeVisible()
+      await shot('remix a Slop game')
+      await page.getByLabel('How should your version differ?').fill('Race on the moon')
+      clock+=2000
+      reply=shooter3d
+      await page.locator('dialog').getByRole('button',{name:'Remix',exact:true}).click()
+      await expect(page).not.toHaveURL(home+'/g/rush')
+      await expect(live).toBeVisible()
+      await shot('3D remix')
+      await page.getByRole('button',{name:'Game details'}).locator('visible=true').click()
+      await page.getByRole('button',{name:/^Remixed from Sunset Rush by Slop Arcade/}).click()
+      await expect(page).toHaveURL(home+'/g/rush')
       expect(errors).toEqual([])
     } finally {await app.close()}
   })

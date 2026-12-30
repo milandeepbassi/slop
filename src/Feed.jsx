@@ -299,8 +299,8 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
             {twoPlayer(game) && !beat && <InviteButton open={open}/>}
             {game.id.startsWith('fest-') && !beat && !twoPlayer(game) && <span className="touch-hint" data-swipe>{game.action}</span>}
             <button className="meta-title" data-swipe onClick={() => open('info')}>{game.title}</button>
-            {game.source==='seed' ? <SiteCredit compact/> : <Creator game={game} full/>}
-            <ChangeButtons {...{game,budget,open}}/>
+            {game.source==='seed' ? <div className="meta-line"><SiteCredit compact/><ChangeButtons {...{game,budget,open}}/></div>
+              : <><Creator game={game} full/><ChangeButtons {...{game,budget,open}}/></>}
           </div>
         </div>
         <div className="swipe-bar">
