@@ -105,6 +105,42 @@ test('a short first swipe leaves the next tap playable and preserves a running r
   expect(await game.evaluate(()=>round)).toMatchObject({running:true,restarts:1})
 })
 
+test.describe('sound on a touch screen',() => {
+  test.use({viewport:{width:390,height:760},hasTouch:true})
+  for (const id of ['rush','stack','bloom','desk','ice']) test('one tap starts the sound in '+id,async ({page,local}) => {
+    // Neither test browser has the iOS rule that a finger can only start audio
+    // as it lifts, so apply it here. Interrupted sound follows the same rule.
+    await page.addInitScript(() => {
+      let lifting = false
+      for (const type of ['touchend','click']) addEventListener(type,() => {
+        lifting = true
+        setTimeout(() => {lifting = false})
+      },true)
+      const Native = window.AudioContext
+      window.contexts = []
+      window.AudioContext = class extends Native {
+        current = 'suspended'
+        constructor(...args) {super(...args);window.contexts.push(this)}
+        get state() {return this.current}
+        async resume() {if (lifting) this.current = 'running'}
+        async suspend() {this.current = 'suspended'}
+      }
+    })
+    await page.goto(local.root+'/g/'+id)
+    await current(page,id)
+    await btn(page,'Turn sound on').tap()
+    const frame = page.frames().find(f => f.url().includes('/games/'+id))
+    const states = () => frame.evaluate(() => window.contexts.map(c => c.state))
+    const box = await active(page).boundingBox()
+    const tap = () => page.touchscreen.tap(box.x+box.width*.5,box.y+box.height*.56)
+    await tap()
+    await expect.poll(states).toEqual(['running'])
+    await frame.evaluate(() => {window.contexts[0].current = 'interrupted'})
+    await tap()
+    await expect.poll(states).toEqual(['running'])
+  })
+})
+
 test('desktop player, navigation, replay and saved library',async ({ page,local }) => {
   await page.goto(local.root)
   await current(page,'rush')
