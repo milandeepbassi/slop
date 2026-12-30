@@ -61,6 +61,7 @@ jobs:
           path: ${{ runner.temp }}/slop-test.apk
           if-no-files-found: error
       - name: Open the app on an emulator
+        timeout-minutes: 15
         run: bash mobile/scripts/android-smoke.sh "$RUNNER_TEMP/slop-test.apk" "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
@@ -89,6 +90,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             | grep -E '(error|warning: unre|BUILD)' | tail -60
       - name: Open the app on a simulator
+        timeout-minutes: 15
         run: bash mobile/scripts/ios-smoke.sh "$RUNNER_TEMP/build/Build/Products/Release-iphonesimulator/Slop.app" "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
