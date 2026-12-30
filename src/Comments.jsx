@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react'
 import { ArrowUp, Flag, MessageCircle, RotateCw, Trash2 } from 'lucide-react'
 import { api, post } from './api.js'
-import { Avatar, Cover, Dialog, ErrorNote, Spinner } from './ui.jsx'
+import { Avatar, Cover, Dialog, ErrorNote, PlayerLink, Spinner } from './ui.jsx'
 import { useProfile } from './Profile.jsx'
 
 const colors = ['#77e1da','#fcbb7d','#b5a1ff','#91cafe','#def176','#ffacbf']
@@ -132,7 +132,7 @@ export default function Comments({game,hydrated,close,onComments}) {
       {items?.map(c=><article key={c.id} className="comment">
         <Avatar color={colorFor(c.author)}/>
         <div className="message">
-          <div className="byline"><b>{c.author}</b>{c.mine && <span>You</span>}<time dateTime={c.createdAt} title={new Date(c.createdAt).toLocaleString()}>{age(c.createdAt)}</time></div>
+          <div className="byline"><b><PlayerLink name={c.author}/></b>{c.mine && <span>You</span>}<time dateTime={c.createdAt} title={new Date(c.createdAt).toLocaleString()}>{age(c.createdAt)}</time></div>
           <p dir="auto">{c.text}</p>
           {confirm===c.id && <div className="comment-confirm">
             <strong>{c.mine?'Delete this comment?':'Report this comment for review?'}</strong>

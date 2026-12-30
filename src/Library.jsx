@@ -229,7 +229,7 @@ const Tile = React.memo(function Tile({game:g,best,ready,move,toggle}) {
   </article>
 })
 
-function Tiles({games,bests,move,toggle}) {
+export function Tiles({games,bests,move,toggle}) {
   // Keep the entire page keyboard-accessible at a stable size. Mount cover
   // art and badges only near the viewport, including on large scroll jumps.
   const grid = useRef(null)

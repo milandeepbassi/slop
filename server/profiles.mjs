@@ -26,7 +26,7 @@ function parseCode(value) {
   return code
 }
 
-function usernameOf(input) {
+export function usernameOf(input) {
   if(typeof input!=='string'||input.length>64)return null
   const name=input.trim()
   return /^[A-Za-z0-9_]{3,20}$/.test(name) && /[A-Za-z0-9]/.test(name) ? name.toLowerCase() : null

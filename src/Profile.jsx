@@ -1,11 +1,11 @@
 import React, {createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {AtSign, Check, ChevronRight, Copy, Eye, EyeOff, KeyRound, LockKeyhole, LogOut, RefreshCw, ShieldAlert, X} from 'lucide-react'
 import {api, post} from './api.js'
-import {ErrorNote, Spinner} from './ui.jsx'
+import {playerName as validName} from './model.js'
+import {ErrorNote, PlayerLink, Spinner} from './ui.jsx'
 import './profile.css'
 
 const ProfileContext=createContext(null)
-const validName=/^(?=.*[a-z0-9])[a-z0-9_]{3,20}$/
 export const useProfile=()=>useContext(ProfileContext)
 
 function publicProfile(value) {
@@ -107,7 +107,7 @@ export function ProfilePanel() {
     <button className="secondary" onClick={refreshProfile}><RefreshCw size={17}/>Try again</button>
   </section>
   if(profile) return <section aria-label="Your username" className="profile-panel signed">
-    <div className="profile-intro"><strong>@{profile.username}</strong></div>
+    <div className="profile-intro"><strong><PlayerLink name={'@'+profile.username}/></strong></div>
     <button className="secondary" onClick={()=>openProfile('manage')}><KeyRound size={17}/>Manage profile</button>
   </section>
   return <section aria-label="Your username" className="profile-panel">

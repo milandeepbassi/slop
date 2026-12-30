@@ -1,3 +1,5 @@
+export const playerName = /^(?=.*[a-z0-9])[a-z0-9_]{3,20}$/
+
 export function routeFrom(path, query = '') {
   const match = /^\/g\/([\w-]{1,80})\/?$/.exec(path)
   const params = new URLSearchParams(query)
@@ -5,9 +7,13 @@ export function routeFrom(path, query = '') {
   const invites=params.getAll('match')
   const invite=match && invites.length===1 && /^[a-f0-9]{32}$/.test(invites[0]) ? invites[0] : ''
   const score = values.length===1 && /^[1-9]\d{0,11}$/.test(values[0]) ? Number(values[0]) : 0
-  const page = ['/explore', '/saved', '/me'].includes(path) ? path.slice(1) : 'feed'
+  // Public profiles are part of Explore, because the hosted site serves a fixed
+  // list of pages.
+  const names = params.getAll('player')
+  const player = path === '/explore' && names.length === 1 && playerName.test(names[0]) ? names[0] : ''
+  const page = player ? 'player' : ['/explore', '/saved', '/me'].includes(path) ? path.slice(1) : 'feed'
   return {
-    page, id: match?.[1], modal: path === '/submit' ? 'submit' : null,
+    page, player, id: match?.[1], modal: path === '/submit' ? 'submit' : null,
     invite, target: match && !invite && Number.isSafeInteger(score) && score > 0 && score < 1e12 ? score : 0,
     missing: !match && page === 'feed' && !['/', '/submit','/mix'].includes(path),
   }

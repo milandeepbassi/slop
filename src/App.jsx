@@ -5,10 +5,11 @@ import { api, availableGames, loadCatalog, post, read, sessionId, write } from '
 import { routeFrom } from './model.js'
 import { mixGame, parseMix } from '../mix/index.mjs'
 import { useFeed } from './useFeed.js'
-import { Empty, Spinner, TopBar } from './ui.jsx'
+import { Empty, OpenPlayer, Spinner, TopBar } from './ui.jsx'
 import Feed from './Feed.jsx'
 import Library from './Library.jsx'
 import {useProfile} from './Profile.jsx'
+import PlayerProfile from './PlayerProfile.jsx'
 import GameDialogs from './GameDialogs.jsx'
 import {usePlayers} from './usePlayers.js'
 import { useReactions } from './useReactions.js'
@@ -41,6 +42,7 @@ export default function App() {
   const selected = useRef(current)
   selected.current=current
   const [page, setPage] = useState(initialPage)
+  const [player, setPlayer] = useState(initial.player)
   const [modal, setModal] = useState(initial.modal)
   const [readyGame,setReadyGame] = useState(null)
   const [change,setChange] = useState(null)
@@ -157,8 +159,10 @@ export default function App() {
   useEffect(() => {
     const pop = () => {
       const route = getRoute()
-      setModal(route.modal)
+      // Back from a profile returns to the comments or leaderboard it was opened from.
+      setModal(route.modal || history.state?.sheet || null)
       setPage(route.page)
+      setPlayer(route.player)
       setTarget(route.target)
       setInvite({id:route.invite,gameId:route.id})
       if (route.id) setCurrent(route.id)
@@ -167,9 +171,9 @@ export default function App() {
     return () => removeEventListener('popstate',pop)
   },[])
   useEffect(() => {
-    const title = modal === 'submit' ? 'Submit a game' : page === 'feed' ? game?.title : {explore:'Explore', saved:'Saved', me:'Your profile'}[page]
+    const title = modal === 'submit' ? 'Submit a game' : page === 'feed' ? game?.title : {explore:'Explore', saved:'Saved', me:'Your profile', player:'@'+player}[page]
     document.title = title ? title + ' · Slop' : 'Slop · Instant games'
-  },[game?.title,page,modal])
+  },[game?.title,page,modal,player])
   useEffect(() => {
     if (!current || !games.length || parseMix(current) || games.some(x=>x.id===current)) return
     setCurrent(games[0].id)
@@ -247,6 +251,19 @@ export default function App() {
       if (next !== 'feed') load(true)
     }
   }
+  function openPlayer(name) {
+    if (page === 'player' && name === player) return
+    if (modal) history.replaceState({...history.state,sheet:modal},'')
+    history.pushState({player:true},'','/explore?player='+name)
+    setPlayer(name)
+    setPage('player')
+    setModal(null)
+    setNotice(null)
+  }
+  function leavePlayer() {
+    if (history.state?.player) history.back()
+    else navigate('explore')
+  }
   function submit(draft) {
     setSeedDraft(draft?.url ? draft : null)
     setModal('submit')
@@ -258,6 +275,7 @@ export default function App() {
       if (history.state?.overlay) { history.back(); return }
       history.replaceState({},'',link(page,game?.id))
     }
+    if (history.state?.sheet) history.replaceState({...history.state,sheet:undefined},'')
     setModal(null)
   }
   function seeSubmissions() {
@@ -313,8 +331,10 @@ export default function App() {
     setChange(changing ? {kind:name,game,idea:typeof run==='string' ? run : ''} : null)
     setModal(changing ? 'prompt' : name)
   }
+  // A profile or a remix credit can lead to a game that has left the feed.
+  const keep = entry => setGames(old=>old.some(g=>g.id===entry.id) ? old : [...old,entry])
   function play(entry) {
-    setGames(old=>old.some(g=>g.id===entry.id) ? old : [...old,entry])
+    keep(entry)
     move(entry.id)
   }
   const prompt=budget?.prompts || generation.creating ? ()=>open('prompt') : null
@@ -336,7 +356,7 @@ export default function App() {
     {inviteDialog}
     {!modal && matchCard}
   </>
-  return <>
+  return <OpenPlayer value={openPlayer}>
     <TopBar page={page} change={navigate} submit={() => submit()} create={create} online={players.online}/>
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
     : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
@@ -345,7 +365,9 @@ export default function App() {
         rank={rank?.id===game.id && rank.version===game.version ? rank.place : 0} swiped={homeScreen.swiped} recordPlay={id=>{recordPlay(id);homeScreen.played()}}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
-      {page !== 'feed' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt,visitMatch,hydrated}} creating={generation.creating} initialMode={libraryMode}/>}
+      {page === 'player' && <PlayerProfile key={player} {...{games,bests,play,navigate}} username={player} back={leavePlayer}
+        toggle={(field,entry)=>{keep(entry);toggle(field,entry)}}/>}
+      {page !== 'feed' && page !== 'player' && <Library key={page + submitted} games={extra.length?[...games,...extra]:games} {...{page,recents,bests,move,toggle,navigate,submit,load,notify,prompt,visitMatch,hydrated}} creating={generation.creating} initialMode={libraryMode}/>}
     </>}
     {modal === 'submit' && <Submit close={closeModal} status={seeSubmissions} draft={seedDraft}/>}
     {game && modal === 'comments' && <Comments key={game.id} {...{game,hydrated,onComments}} close={closeModal}/>}
@@ -361,5 +383,5 @@ export default function App() {
     {!modal && !notice && !readyGame && matchCard}
     {homeScreen.asking && game && page==='feed' && !modal && !notice && !readyGame && !matchCard && <HomeScreenCard {...homeScreen}/>}
     {notice && !modal && <div className="toast" role="status"><NoticeIcon size={18}/>{notice.text}</div>}
-  </>
+  </OpenPlayer>
 }

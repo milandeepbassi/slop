@@ -4,14 +4,14 @@ import { colorFor } from './Comments.jsx'
 import { simpleNumber } from './model.js'
 import { useProfile } from './Profile.jsx'
 import { loadBoard } from './scores.js'
-import { Avatar, Cover, Dialog, ErrorNote, Spinner } from './ui.jsx'
+import { Avatar, Cover, Dialog, ErrorNote, PlayerLink, Spinner } from './ui.jsx'
 import './leaderboard.css'
 
 function Row({entry}) {
   return <li className={'score-row'+(entry.mine?' mine':'')}>
     <span className={'score-rank top-'+entry.rank}>{simpleNumber(entry.rank)}</span>
     <Avatar color={colorFor(entry.author)}/>
-    <span className="score-name"><b className="one-line">{entry.author}</b>{entry.mine && <em>You</em>}</span>
+    <span className="score-name"><b className="one-line"><PlayerLink name={entry.author}/></b>{entry.mine && <em>You</em>}</span>
     <strong>{simpleNumber(entry.score)}</strong>
   </li>
 }

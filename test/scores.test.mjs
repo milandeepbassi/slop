@@ -84,3 +84,44 @@ test('a database without the table gains it on first use', async () => {
   assert.equal((await store.scores('rush', '', 'x')).players, 0);
   assert.deepEqual(ran, ['read', 'create', 'read']);
 });
+
+test('a public profile shows published games and ranked scores, and nothing about the account', async t => {
+  const app = createArcade({ port: 0, dataDir: ':memory:' });
+  t.after(() => app.close());
+  const home = 'http://127.0.0.1:' + (await app.listen()).port;
+  const visitor = () => {
+    let cookie = '';
+    return async (url, data, expected = 200) => {
+      const res = await fetch(home + url, { method: data ? 'POST' : 'GET',
+        headers: { Origin: home, Cookie: cookie, ...(data && { 'Content-Type': 'application/json' }) }, body: data && JSON.stringify(data) });
+      cookie = [cookie, ...res.headers.getSetCookie().map(c => c.split(';')[0])].filter(Boolean).join('; ');
+      const text = await res.text();
+      assert.equal(res.status, expected, url + ' ' + text);
+      return JSON.parse(text);
+    };
+  };
+  const [ann, bob, reader] = [visitor(), visitor(), visitor()];
+  const profile = name => '/api/games/all/comments?player=' + name;
+  await reader(profile('space_fox'), null, 404);
+  await ann('/api/profile/claim', { username: 'space_fox' }, 201);
+  assert.deepEqual(await reader(profile('space_fox')), { player: { username: 'space_fox', scores: [], games: [] } });
+  await ann(path, { score: 50 });
+  await ann('/api/games/stack/comments', { score: 7 });
+  await bob(path, { score: 80 });
+  const { player } = await reader(profile('Space_Fox'));
+  assert.deepEqual(player.scores, [{ game: 'stack', version: '', score: 7, rank: 1 }, { game: 'rush', version: '', score: 50, rank: 2 }]);
+  // A game waiting for review stays private.
+  await ann('/api/submissions', { title: 'Fox Run', description: 'Run through the woods.', controls: 'Tap to jump.', category: 'Arcade',
+    url: 'https://games.example.com/fox', contact: 'ann@example.com', rights: true }, 201);
+  assert.deepEqual((await reader(profile('space_fox'))).player.games, []);
+  for (const name of ['', 'ab', '%25', "x'--", '@space_fox', 'Amber%20Fox%20100']) await reader(profile(name), null, 404);
+});
+
+test('a scores table made before profiles gains the index they need', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE profiles(username TEXT PRIMARY KEY);' + scoreSchema.slice(0, 2).join(';'));
+  db.exec("INSERT INTO profiles VALUES('space_fox'); INSERT INTO game_scores VALUES('rush','','k','@space_fox',5,1)");
+  const store = scoreStore(async list => list.map(([sql, ...args]) => db.prepare(sql).all(...args).map(row => ({ ...row }))));
+  assert.deepEqual((await store.player('space_fox')).scores, [{ game: 'rush', version: '', score: 5, rank: 1 }]);
+});
