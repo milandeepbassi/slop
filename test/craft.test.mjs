@@ -63,8 +63,18 @@ test('display text and cover values are cleaned rather than wasting a finished g
   assert.ok(clean.description.length<=160)
   assert.deepEqual(clean.cover,[{shape:'box',x:0,y:150,w:1,h:5,angle:180,color:'#abcdef'}])
   generatedRecord({id:'ai-'+'a'.repeat(24),...describeCraft(clean)})
-  for(const change of [{background:'red'},{accent:'url(#x)'},{category:'Tarot'},{input:'swipe'},{cover:[]},{cover:[{shape:'image'}]},{title:4}])
-    assert.throws(()=>craftGame({...tarot,...change}),TypeError)
+  // Players lost two finished games to one odd colour each, so none of this may reject a game.
+  for(const change of [{background:'red'},{accent:'url(#x)'},{category:'Tarot'},{input:'swipe'},{cover:[]},{cover:[{shape:'image'}]},{cover:null},{title:4},{description:null}]) {
+    const game=craftGame({...tarot,...change})
+    storedCraft(game)
+    generatedRecord({id:'ai-'+'a'.repeat(24),...describeCraft(game)})
+    assert.doesNotMatch(craftPoster(game),/NaN|undefined|url\(#x/)
+    // Only our own checks write to storage, so stored games stay strict.
+    assert.throws(()=>storedCraft({...tarot,...change}),TypeError)
+  }
+  const colours=['#FFF','#abcd','087b79','#123e49ee','teal',' rgb(300, 0,16)','rgba(1,2,3,.5)','lava',7]
+  assert.deepEqual(colours.map(background=>craftGame({...tarot,background}).background),
+    ['#ffffff','#aabbcc','#087b79','#123e49','#00897b','#ff0010','#010203','#1d1929','#1d1929'])
   const {code,...details}=craftGame(tarot)
   assert.deepEqual(storedCraft({...details,code,extra:'dropped'}),{...details,code})
 })

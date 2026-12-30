@@ -228,7 +228,41 @@ function details(data) {
     })
   }
 }
-export const craftGame=data=>({...details(data),code:prepareCode(data.code,data.view)})
+
+// The title, colours and cover only decorate a game. A model sometimes writes
+// '#fff' or 'teal' there, and that must never cost a player a working game, so
+// anything unusable is replaced here. Only the code can be rejected.
+const names={black:'#000000',white:'#ffffff',red:'#e53935',green:'#43a047',blue:'#1e88e5',yellow:'#fdd835',orange:'#fb8c00',purple:'#8e24aa',
+  pink:'#f48fb1',teal:'#00897b',cyan:'#00acc1',gold:'#ffd54f',silver:'#c0c4cc',brown:'#795548',gray:'#808080',grey:'#808080',navy:'#1a237e'}
+function colourOr(value,fallback) {
+  const word=typeof value==='string' ? value.trim().toLowerCase() : ''
+  if(Object.hasOwn(names,word))return names[word]
+  const [,digits]=/^#?([0-9a-f]{3,8})$/.exec(word) ?? []
+  if(digits?.length===3 || digits?.length===4)return '#'+[...digits.slice(0,3)].map(c=>c+c).join('')
+  if(digits?.length>=6)return '#'+digits.slice(0,6)
+  const parts=/^rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\b/.exec(word)
+  return parts ? '#'+parts.slice(1).map(n=>Math.min(255,n).toString(16).padStart(2,'0')).join('') : fallback
+}
+function tidy(data) {
+  if(!data || typeof data!=='object' || Array.isArray(data))fail('object')
+  const {category,input,cover}=craftSchema.properties,{shape,...numbers}=cover.items.properties
+  const words=value=>typeof value==='string' ? value.toWellFormed() : ''
+  const accent=colourOr(data.accent,'#ffb84d')
+  const items=(Array.isArray(data.cover) ? data.cover : []).filter(item=>item && typeof item==='object').slice(0,cover.maxItems)
+  return {
+    ...data,title:words(data.title),description:words(data.description),controls:words(data.controls),action:words(data.action),
+    category:category.enum.includes(data.category) ? data.category : 'Other',input:input.enum.includes(data.input) ? data.input : 'tap',
+    background:colourOr(data.background,'#1d1929'),accent,
+    cover:(items.length ? items : [{x:50,y:72,w:62,h:62},{shape:'star',x:50,y:72,w:34,h:34,color:'#ffffff'}]).map(item=>({
+      shape:shape.enum.includes(item.shape) ? item.shape : 'oval',color:colourOr(item.color,accent),
+      ...Object.fromEntries(['x','y','w','h','angle'].map(key=>[key,Number.isFinite(item[key]) ? item[key] : (numbers[key].minimum+numbers[key].maximum)>>1]))
+    }))
+  }
+}
+export function craftGame(data) {
+  const game=details(tidy(data))
+  return {...game,code:prepareCode(data.code,data.view)}
+}
 export const isCrafted=recipe=>typeof recipe?.code==='string'
 
 // Stored code has already been prepared and is never parsed again on reads.
