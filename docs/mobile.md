@@ -25,16 +25,20 @@ npx expo run:android
 
 ## Before the first submission
 
-The app builds without these. Apple or Google can reject it until they're done.
+The site covers these store rules once this version is live:
 
-| Needed | Why |
+| Rule | Where |
 | --- | --- |
-| Delete an account from the profile screen | Apple requires it in any app that lets people create an account ([5.1.1(v)](https://developer.apple.com/app-store/review/guidelines/#5.1.1)). Google Play has a similar rule and also asks for a web link. |
-| Block another player | Apple requires it for comments and submitted games ([1.2](https://developer.apple.com/app-store/review/guidelines/#1.2) and [4.7.1](https://developer.apple.com/app-store/review/guidelines/#4.7)). Reporting and comment filters already exist. |
-| A privacy policy and a contact address on the site | Both stores ask for the policy link. Apple also wants it reachable inside the app. |
-| Say that game ideas go to an outside AI provider, and ask first | Apple requires clear consent if personal data goes to third-party AI ([5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#5.1.2)). A typed prompt can contain it. |
-| Age limits for submitted games | Apple asks for a way to flag and restrict games above the app's age rating ([4.7.5](https://developer.apple.com/app-store/review/guidelines/#4.7)). |
-| Link files on the site | `/.well-known/apple-app-site-association` needs the Apple Team ID. `/.well-known/assetlinks.json` needs the Play signing fingerprint. Until then, web links open in the browser. Apple's rule 4.7.4 asks for these links. |
+| Delete an account ([Apple 5.1.1(v)](https://developer.apple.com/app-store/review/guidelines/#5.1.1), and Google Play) | **You → Manage profile → Delete account**. For Google's web link, use `https://slop.tradingstack.co.uk/privacy.html#delete`. |
+| Report content and block players ([1.2](https://developer.apple.com/app-store/review/guidelines/#1.2) and [4.7.1](https://developer.apple.com/app-store/review/guidelines/#4.7)) | Comment and game details. Blocks stay on the device. |
+| Privacy policy and contact | `https://slop.tradingstack.co.uk/privacy.html`, linked from **You** |
+| Consent before sending text to an AI company ([5.1.2(i)](https://developer.apple.com/app-store/review/guidelines/#5.1.2)) | A checkbox that names the company, on the generate screen |
+| Age limits ([4.7.5](https://developer.apple.com/app-store/review/guidelines/#4.7)) | Submitted games must suit ages 13 and up. Choose a 13+ rating or higher in both stores and reject anything stronger in review. |
+
+Still to do:
+
+- Read the privacy page and check that it matches how you run the site.
+- Add the link files. `/.well-known/apple-app-site-association` needs the Apple Team ID. `/.well-known/assetlinks.json` needs the Play signing fingerprint. Until then, web links open in the browser. Apple's rule 4.7.4 asks for these links.
 
 Apple can also reject apps that feel like a repackaged website ([4.2](https://developer.apple.com/app-store/review/guidelines/#4.2)). The offline arcade and native sharing help. Mention both in the review notes, along with the fact that games are HTML5 mini games under 4.7.
 
