@@ -59,8 +59,11 @@ test('a tarot idea becomes a tarot reading on a '+name,async({page},info)=>{
     await page.waitForTimeout(700)
     await expect(frame.locator('#status')).toContainText(/Your reading\. Past: .+Present: .+Future: /s)
     await shot('reading')
-    await tap(180,300)
-    await expect(frame.locator('#status')).toContainText('Velvet Tarot. Tap the deck')
+    // Replay opens a moment after the result has been drawn.
+    await expect(async()=>{
+      await page.mouse.click(...await spot(live,180,300))
+      await expect(frame.locator('#status')).toContainText('Velvet Tarot. Tap the deck',{timeout:500})
+    }).toPass()
     expect(errors).toEqual([])
   } finally {await app.close()}
 })
