@@ -25,6 +25,9 @@ function gamePolicy(origin) {
   ].join('; ');
 }
 
+const permissions = microphone =>
+  `camera=(), microphone=${microphone}, geolocation=(), payment=(), usb=(), serial=(), midi=()`;
+
 export function setHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -33,7 +36,9 @@ export function setHeaders(res) {
   // WebKit may send Origin: null for same-origin fetches under no-referrer.
   // This policy still suppresses the referrer on all cross-origin requests.
   res.setHeader('Referrer-Policy', 'same-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), midi=()');
+  // iOS ignores audioSession.type, which App.jsx sets, on pages barred from
+  // the microphone. Slop never records, and games stay barred from it.
+  res.setHeader('Permissions-Policy', permissions('(self)'));
   res.setHeader('Cache-Control', 'private, no-store');
 }
 
@@ -120,6 +125,7 @@ export async function staticResponse(req, res, path, root, origin, preview) {
   }
   if (path === '/social.png') res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   if (isGame) {
+    res.setHeader('Permissions-Policy', permissions('()'));
     // Bundled frames have opaque origins. Permit loading only their public
     // assets across that boundary. Never set CORS headers on /api.
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
