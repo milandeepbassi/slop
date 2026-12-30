@@ -92,6 +92,7 @@ Claim a username to comment, submit a game or request one from AI. Save the rand
 
 - **Vote** with either thumb. Tap again to clear it. Your upvotes appear under **You → Upvoted**. Bookmarks have their own tab.
 - **Climb the leaderboard.** Each game keeps every player’s best score. Guests get a random name until they claim a username. Scores come from the player’s browser, so treat them as friendly competition. A changed AI game starts a new board.
+- **See a player’s profile** by tapping their @username on a game, comment or leaderboard. It shows the games they’ve published and their best scores, and nothing else about their account.
 - **Comment** with your claimed @username. Write up to 280 characters, delete your own comments or flag a comment for review.
 - **Submit** a free portrait game by HTTPS link. Try it in the player, send it for review and keep the private receipt.
 - **Report** from **••• → Report game**. A first report hides a community game, AI game or comment pending review. **Report this bug** on a crashed game sends the error to the queue and leaves the game up. Reports on originals and older seeded challenges go to the queue.

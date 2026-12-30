@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { createContext, useContext, useEffect, useRef } from 'react'
 import { ArrowLeft, ArrowUpRight, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle, Trophy } from 'lucide-react'
 
 export function SiteCredit({compact=false}) {
@@ -68,10 +68,21 @@ export function IconBtn({ label, children, className = '', placement = '', ...pr
   return <button type="button" aria-label={label} data-hint={label} className={['icon-btn',placement,className].join(' ')} {...props}>{children}</button>
 }
 
+// Opens a public profile. Guests' names have no '@' and nothing to open.
+export const OpenPlayer = createContext(null)
+export function PlayerLink({ name, children = name }) {
+  const openPlayer = useContext(OpenPlayer)
+  if (!openPlayer || !name.startsWith('@')) return children
+  return <button type="button" data-swipe className="player-link" aria-label={'View ' + name + '’s profile'} onClick={() => openPlayer(name.slice(1))}>{children}</button>
+}
+
 export function Creator({ game, full = false }) {
-  return <span className="creator">
+  const by = <>
     {full && <Avatar kind={game.owner || game.source === 'community' ? 'player' : 'slop'} color={game.color}/>}
     <span className="one-line">{game.owner && full ? game.remixOf ? 'Remixed by ' : 'Made by ' : ''}{game.creator}</span>
+  </>
+  return <span className="creator">
+    {game.owner ? <PlayerLink name={'@' + game.owner}>{by}</PlayerLink> : by}
     {game.source === 'seed' && full && <span className="verified" aria-label="Slop original"><Check size={10} strokeWidth={4}/></span>}
     {game.source === 'mix' && full && <Sparkles size={15} color="#ccff38" aria-label="Generated on this device"/>}
     {game.source === 'ai' && full && <Sparkles size={15} color="#ccff38" aria-label="AI design"/>}

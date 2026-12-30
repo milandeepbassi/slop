@@ -1,0 +1,30 @@
+.player-link {font:inherit;letter-spacing:inherit;color:inherit;text-align:left;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  position:relative;border-radius:6px}
+.creator .player-link {display:inline-flex;align-items:center;gap:inherit;padding-block:7px;margin-block:-7px}
+.score-name .player-link,.byline .player-link {padding-block:6px;margin-block:-6px}
+.score-name .player-link {display:block}
+@media(hover:hover){.player-link:hover {text-decoration:underline;text-underline-offset:3px}}
+.player-page .library-head {margin-bottom:30px}
+.player-page .small-icon {width:42px;height:42px;flex:none}
+.player-title {min-width:0}
+.player-page .library-head h1 {font-size:clamp(24px,3.4vw,42px);overflow-wrap:anywhere;line-height:1.08}
+.player-stats {display:flex;flex-wrap:wrap;gap:4px 17px;margin-top:7px;color:var(--soft);font-size:14px}
+.player-stats span {display:inline-flex;align-items:center;gap:6px}
+.player-stats b {color:var(--ink);font-weight:660}
+.player-page section+section {margin-top:38px}
+.player-page h2 {font-size:22px;letter-spacing:-.035em;margin-bottom:15px}
+.player-page .empty h2 {margin-bottom:0}
+.player-loading {display:grid;place-items:center;min-height:30vh}
+.player-scores {list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.player-scores button {display:flex;align-items:center;gap:13px;width:100%;padding:9px 16px 9px 9px;text-align:left;border-radius:16px;background:var(--panel);border:1px solid var(--line)}
+.player-scores .cover {width:44px;height:54px;border-radius:10px;flex-shrink:0}
+.score-game {display:grid;gap:4px;flex:1;min-width:0;font-size:13px;color:var(--soft)}
+.score-game strong {font-size:15px;color:var(--ink)}
+.player-score {display:flex;align-items:center;gap:6px;font-weight:680;font-variant-numeric:tabular-nums;font-size:15px}
+.player-score svg {color:var(--accent)}
+@media(max-width:760px) {
+  .player-page .library-head {flex-wrap:nowrap;margin-bottom:24px}
+  .player-page .library-head .avatar {width:46px;height:46px}
+  .player-stats {font-size:13px;gap:3px 13px}
+  .player-scores {grid-template-columns:minmax(0,1fr)}
+}

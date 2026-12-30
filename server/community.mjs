@@ -1,9 +1,10 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { usernameOf } from './profiles.mjs';
 import { scoreHours, scoreMinutes, scoreRequest, scoreStore } from './scores.mjs';
 import { ApiError, invalid, text } from './validation.mjs';
 
-export const commentMinutes = { readComments: 120, postComment: 12, deleteComment: 36, ...scoreMinutes };
+export const commentMinutes = { readComments: 120, postComment: 12, deleteComment: 36, readPlayer: 60, ...scoreMinutes };
 export const commentHours = { writeComments: 60, flagComment: 12, ...scoreHours };
 export const commentReviewPath = /^\/api\/admin\/comments\/([a-f0-9]{24})\/(restore|remove)$/;
 export const flaggedComments = `SELECT id, game_id AS gameId, title, author, text,
@@ -88,6 +89,16 @@ export async function commentRequest(method, path, url, browser, readBody, charg
   // of routes. They have their own limits and storage.
   if (method === 'GET' && !commentId && url.searchParams.has('scores')) {
     return scoreRequest(method, id, { version: url.searchParams.get('version') }, browser, charge, store, profile);
+  }
+  // So do public profiles, which aren't about the game in the path. They hold
+  // only what games and leaderboards already show under this username.
+  if (method === 'GET' && !commentId && url.searchParams.has('player')) {
+    await charge('readPlayer');
+    const username = usernameOf(url.searchParams.get('player'));
+    if (!username) throw new ApiError(404, 'NO_PLAYER', 'There’s no player with that name.');
+    const player = await store.player(username);
+    const games = (await store.games(browser(), true, username)).filter(game => game.owner === username);
+    return [{ player: { ...player, games } }, 200];
   }
   if (method === 'GET' && !commentId) {
     await charge('readComments');

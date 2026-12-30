@@ -101,6 +101,9 @@ test('only an unambiguous match link opens a seat and overrides any score',()=>{
   assert.equal(routeFrom('/g/putt','?match='+id+'&beat=123').target,0)
   for(const value of ['abc',id+'f',id+'&match='+id,'z'.repeat(32)])assert.equal(routeFrom('/g/putt','?match='+value).invite,'')
   assert.equal(routeFrom('/explore','?match='+id).invite,'')
+  assert.deepEqual([routeFrom('/explore','?player=space_fox')].map(r=>[r.page,r.player]),[['player','space_fox']])
+  for(const value of ['','ab','Space','___','a b c','fox&player=owl'])assert.equal(routeFrom('/explore','?player='+value).page,'explore')
+  assert.equal(routeFrom('/me','?player=space_fox').player,'')
 })
 
 test('removing an approved game purges history and the queue',()=>{

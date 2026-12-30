@@ -3,6 +3,7 @@ import { ApiError, invalid, isGeneratedId } from './validation.mjs';
 export const scoreMinutes = { readScores: 120, postScore: 30 };
 export const scoreHours = { writeScores: 240 };
 const topScores = 50;
+const playerScores = 60;
 
 // One row per player and game. A changed AI game may score differently, so
 // each of its versions has its own board. Other games use an empty version.
@@ -18,6 +19,7 @@ export const scoreSchema = [
   ) STRICT, WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS ranked_scores
     ON game_scores(game_id,version,score DESC,scored_ms,owner_key)`,
+  'CREATE INDEX IF NOT EXISTS scores_by_author ON game_scores(author,scored_ms DESC)',
 ];
 
 function versionOf(id, value) {
@@ -42,11 +44,12 @@ export async function scoreRequest(method, id, input, browser, charge, store, pr
 // people(id, browser, profile) gives the player's key and public name, and
 // the key this browser had before its player claimed a username.
 export function scoreStore(run, context, people) {
-  // The hosted database gains this table the first time somebody needs it.
+  // The hosted database gains this table, and any newer index a query names,
+  // the first time somebody needs it.
   async function batch(statements) {
     try { return await run(statements); }
     catch (error) {
-      if (!/no such table: (?:main\.)?game_scores/.test(error?.message)) throw error;
+      if (!/no such (?:table: (?:main\.)?game_scores|index: scores_by_author)/.test(error?.message)) throw error;
       await run(scoreSchema.map(sql => [sql]));
       return run(statements);
     }
@@ -74,6 +77,20 @@ export function scoreStore(run, context, people) {
     };
   }
   return {
+    // The author of a signed-in player's score is '@' and their username.
+    // Guest names never contain '@', so they have no public profile.
+    async player(username) {
+      const [found, scores] = await batch([
+        ['SELECT username FROM profiles WHERE username=?', username],
+        [`SELECT m.game_id AS game, m.version, m.score, 1 + (SELECT COUNT(*) FROM game_scores s
+            WHERE s.game_id=m.game_id AND s.version=m.version AND (s.score > m.score OR
+              (s.score = m.score AND (s.scored_ms,s.owner_key) < (m.scored_ms,m.owner_key)))) AS rank
+          FROM (SELECT * FROM game_scores INDEXED BY scores_by_author WHERE author=?
+            ORDER BY scored_ms DESC LIMIT ?) m ORDER BY rank, m.scored_ms DESC`, '@' + username, playerScores],
+      ]);
+      if (!found.length) throw new ApiError(404, 'NO_PLAYER', 'There’s no player with that name.');
+      return { username, scores };
+    },
     async scores(id, version, browser, profile = null) {
       const { key, guest } = people(id, browser, profile);
       return result(await batch(board(id, version, [key, guest])));
