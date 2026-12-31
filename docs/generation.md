@@ -97,7 +97,7 @@ For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_A
 
 ## Understand the spending guard
 
-- `SLOP_MONTHLY_USD` defaults to $250 for each calendar month, UTC. Zero disables generation. Set `SLOP_WEEKLY_USD` as well to limit each week from Monday to Sunday. A day has no limit of its own then, so a busy day can use the whole week's budget. Without a weekly limit, the [ledger](../server/gen/budget.mjs) divides the month between its days, assigning spare cents to the earliest dates. Unused daily or weekly funds expire. Every limit that applies must cover a full reservation.
+- `SLOP_WEEKLY_USD` defaults to $60 and covers Monday to Sunday, UTC. `SLOP_MONTHLY_USD` defaults to $250 and covers the calendar month. Both apply, and zero in either one disables generation. A day has no limit of its own, so a busy day can use the whole week's budget. Unused funds expire. What is left in the [ledger](../server/gen/budget.mjs) must cover a full reservation.
 - Slop budgets 32,768 input tokens for a new game, assuming one per request byte plus 4,096 for formatting. Improving or remixing budgets for the larger request. Output is capped at 12,000 tokens including reasoning. Requests omit cache writes.
 - Slop releases the unused reservation after charging verified usage, rounded up to a microdollar. For example, 1,000 input and 1,000 output tokens on the default OpenAI model cost $0.048, even for an invalid design. Timeouts, unknown usage and expired five-minute reservations count in full.
 - **Set independent provider spending controls.** Estimates cover one persistent SQLite database. Separate databases, restored balances, price changes, provider accounting, storage and taxes can affect your bill.
@@ -106,7 +106,7 @@ For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_A
 
 Set `SLOP_AI_ENABLED=1` and restart with `node --env-file=.env server/index.mjs` after building, or follow the [Docker instructions](docker.md). Set it back to `0` and restart to stop new requests. In-flight work may still be billed.
 
-With `SLOP_AI_SCHEDULED` set, checks start after five seconds and repeat about once a minute. Scheduled jobs wait until nobody else's game is being written. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes before the daily or weekly budget resets.
+With `SLOP_AI_SCHEDULED` set, checks start after five seconds and repeat about once a minute. Scheduled jobs wait until nobody else's game is being written. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes of the week and of the month.
 
 Enabling generation or setting `SLOP_SHOW_BUDGET=1` makes balances in microdollars, game counts and resets public at `GET /api/generation`. The `ready` state still respects activity and timing rules.
 

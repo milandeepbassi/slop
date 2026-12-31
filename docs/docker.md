@@ -76,7 +76,7 @@ Enabling generation makes the budget balances and game counts public at `/api/ge
    | `bedrock` | `AWS_BEARER_TOKEN_BEDROCK` and `AWS_REGION` |
 
 2. Leave `SLOP_AI_MODEL` commented out to use the provider default. For an unlisted model, supply its model ID and both `SLOP_AI_INPUT_USD_PER_MILLION` and `SLOP_AI_OUTPUT_USD_PER_MILLION`. Use the current USD rates per million tokens for your account.
-3. Review `SLOP_WEEKLY_USD` (`60` in the example), `SLOP_MONTHLY_USD` (default `250`) and `SLOP_AI_INTERVAL_SECONDS` (default `3600`, accepted range `60` to `86400`). The interval limits how often generation can run. The service can pause while the arcade is quiet.
+3. Review `SLOP_WEEKLY_USD` (default `60`), `SLOP_MONTHLY_USD` (default `250`) and `SLOP_AI_INTERVAL_SECONDS` (default `3600`, accepted range `60` to `86400`). The interval limits how often generation can run. The service can pause while the arcade is quiet.
 4. Set `SLOP_AI_ENABLED=1` and recreate the service. A background task can make a request after startup. To stop generation, set it back to `0` and recreate the service. Compose gives an active request up to five minutes to finish on shutdown.
 
 ## Choose where generated assets live

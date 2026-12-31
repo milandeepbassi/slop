@@ -101,6 +101,10 @@ const crafted = {
 
 const describe = recipe => isCrafted(recipe) ? describeCraft(recipe) : describeDesign(recipe)
 
+// Everyone shares this each week, unless the host sets another amount. The
+// monthly limit still applies on top of it.
+const weeklyDefault = 60_000_000
+
 export function budgetConfig(env) {
   const {SLOP_WEEKLY_USD:weekly,SLOP_MONTHLY_USD:monthly}=env
   const seconds=String(env.SLOP_AI_INTERVAL_SECONDS ?? '3600').trim()
@@ -110,7 +114,6 @@ export function budgetConfig(env) {
     if(!/^(?:0|[1-9][0-9]{0,5})(?:[.][0-9]{1,2})?$/.test(money)) throw Error('Invalid budget amount')
     return Math.round(Number(money)*100)*10_000
   }
-  // Without a weekly limit, the ledger gives each day a share of the month.
   return {monthlyMicros:micros(monthly || '250'),...(weekly && {weeklyMicros:micros(weekly)}),cooldownMs:+seconds*1000}
 }
 
@@ -119,10 +122,10 @@ export function budgetConfig(env) {
 export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   const db=store.generationDb
   let config
-  try {config=budgetConfig(env)} catch {}
+  try {config={weeklyMicros:weeklyDefault,...budgetConfig(env)}} catch {}
   const show=env.SLOP_SHOW_BUDGET==='1' || env.SLOP_AI_ENABLED==='1'
   const enabled=!!config?.monthlyMicros && config.weeklyMicros!==0 && env.SLOP_AI_ENABLED==='1' && !!assets
-  const ledger=createBudget(db,{...(config??{monthlyMicros:0}),now})
+  const ledger=createBudget(db,{...(config??{monthlyMicros:0,weeklyMicros:0}),now})
   // Slop's own games are off unless the host asks for '3d' ones or the cheap '2d' arcade format.
   const own=['3d','2d'].includes(env.SLOP_AI_SCHEDULED) ? env.SLOP_AI_SCHEDULED : 'off'
   const requests=enabled && env.SLOP_AI_PROMPTS==='1'

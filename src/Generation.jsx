@@ -13,7 +13,8 @@ const money = n=>usd.format(Math.floor(n/10000)/100)
 const short = n=>n>=1000_000_000 ? '$'+count.format(Math.floor(n/1e6)) : money(n).replace(/\.00$/,'')
 const states = {ready:'Ready',building:'Designing a game',day:'Daily stop',month:'Monthly stop',week:'Weekly stop',paused:'Paused'}
 // A server with a weekly budget sends a week. One without gives each day a share of the month.
-const main = g=>g.week ? {...g.week,name:'this week'} : {...g.month,name:'this month'}
+// Close to the end of a month, less can be left for the month than for the week.
+const main = g=>g.week?.remainingMicros<=g.month.remainingMicros ? {...g.week,name:'this week'} : {...g.month,name:'this month'}
 const remaining = g=>money(main(g).remainingMicros)+' left '+main(g).name
 const validBudget = b=>b?.visible && states[b.state] && b.month && b.day && Number.isSafeInteger(b.totalGames)
 const example='Make me a space shooter where I’m a bunny blasting stars, dodging meteors and fighting a giant bat at the end.'
