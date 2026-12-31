@@ -33,6 +33,7 @@
 !server/matches.mjs
 !server/matches.sql
 !server/orders.mjs
+!server/chats.mjs
 !server/profiles.mjs
 !server/profiles.sql
 !server/gen/poster-response.mjs
