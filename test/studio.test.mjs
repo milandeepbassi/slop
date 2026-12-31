@@ -111,9 +111,9 @@ test('a second job draws on the previous published recipe without an extra model
 })
 
 test('studio configuration accepts whole cents and rejects invalid limits and unbounded cadence', () => {
-  assert.deepEqual(budgetConfig({}), { weeklyMicros: 60_000_000, cooldownMs: 3_600_000 });
+  assert.deepEqual(budgetConfig({}), { weeklyMicros: 60_000_000, monthlyMicros: 250_000_000, cooldownMs: 3_600_000 });
   assert.deepEqual(budgetConfig({ SLOP_WEEKLY_USD: ' 0.29 ', SLOP_AI_INTERVAL_SECONDS: '60' }),
-    { weeklyMicros: 290_000, cooldownMs: minute });
+    { weeklyMicros: 290_000, monthlyMicros: 250_000_000, cooldownMs: minute });
   // A host may still set the older monthly amount, or pass empty settings.
   for (const [monthly, weekly] of [['250', 60_000_000], ['1000', 60_000_000], ['40', 10_000_000], ['0', 0], ['', 60_000_000]]) {
     assert.equal(budgetConfig({ SLOP_MONTHLY_USD: monthly, SLOP_WEEKLY_USD: '' }).weeklyMicros, weekly);
