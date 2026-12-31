@@ -7,7 +7,7 @@ test('a funded design is playable and shareable, and a report hides its recipe',
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   const app=createArcade({port:0,dataDir:':memory:',generation:{
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_WEEKLY_USD:'60'},schedule:false,
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d'},schedule:false,
     now:()=>Date.UTC(2028,0,1,8),
     makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data})})}),
     assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
@@ -28,6 +28,7 @@ test('a funded design is playable and shareable, and a report hides its recipe',
     const dialog=page.getByRole('dialog')
     await expect(dialog.getByText('$59.85 left')).toBeVisible()
     await expect(dialog.getByText('5 new games and 15 edits an hour')).toBeVisible()
+    await expect(dialog.getByText('$249.85 left')).toBeVisible()
     await expect(dialog.getByText('1 AI game created')).toBeVisible()
     await btn('Close').click()
     for(const [width,height] of [[320,568],[390,844]]){
