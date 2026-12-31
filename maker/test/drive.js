@@ -58,7 +58,7 @@
       const made=await until('the game from the phone',()=>state.games.length>1 && state.games[0],60)
       await open(made.id)
       await says('started on your phone')
-      await until('it on Slop',()=>game.url,300)
+      await until('it on Slop',()=>game.url,420)
       await wait(plan.pause)
       await press('New game')
       await press('Or go on with a game from Slop')

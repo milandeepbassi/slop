@@ -106,7 +106,11 @@ try {
       if(body?.state==='ready' && said.includes('you: Give it a gold table') && said.includes('said: The table is gold now.'))break
       if(asks?.[0]?.error || Date.now()>end)throw Error('The chat on the phone never got there: '+JSON.stringify({asks,said}))
     }
-    await api('/generation',{order:{id:order,publish:true}})
+    // The chat is ahead of the order, which the app reports every 25 seconds.
+    for(let sent=false;!sent;await new Promise(resolve=>setTimeout(resolve,1000))) {
+      await until('ready')
+      sent=!(await api('/generation',{order:{id:order,publish:true}})).error
+    }
     return (await until('published')).game
   })()
   phone.catch(()=>{})
