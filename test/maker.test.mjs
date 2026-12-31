@@ -32,16 +32,21 @@ async function arcade(t) {
   return {call,claim,send,objects}
 }
 
-test('a code from the site connects Slop Maker once',async t=>{
-  const {call,claim}=await arcade(t),owner=await claim('space_fox')
-  assert.equal((await call({link:true})).status,401)
-  const old=(await call({link:true},owner)).link,{link}=await call({link:true},owner)
-  assert.match(link,/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/)
-  assert.equal((await call({connect:old})).code,'BAD_LINK')
-  const app=await call({connect:link.toLowerCase().replace('-',' ')})
+test('a player connects Slop Maker by allowing the code it shows, once',async t=>{
+  const {call,claim}=await arcade(t),owner=await claim('space_fox'),other=await claim('moon_cat')
+  const {code,secret}=await call({link:true})
+  assert.match(code,/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/)
+  assert.equal((await call({connect:secret})).waiting,true)
+  assert.equal((await call({allow:code})).status,401)
+  assert.equal((await call({allow:'AAAA-2222'},owner)).code,'BAD_LINK')
+  assert.equal((await call({allow:code.toLowerCase().replace('-',' ')},owner)).ok,true)
+  // Nobody else can take it over, and the code that people see opens nothing.
+  assert.equal((await call({allow:code},other)).code,'BAD_LINK')
+  assert.equal((await call({connect:code})).code,'BAD_LINK')
+  const app=await call({connect:secret})
   assert.equal(app.username,'space_fox')
   assert.deepEqual((await call(null,'slop_profile='+app.session,'/profile')).profile,{username:'space_fox'})
-  assert.equal((await call({connect:link})).code,'BAD_LINK')
+  assert.equal((await call({connect:secret})).code,'BAD_LINK')
   // A new sign-in code signs every other device out, the app included.
   await call({},owner,'/profile/rotate')
   assert.equal((await call(null,'slop_profile='+app.session,'/profile')).profile,null)

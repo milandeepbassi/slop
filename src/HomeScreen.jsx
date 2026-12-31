@@ -9,6 +9,7 @@ const quietFor = 14*24*60*60*1000
 const agent = navigator.userAgent
 const ios = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints>1)
 const android = /Android/.test(agent)
+export const onPhone = ios || android
 // Browsers inside other apps can't add a site to the Home Screen.
 const embedded = /FBAN|FBAV|Instagram|Twitter|LinkedInApp|Snapchat|Pinterest|TikTok|musical_ly|BytedanceWebview|\bLine\//i.test(agent) || (ios && !/Safari\//.test(agent))
 const safari = ios && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|GSA\//.test(agent)
