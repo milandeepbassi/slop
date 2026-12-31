@@ -115,7 +115,9 @@ The checks cover catalog integrity, generated levels, navigation, voting, commen
 
 ## Forks and credit
 
-The original code and artwork are available under the [MIT License](LICENSE). Keep the copyright and permission notice with copies or substantial portions. Bundled libraries and typefaces retain their [own notices](THIRD_PARTY_NOTICES.txt). Creators keep the rights to their submitted games.
+Copyright (c) 2026 milandeepbassi and Slop contributors.
+
+Slop is available under the [GNU Affero General Public License, version 3](LICENSE). You can run it, change it and sell it. If you change it and let people use your version online, offer them its source too. [Slop Maker](maker) and the helper, player and checks that games are built with are under the [MIT License](LICENSES/MIT.txt), so making a game for Slop doesn't put it under the AGPL. [Licensing](docs/licensing.md) lists what is under which. Bundled libraries and typefaces retain their [own notices](THIRD_PARTY_NOTICES.txt). Creators keep the rights to their submitted games.
 
 A visible credit is welcome. Here’s a line you can paste into your README.
 

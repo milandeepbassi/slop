@@ -31,6 +31,7 @@ COPY --from=build --chown=0:0 /home/node/public/games/putt/courses.js /home/node
 COPY server/ ./server/
 COPY mix/ ./mix/
 COPY LICENSE THIRD_PARTY_NOTICES.txt ./
+COPY LICENSES/ ./LICENSES/
 
 USER node
 RUN mkdir -m 0700 /home/node/data

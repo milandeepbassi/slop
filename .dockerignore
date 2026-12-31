@@ -2,6 +2,7 @@
 # frontend build and the standalone runtime. Keep private state outside it.
 **
 !LICENSE
+!LICENSES/MIT.txt
 !THIRD_PARTY_NOTICES.txt
 !package.json
 !package-lock.json

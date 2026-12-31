@@ -118,6 +118,8 @@ _Assistant reply omitted from this copy._
 
 MIT fits what you described. I’ll put your GitHub name and the original repo URL in the copyright notice that forks must keep. MIT doesn’t require a visible footer, so I’ll also give people a one-line credit they can use. The README will link to a readable chat copy and a downloadable prompt export, with gaps in the assistant transcript clearly marked.
 
+_Slop has since moved to the [GNU AGPL](licensing.md)._
+
 ## 13 · The first hour
 
 **Creator**

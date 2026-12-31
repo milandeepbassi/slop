@@ -22,4 +22,4 @@ Follow the [local setup](README.md#run-your-own-arcade), then run `npm run check
 
 For a generator change, include representative seeds and show how you checked playability. Aim to preserve shared challenges.
 
-Keep credentials, user data, receipts, review screenshots and local databases out of commits. Only contribute material you can distribute under the [project license](LICENSE). Document compatible third-party licenses alongside any new dependencies.
+Keep credentials, user data, receipts, review screenshots and local databases out of commits. Only contribute material you can distribute under the [MIT License](LICENSES/MIT.txt). You keep your copyright and contribute under MIT, and Slop publishes the result under its [own licences](docs/licensing.md). Document compatible third-party licenses alongside any new dependencies.
