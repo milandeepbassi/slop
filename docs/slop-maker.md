@@ -111,7 +111,7 @@ Everything in `maker/` is under the [MIT licence](../maker/LICENSE), and so are 
 
 ## Release it
 
-Raise the number in [`maker/VERSION`](../maker/VERSION) and merge it. [The release workflow](../.github/workflows/maker-release.yml) tests and builds both apps, signs them and publishes a GitHub release. It needs these repository secrets:
+Slop Maker has no public release yet, and merging never makes one. To release it, set the number in [`maker/VERSION`](../maker/VERSION), merge it, and press **Run workflow** on [the release workflow](../.github/workflows/maker-release.yml). It tests and builds both apps, signs them and publishes a GitHub release. It needs these repository secrets:
 
 | Secret | What for |
 | --- | --- |
@@ -119,4 +119,4 @@ Raise the number in [`maker/VERSION`](../maker/VERSION) and merge it. [The relea
 | `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `DEVELOPER_ID_IDENTITY` | Optional. Signs the Mac app with an Apple Developer ID |
 | `NOTARY_KEY`, `NOTARY_KEY_ID`, `NOTARY_ISSUER` | Optional, with the three above. Has Apple check the Mac app, so it opens without a warning |
 
-Without the first, a merge releases nothing. Without the others, macOS blocks a downloaded copy until you allow it under **System Settings → Privacy & Security**. The Windows installer is not signed for Windows, which shows a warning before it runs. Neither affects updates.
+Without the first, nothing is released. Without the others, macOS blocks a downloaded copy until you allow it under **System Settings → Privacy & Security**. The Windows installer is not signed for Windows, which shows a warning before it runs. Neither affects updates.

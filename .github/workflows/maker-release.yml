@@ -1,5 +1,6 @@
-# Releases Slop Maker for Windows and Mac. A new number in maker/VERSION, merged to main, releases that
-# version. Any other merge releases nothing. Run workflow releases the number that is there by hand.
+# Releases Slop Maker for Windows and Mac, only when somebody presses Run workflow. It releases the number in
+# maker/VERSION. No merge releases anything until the app is meant for everyone: then this also gets
+# `push: {branches: [main], paths: ['maker/VERSION']}`, so that a new number there is a release.
 #
 # It tests and builds both apps, signs them with the release key for the app's own updater, and publishes
 # them together as a GitHub release. Every installed copy finds it within six hours, checks the signature,
@@ -7,16 +8,13 @@
 #
 # Secret this needs (Settings, Secrets and variables, Actions):
 #   SLOP_MAKER_RELEASE_KEY   any long random text (40 characters or more). Keep a copy: installed apps
-#                            refuse updates signed with any other. Without it, a merge releases nothing.
+#                            refuse updates signed with any other. Without it, nothing is released.
 # Optional, for a Mac app that macOS opens without asking (the same names as in Inkquire):
 #   DEVELOPER_ID_P12 (base64), DEVELOPER_ID_P12_PASSWORD, DEVELOPER_ID_IDENTITY
 #   NOTARY_KEY (the .p8's text), NOTARY_KEY_ID, NOTARY_ISSUER
 # The Windows installer has no code-signing certificate, so Windows warns whoever downloads it by hand.
 name: Slop Maker release
 on:
-  push:
-    branches: [main]
-    paths: ['maker/VERSION']
   workflow_dispatch:
 
 permissions:
@@ -50,9 +48,7 @@ jobs:
           version="$(tr -d '[:space:]' < maker/VERSION)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::maker/VERSION is not a version like 0.2.0"; exit 1; }
           if [ "$HAS_KEY" != true ]; then
-            [ "$GITHUB_EVENT_NAME" = push ] || { echo "::error::The secret SLOP_MAKER_RELEASE_KEY is not set"; exit 1; }
-            echo "::warning::Slop Maker $version was not released: the secret SLOP_MAKER_RELEASE_KEY is not set"
-            exit 0
+            echo "::error::The secret SLOP_MAKER_RELEASE_KEY is not set"; exit 1
           fi
           if gh release view "maker-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::$version is already released. Raise the number in maker/VERSION."; exit 1
