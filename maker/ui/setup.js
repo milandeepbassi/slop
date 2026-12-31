@@ -66,7 +66,7 @@ function aiRow(who,settings) {
 }
 
 const phoneWords=()=>state.username ? 'Open Slop on your phone as @'+state.username+' and describe a game. This computer builds it, on your plan, while Slop Maker is open. Anyone signed in to that account can do this.'
-  : 'Once your Slop account is connected, you can start games from your phone too. This computer builds them, on your plan. Anyone signed in to that account can do this.'
+  : 'You can start games from your phone too, and this computer builds them on your plan. Anyone signed in to your Slop account can do this.'
 const group=(title,about,...rows)=>el('section',{class:'set-group'},el('h2',{},title),about && el('p',{class:'muted small'},about),el('div',{class:'set-rows'},rows))
 const plainRow=(picture,title,about,act)=>el('div',{class:'set-row'},el('div',{class:'set-head'},el('span',{class:'set-mark'},picture),el('div',{},el('strong',{},title),el('span',{class:'muted small'},about)),act))
 

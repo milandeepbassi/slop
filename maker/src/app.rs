@@ -207,6 +207,12 @@ impl Pane {
             .with_background_color((0x0c, 0x0d, 0x0f, 255))
             .with_devtools(cfg!(debug_assertions))
             .with_url(format!("{ORIGIN}{path}"));
+        // Once the page is there. A script given to the window earlier can get lost.
+        #[cfg(feature = "drive")]
+        let builder = match std::env::var_os("SLOP_MAKER_DRIVE") {
+            Some(script) if speaks => builder.with_initialization_script(format!("if (window === top) addEventListener('load', () => {{\n{}\n}})", std::fs::read_to_string(script)?)),
+            _ => builder,
+        };
         #[cfg(not(target_os = "linux"))]
         let view = builder.build(&frame)?;
         #[cfg(target_os = "linux")]
@@ -280,10 +286,6 @@ pub fn run() -> ! {
     thread::spawn(move || updating.keep_updated());
     thread::spawn(move || going.keep_going());
     thread::spawn(move || calling.keep_phone());
-    #[cfg(feature = "drive")]
-    if let Some(script) = std::env::var_os("SLOP_MAKER_DRIVE") {
-        let _ = main.view.evaluate_script(&std::fs::read_to_string(script).expect("a script"));
-    }
 
     let mut tester: Option<(String, Pane)> = None;
     let closed = OnceLock::new();
