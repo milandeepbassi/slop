@@ -72,7 +72,21 @@ export async function requestGame(context,studio,store,body,consume,browser) {
       await studio.receivePart(made,rest,profile)
       return {ok:true}
     }
-    const id=await studio.publishMade(made,rest,profile)
+    // A full game's files go to their own host, with a ticket from here.
+    if(Object.hasOwn(rest,'files')) {
+      if(Object.keys(rest).length>1 || rest.files!==true)throw invalid('Send one game.')
+      return studio.fullTicket(made,profile)
+    }
+    const {full,replaces,...other}=rest
+    if(full!==undefined && (!full || typeof full!=='object' || Object.keys(other).length))throw invalid('Send one game.')
+    const id=full ? await studio.publishFull(made,full,replaces,profile) : await studio.publishMade(made,rest,profile)
+    return {id,game:await store.getGame(id,browser())}
+  }
+  if(Object.hasOwn(input,'screens')) {
+    const {screens,to,...rest}=input
+    if(Object.keys(rest).length || !isGeneratedId(screens))throw invalid('Choose one game.')
+    await consume('draft')
+    const id=await studio.changeScreens(screens,to,profile)
     return {id,game:await store.getGame(id,browser())}
   }
   // A new game waits as a draft while its maker's browser tests it.

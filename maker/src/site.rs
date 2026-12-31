@@ -2,7 +2,8 @@
 //! finished game is sent, when its maker presses Publish.
 use crate::{
     games::{Published, Sent},
-    util::{Fault, hex, random},
+    project::Held,
+    util::{Fault, first, hex, random},
 };
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -71,10 +72,7 @@ impl Site {
     pub fn publish(&self, source: &Value, replaces: Option<&str>, sent: Option<&Sent>, session: &str, remember: &dyn Fn(Option<Sent>) -> Result<(), Fault>) -> Result<Published, Fault> {
         let mut details: Map<String, Value> = source.as_object().cloned().unwrap_or_default();
         let code = details.remove("code").and_then(|c| c.as_str().map(str::to_string)).unwrap_or_default();
-        let print = hex(&Sha256::digest(json!([source, replaces]).to_string()));
-        let id = sent.filter(|s| s.print == print).map_or_else(|| format!("ai-{}", hex(&random::<12>())), |s| s.id.clone());
-        remember(Some(Sent { id: id.clone(), print }))?;
-        let send = || {
+        self.attempt(&json!([source, replaces]), sent, remember, |id| {
             let parts = split(&code);
             for (part, text) in parts.iter().enumerate() {
                 self.call(&json!({ "made": id, "part": part, "text": text }), Some(session))?;
@@ -84,12 +82,75 @@ impl Site {
                 details.insert("replaces".into(), replaces.into());
             }
             self.call(&Value::Object(details), Some(session))
-        };
-        match send() {
+        })
+    }
+
+    /// Sends the files of a full game to the host that Slop names, and then lists the game. `read` gives
+    /// a file, and `told` hears how many bytes of how many are there.
+    #[allow(clippy::too_many_arguments)]
+    pub fn publish_full(&self, source: &Value, screens: &str, files: &[Held], replaces: Option<&str>, sent: Option<&Sent>, session: &str,
+        remember: &dyn Fn(Option<Sent>) -> Result<(), Fault>, read: &dyn Fn(&Held) -> Option<Vec<u8>>, told: &dyn Fn(u64, u64)) -> Result<Published, Fault> {
+        let short = |name: &str, most| first(source[name].as_str().unwrap_or("").trim(), most).to_string();
+        let accent = source["accent"].as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())).unwrap_or("#ccff38");
+        let details = json!({ "title": short("title", 60), "description": short("description", 280), "controls": short("controls", 120), "category": source["category"], "accent": accent, "screens": screens });
+        self.attempt(&json!([details, files, replaces]), sent, remember, |id| {
+            let ticket = self.call(&json!({ "made": id, "files": true }), Some(session))?;
+            let (host, key) = (ticket["host"].as_str().unwrap_or(""), ticket["ticket"].as_str().unwrap_or(""));
+            // A Slop on this computer, as in the tests, may keep its files here too.
+            if !host.starts_with("https://") && !(self.origin.starts_with("http://127.0.0.1:") && host.starts_with("http://127.0.0.1:")) {
+                return Err(Fault::new("FAILED", "Slop gave an unexpected answer. Update Slop Maker."));
+            }
+            let agent = agent(Duration::from_secs(900), 0);
+            let put = |what: &str, body: &[u8]| -> Result<Value, Fault> {
+                for wait in [1, 4, 0] {
+                    let answer = agent.put(format!("{host}/up/{id}/{what}")).header("authorization", format!("Bearer {key}")).header("content-type", "application/octet-stream").send(body)
+                        .and_then(|mut r| Ok((r.status(), r.body_mut().read_to_string()?)));
+                    if let Ok((status, text)) = answer {
+                        let said: Value = serde_json::from_str(&text).unwrap_or_default();
+                        if status.is_success() && said.is_object() {
+                            return Ok(said);
+                        }
+                        if status.is_client_error() {
+                            return Err(Fault::new("FAILED", said["error"].as_str().unwrap_or("Slop could not take the game.")));
+                        }
+                    }
+                    std::thread::sleep(Duration::from_secs(wait));
+                }
+                Err(Fault::new("OFFLINE", "The game did not reach Slop. Check your connection and try again. What was sent already is kept."))
+            };
+            let list = put("files.json", json!(files).to_string().as_bytes())?;
+            let missing: Vec<&Held> = list["missing"].as_array().into_iter().flatten().filter_map(|h| files.iter().find(|f| h == f.hash.as_str())).collect();
+            let (all, mut there) = (missing.iter().map(|f| f.size).sum(), 0);
+            told(there, all);
+            for file in missing {
+                put(&file.hash, &read(file).ok_or_else(|| Fault::new("FAILED", format!("{} is missing on this computer. Ask for any change to the game, then publish again.", file.path)))?)?;
+                there += file.size;
+                told(there, all);
+            }
+            put("done", &[])?;
+            let mut listing = json!({ "made": id, "full": details });
+            if let Some(replaces) = replaces {
+                listing["replaces"] = replaces.into();
+            }
+            self.call(&listing, Some(session))
+        })
+    }
+
+    /// Changes whether a full game is also for phones.
+    pub fn screens(&self, id: &str, to: &str, session: &str) -> Result<(), Fault> {
+        self.call(&json!({ "screens": id, "to": to }), Some(session)).map(drop)
+    }
+
+    /// Runs `send` with an ID for the game: the last one, if the same thing was on its way already.
+    fn attempt(&self, what: &Value, sent: Option<&Sent>, remember: &dyn Fn(Option<Sent>) -> Result<(), Fault>, send: impl FnOnce(&str) -> Result<Value, Fault>) -> Result<Published, Fault> {
+        let print = hex(&Sha256::digest(what.to_string()));
+        let id = sent.filter(|s| s.print == print).map_or_else(|| format!("ai-{}", hex(&random::<12>())), |s| s.id.clone());
+        remember(Some(Sent { id: id.clone(), print }))?;
+        match send(&id) {
             Ok(said) => {
                 remember(None)?;
                 let id = said["game"]["id"].as_str().or(said["id"].as_str()).unwrap_or(&id).to_string();
-                Ok(Published { title: said["game"]["title"].as_str().unwrap_or("your game").into(), url: format!("{}/g/{id}", self.origin), id, username: None, at: 0 })
+                Ok(Published { title: said["game"]["title"].as_str().unwrap_or("your game").into(), url: format!("{}/g/{id}", self.origin), id, screens: said["game"]["screens"].as_str().unwrap_or("").into(), username: None, at: 0 })
             }
             Err(fault) => {
                 if !["OFFLINE", "UNCONFIRMED"].contains(&fault.code.as_str()) {

@@ -132,6 +132,7 @@ export function createArcade({
   return {
     temporaryKey,
     studio,
+    store,
     async listen() {
       return new Promise((accept, reject) => {
         const failed = error => { server.close(); reject(error); };

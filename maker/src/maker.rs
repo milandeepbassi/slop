@@ -5,7 +5,7 @@ use crate::{
     codex::Codex,
     games::{Game, Games, Held},
     making::{self, Hands, Kit, Note, Question, Tested},
-    project::Project,
+    project::{self, Project},
     site::Site,
     system, tools,
     update::Updater,
@@ -86,7 +86,7 @@ fn view(game: &Game) -> Value {
         "idea": game.idea, "size": game.size, "lead": Who::from(&game.lead).id(), "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
         "requests": game.requests, "problem": game.problem, "unfinished": game.unfinished(), "waits": game.waits,
         "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| if game.size == "full" { json!({ "full": format!("{}.{}", game.id, v.at) }) } else { v.recipe.clone() }),
-        "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url),
+        "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url), "screens": out.map(|p| &p.screens),
     });
     if let (Value::Object(seen), Value::Object(more)) = (&mut seen, more) {
         seen.extend(more);
@@ -412,7 +412,7 @@ impl Maker {
         Ok(())
     }
 
-    fn publish(&self, id: &Value) -> Result<Value, Fault> {
+    fn publish(&self, id: &Value, screens: &Value) -> Result<Value, Fault> {
         let game = self.find(id)?;
         let (username, session) = {
             let person = lock(&self.person);
@@ -422,16 +422,23 @@ impl Maker {
             let g = lock(&game);
             // A game made under another username is a new game for this one.
             let mine = g.published.clone().filter(|p| p.username.as_ref() == Some(&username));
-            if g.size == "full" {
-                return Err(fault("Full games can’t be published yet."));
-            }
             (g.latest().cloned().ok_or_else(|| fault("There is no version to publish yet."))?, mine, g.sent.clone())
         };
         let id = id.as_str().unwrap_or("").to_string();
         if !lock(&self.publishing).insert(id.clone()) {
             return Err(fault("This game is already being published."));
         }
-        let out = self.site.publish(&version.source, before.as_ref().map(|p| p.id.as_str()), sent.as_ref(), &session, &|sent| self.games.change(&game, |g| g.sent = sent));
+        let (replaces, remember) = (before.as_ref().map(|p| p.id.as_str()), |sent| self.games.change(&game, |g| g.sent = sent));
+        let out = if version.files.is_empty() {
+            self.site.publish(&version.source, replaces, sent.as_ref(), &session, &remember)
+        } else {
+            let screens = if screens == "both" { "both" } else { "desktop" };
+            self.games.folder(&id).and_then(|folder| {
+                let project = Project::new(&folder);
+                self.site.publish_full(&version.source, screens, &project::published(&version.files), replaces, sent.as_ref(), &session, &remember,
+                    &|file| project.read(&file.hash), &|there, all| self.window.tell(json!({ "sending": { "id": id, "there": there, "all": all } })))
+            })
+        };
         lock(&self.publishing).remove(&id);
         match out {
             Ok(mut out) => {
@@ -449,6 +456,17 @@ impl Maker {
                 Err(why)
             }
         }
+    }
+
+    /// Changes where a published full game can be played, without sending it again.
+    fn screens(&self, id: &Value, to: &Value) -> Result<Value, Fault> {
+        let game = self.find(id)?;
+        let session = lock(&self.person).session.clone().ok_or_else(|| Fault::new("NOT_CONNECTED", "Connect your Slop account first."))?;
+        let to = if to == "both" { "both" } else { "desktop" };
+        let out = lock(&game).published.clone().ok_or_else(|| fault("Publish the game first."))?;
+        self.site.screens(&out.id, to, &session)?;
+        self.change(&game, |g| if let Some(out) = &mut g.published { out.screens = to.into() })?;
+        Ok(view(&lock(&game)))
     }
 
     fn connect(&self, code: &Value) -> Result<Value, Fault> {
@@ -538,7 +556,8 @@ impl Maker {
             "wait" => self.change(&self.find(arg(0))?, |g| g.waits = args.get(1) == Some(&Value::Bool(true))).map(done),
             "back" => self.back(arg(0), arg(1)),
             "remove" => self.remove(arg(0)).map(done),
-            "publish" => self.publish(arg(0)),
+            "publish" => self.publish(arg(0), arg(1)),
+            "screens" => self.screens(arg(0), arg(1)),
             "connect" => self.connect(arg(0)),
             "disconnect" => self.disconnect().map(done),
             "check" => Ok(done(self.check(Who::from(arg(0).as_str().unwrap_or(""))))),

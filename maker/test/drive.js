@@ -40,6 +40,11 @@
       await press('Fill the window')
       await wait(plan.pause)
       await press('Smaller')
+      await publish('Publish')
+      await press('Where it plays')
+      ;(await until('the choice of both',()=>box().querySelector('input[value=both]'))).click()
+      await press('Save',box)
+      await until('the change',()=>game.screens==='both')
       steps.push('versions '+game.versions.length)
     } else if(plan.first) {
       type(await until('the idea',()=>$('idea')),'A tarot reader in a candle-lit tent')

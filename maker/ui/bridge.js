@@ -2,7 +2,7 @@
 'use strict'
 const maker=(()=>{
   const token=document.querySelector('meta[name=token]').content
-  const names=['state','game','create','lead','ask','unask','resume','wait','stop','back','remove','publish','connect','disconnect','signIn','getCodex','check','openLink','update']
+  const names=['state','game','create','lead','ask','unask','resume','wait','stop','back','remove','publish','screens','connect','disconnect','signIn','getCodex','check','openLink','update']
   const call=async(name,args)=>{
     const {value,error}=await (await fetch('/do/'+name,{method:'POST',headers:{'x-maker':token},body:JSON.stringify(args)})).json()
     if(error)throw Object.assign(new Error(error.message),{code:error.code})

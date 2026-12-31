@@ -305,7 +305,8 @@ function stage() {
     full && el('button',{class:'secondary',onclick:()=>{document.body.classList.toggle('large');preview.frame.focus();stage()}},large ? 'Smaller' : 'Fill the window'),
     el('button',{class:'secondary',onclick:()=>{muted=!muted;preview.send('mute',{muted});stage()}},muted ? 'Sound on' : 'Sound off'),
     game.url && el('button',{class:'secondary',onclick:attempt(()=>maker.openLink('game',game.id))},'Open on Slop'),
-    game.size==='full' ? el('span',{class:'muted small'},'Publishing full games comes soon') : el('button',{class:'primary',disabled:!changed || game.state==='working',onclick:()=>state.username ? publishDialog() : connectDialog(publishDialog)},
+    full && game.url && !changed && el('button',{class:'secondary',onclick:()=>screensDialog()},'Where it plays'),
+    el('button',{class:'primary',disabled:!changed || game.state==='working',onclick:()=>state.username ? publishDialog() : connectDialog(publishDialog)},
       !game.url ? 'Publish' : changed ? 'Publish update' : 'Published')].filter(Boolean))
 }
 
@@ -362,13 +363,36 @@ function connectDialog(next) {
     el('div',{class:'row'},el('button',{class:'primary',type:'submit'},'Connect'),closing())))
   code.focus()
 }
-function publishDialog() {
+// Where people can play a full game. Its maker decides, and can change it later.
+function screens(chosen) {
+  const choice=(value,name,about)=>el('label',{},el('input',{type:'radio',name:'screens',value,checked:value===chosen}),el('strong',{},name),el('span',{class:'muted'},about))
+  return el('fieldset',{class:'sizes'},el('legend',{class:'muted'},'Where can people play it?'),
+    choice('desktop','Desktop only','Phones show a short clip and a link to play it on a computer.'),
+    choice('both','Phone and desktop','Choose this only if it plays well by touch on a phone.'))
+}
+const chosenScreens=()=>document.querySelector('input[name=screens]:checked')?.value
+function screensDialog() {
   dialog(form(async()=>{
-    await maker.publish(game.id)
+    await maker.screens(game.id,chosenScreens())
+    $('dialog').close()
+    toast('Changed on Slop.')
+  },el('h2',{},'Where it plays'),screens(game.screens),
+    game.screens!=='both' && el('button',{class:'link',type:'button',onclick:()=>{
+      $('dialog').close()
+      $('wish').value='Make it play well on a phone too: touch controls that only show on a touch screen, text that is easy to read on a small screen, and lighter effects. Keep it the same on a computer.'
+      $('wish').focus()
+    }},'Ask for a phone version'),
+    el('div',{class:'row'},el('button',{class:'primary',type:'submit'},'Save'),closing())))
+}
+function publishDialog() {
+  const full=game.size==='full'
+  dialog(form(async()=>{
+    await maker.publish(game.id,full ? chosenScreens() : null)
     $('dialog').close()
     toast('It’s on Slop.')
   },el('h2',{},game.url ? 'Publish this update?' : 'Publish '+game.title+'?'),
     el('p',{class:'muted'},game.url ? 'It replaces the version on Slop and keeps its votes and comments.' : 'Everyone on Slop can play it, under @'+state.username+'. It appears in the feed right away.'),
+    full && screens(game.screens || 'desktop'),full && el('p',{class:'muted',id:'sending',role:'status'}),
     el('div',{class:'row'},el('button',{class:'primary',type:'submit'},'Publish'),closing())))
 }
 function backDialog(at,name) {
@@ -410,6 +434,10 @@ maker.onChange(change=>{
   if(change.progress?.id===current && current) {
     progress=change.progress
     tick()
+  }
+  if(change.sending?.id===current && $('sending')) {
+    const {there,all}=change.sending,mb=n=>(n/1048576).toFixed(1)
+    $('sending').textContent=all ? 'Sent '+mb(there)+' of '+mb(all)+' MB' : 'Almost there…'
   }
   if(change.download!==undefined) {download=change.download;if($('download'))$('download').value=download}
 })

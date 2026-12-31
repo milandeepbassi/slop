@@ -9,13 +9,15 @@ import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createArcade} from '../../server/index.mjs'
+import {fullHost,sharedFiles} from '../../quality/fixtures/full-host.mjs'
 
 const here=fileURLToPath(new URL('.',import.meta.url)),program=resolve(process.argv[2]),shots=process.argv[3] && resolve(process.argv[3])
 if(shots)await mkdir(shots,{recursive:true})
-const folder=await mkdtemp(join(tmpdir(),'slop-maker-')),objects=new Map(),log=join(folder,'asked.jsonl')
+const folder=await mkdtemp(join(tmpdir(),'slop-maker-')),shared=sharedFiles(),log=join(folder,'asked.jsonl')
+const host=await fullHost({bucket:shared.bucket,db:()=>arcade.store.generationDb,site:'http://127.0.0.1:*'})
 const arcade=createArcade({port:0,dataDir:':memory:',generation:{schedule:false,env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1'},
   makeProvider:()=>({prepare(){throw Error('No AI here')}}),
-  assets:{async put(key,text){objects.set(key,new TextEncoder().encode(text))},async get(key){return objects.get(key) ?? null}}}})
+  assets:shared.assets}})
 const {port}=await arcade.listen(),origin='http://127.0.0.1:'+port
 let cookie=''
 const api=async(path,body)=>{
@@ -81,8 +83,14 @@ try {
   }
   if(shots)await Promise.all(full.versions.at(-1).shots.map((path,n)=>copyFile(path,join(shots,'full-seen-'+n+'.jpg'))))
   console.log('A full game was built and tested, after '+seconds())
+  const listed=(await mine()).find(one=>one.screens)
+  assert.deepEqual([listed?.owner,listed?.screens],['space_fox','both'])
+  assert.match(await (await fetch(listed.url)).text(),/slop\.js/)
+  assert.equal((await fetch(listed.url+'lib/three.js')).headers.get('content-type'),'text/javascript; charset=utf-8')
+  assert.equal((await fetch(listed.url+'notes.md')).status,404)
   console.log('The app works from idea to published update, in '+seconds())
 } finally {
+  host.close()
   await arcade.close()
   await rm(folder,{recursive:true,force:true,maxRetries:5,retryDelay:500}).catch(()=>{})
 }

@@ -69,6 +69,9 @@ pub struct Published {
     pub url: String,
     #[serde(default)]
     pub username: Option<String>,
+    /// For a full game: "desktop", or "both" when it is for phones too.
+    #[serde(default)]
+    pub screens: String,
     /// Which version it was.
     #[serde(default)]
     pub at: i64,
