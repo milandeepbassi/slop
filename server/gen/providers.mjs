@@ -11,13 +11,17 @@ const defaults = {
 }
 // Reserve one token per byte of the *whole* serialized request and 4,096
 // more for provider framing and schema instructions. The design and brief
-// are generated locally. Neither images nor external references are allowed.
+// are generated locally. External references are not allowed.
 const requestBytes = 28_672
 const framingTokens = 4_096
 // Changing a game sends its current code too. That request reserves its own size.
 const sourceBytes = 48_000
 // The extra room covers quotes and line breaks in the code, which grow in JSON.
 const changeBytes = requestBytes + sourceBytes + 4_096
+// A player's small JPEG for the art style, as base64. Its bytes are reserved as
+// tokens like the rest, far more than a picture this size is billed as:
+// https://developers.openai.com/api/docs/guides/images-vision
+const imageBytes = 13_600
 const outputLimit = 12_000 // Includes reasoning and non-visible formatting.
 const responseBytes = 256 * 1024
 const timeoutMs = 240_000 // Includes initial grammar compilation. Lease is 300s.
@@ -80,11 +84,12 @@ function portableSchema(node) {
 
 // A request may bring its own instructions, OpenAI reasoning effort and the game
 // it changes. Output and time limits never vary.
-function payload(provider, model, { schema, brief, instructions = designInstructions, effort = 'medium', source }) {
+function payload(provider, model, { schema, brief, instructions = designInstructions, effort = 'medium', source, image }) {
   if (!isObject(schema) || schema.type !== 'object' || typeof brief !== 'string' ||
       !brief.trim() || bytes(brief) > 1_500 || typeof instructions !== 'string' ||
       !instructions || !['low', 'medium'].includes(effort) ||
-      (source !== undefined && (typeof source !== 'string' || !source || bytes(source) > sourceBytes)))
+      (source !== undefined && (typeof source !== 'string' || !source || bytes(source) > sourceBytes)) ||
+      (image !== undefined && (typeof image !== 'string' || image.length > imageBytes || !/^[A-Za-z0-9+/]+={0,2}$/.test(image))))
     throw new Error('Invalid AI design input.')
   const content = source === undefined ? brief : brief + '\n\n' + source
   let serialized
@@ -100,8 +105,12 @@ function payload(provider, model, { schema, brief, instructions = designInstruct
   const name = 'slop_game'
   if (provider === 'openai') {
     return {
-      model, instructions, input: content, max_output_tokens: outputLimit, store: false,
+      model, instructions, max_output_tokens: outputLimit, store: false,
       service_tier: 'default', reasoning: { effort },
+      input: image === undefined ? content : [{ role: 'user', content: [
+        { type: 'input_text', text: content },
+        { type: 'input_image', image_url: 'data:image/jpeg;base64,' + image, detail: 'auto' },
+      ] }],
       // Explicit mode with no breakpoints disables cache writes and reads.
       // https://developers.openai.com/api/docs/guides/prompt-caching
       prompt_cache_options: { mode: 'explicit' },
@@ -113,13 +122,18 @@ function payload(provider, model, { schema, brief, instructions = designInstruct
   if (provider === 'anthropic') {
     return {
       model, max_tokens: outputLimit, system: instructions, service_tier: 'standard_only',
-      inference_geo: 'global', messages: [{ role: 'user', content }],
+      inference_geo: 'global', messages: [{ role: 'user', content: image === undefined ? content : [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } },
+        { type: 'text', text: content },
+      ] }],
       output_config: { format: { type: 'json_schema', schema: shape } },
     }
   }
   return {
     inferenceConfig: { maxTokens: outputLimit }, serviceTier: { type: 'default' },
-    system: [{ text: instructions }], messages: [{ role: 'user', content: [{ text: content }] }],
+    system: [{ text: instructions }], messages: [{ role: 'user', content: [
+      ...(image === undefined ? [] : [{ image: { format: 'jpeg', source: { bytes: image } } }]), { text: content },
+    ] }],
     outputConfig: { textFormat: {
       type: 'json_schema', structure: { jsonSchema: { name, schema: JSON.stringify(shape) } },
     } },
@@ -249,7 +263,8 @@ export function providerFor(env = {}) {
     const url = endpoint(provider, model, env.AWS_REGION ?? 'us-east-1')
     const body = JSON.stringify(payload(provider, model, input))
     const size = bytes(body)
-    if (size > (input.source === undefined ? requestBytes : changeBytes)) throw new Error('AI design request is too large.')
+    const most = (input.source === undefined ? requestBytes : changeBytes) + (input.image === undefined ? 0 : imageBytes + 200)
+    if (size > most) throw new Error('AI design request is too large.')
     const inputLimit = Math.max(size, requestBytes) + framingTokens
     const maxMicros = cost(inputLimit, outputLimit)
     let used = false

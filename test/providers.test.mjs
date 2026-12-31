@@ -225,3 +225,21 @@ test('Deadline aborts an in-flight request and consumes the attempt', async t =>
   await assert.rejects(attempt.run(), /unavailable/)
   assert.equal(calls.length, 1)
 })
+
+test('A picture for the art style reaches each provider as an image, with its own reservation', async t => {
+  const calls = local(t, () => Response.json(response()))
+  const image = 'A'.repeat(13_000)
+  const source = 'x'.repeat(30_000)
+  const plain = providerFor(openai).prepare({ ...input, source })
+  const styled = providerFor(openai).prepare({ ...input, source, image })
+  assert.ok(styled.maxMicros >= plain.maxMicros + 13_000 * 8 && styled.maxMicros <= plain.maxMicros + 14_000 * 8)
+  await styled.run()
+  assert.deepEqual(calls[0].body.input, [{ role: 'user', content: [
+    { type: 'input_text', text: input.brief + '\n\n' + source },
+    { type: 'input_image', image_url: 'data:image/jpeg;base64,' + image, detail: 'auto' }] }])
+  for (const env of [anthropic, bedrock]) await providerFor(env).prepare({ ...input, image }).run().catch(() => {})
+  assert.deepEqual(calls[1].body.messages[0].content[0], { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } })
+  assert.deepEqual(calls[2].body.messages[0].content, [{ image: { format: 'jpeg', source: { bytes: image } } }, { text: input.brief }])
+  for (const bad of ['', 'https://example.com/a.jpg', 'A'.repeat(13_700), 7])
+    assert.throws(() => providerFor(openai).prepare({ ...input, image: bad }))
+})

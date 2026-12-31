@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createBudget } from './budget.mjs'
 import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
-import { changeBrief, houseIdea, playerBrief, playerText } from './player-idea.mjs'
+import { changeBrief, houseIdea, pictureInstructions, playerBrief, playerPicture, playerText } from './player-idea.mjs'
 import { changeInstructions, craftGame, craftSchema, describeCraft, isCrafted, newGameInstructions, sourceCode, storedCraft } from './craft.mjs'
 import { changedGame, correctRequest, editInstructions, editSchema, repairRequest, reviewRequest } from './edits.mjs'
 import { mixGame } from '../../mix/index.mjs'
@@ -65,6 +65,9 @@ const promptError = code => Object.hasOwn(promptLimits,code)
     : code==='REFUSED' ? 'The AI turned that idea down. Try describing it another way.'
     : code==='FAILED' ? 'That game didn’t come out right, so it wasn’t published. Please try again.'
     : 'AI generation is unavailable right now. Please try again later.')
+// The picture travels only in the request. Nothing stores it.
+const styled = (request,picture) => picture===undefined ? request
+  : {...request,image:playerPicture(picture),instructions:request.instructions+pictureInstructions}
 const noDraft = () => new ApiError(404,'NO_DRAFT','That game is no longer waiting. Please make it again.')
 const notYours = () => new ApiError(403,'NOT_OWNER','Only the player who made this game can improve it. You can remix it instead.')
 const changed = () => new ApiError(409,'GAME_CHANGED','This game changed in the meantime, so nothing was replaced. Take another look before trying again.')
@@ -357,7 +360,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   // `draftId` keeps the finished game as a draft for its maker's browser to play
   // first, and returns that draft instead of a published ID. The browser picks
   // the ID, so it can still find the draft after losing its connection.
-  async function prompt(input,profile,change=null,draftId=null) {
+  async function prompt(input,profile,change=null,draftId=null,picture=undefined) {
     if(!requests)throw promptError('DISABLED')
     const signIn=()=>new ApiError(401,'PROFILE_REQUIRED','Claim a username or sign in first.')
     if(!profile?.username || !profile.key)throw signIn()
@@ -379,7 +382,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       const used=await requests.player(owner.username,checkedAt-hourMs)
       if(editing ? used.edited>=editsHourly : used.made>=gamesHourly)throw promptError(editing ? 'EDIT_LIMIT' : 'PLAYER_LIMIT')
       if(used.open>=mostEach)throw promptError('PLAYER_BUSY')
-      const request=changing?.request ?? {schema:craftSchema,brief:description,instructions:newGameInstructions,effort:'low'}
+      const request=styled(changing?.request ?? {schema:craftSchema,brief:description,instructions:newGameInstructions,effort:'low'},picture)
       const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
       if(draftId && await assets.get(fileKey(draftId)).catch(()=>null))throw noDraft()
       const drafting=draftId ? {id:draftId,round:0} : null
@@ -426,11 +429,12 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   }
 
   // Second pass over a draft, with what the test in the browser saw.
-  async function review(id,report,input,profile) {
+  async function review(id,report,input,profile,picture) {
     const {draft,recipe}=await draftOf(id,profile)
     const idea=input===undefined ? null : playerText(input,'Game idea','Describe your game idea.')
     if(draft.round>=draftReviews)throw noDraft()
-    const {request,accept}=reviewRequest(recipe,report,idea)
+    const {request:plain,accept}=reviewRequest(recipe,report,idea)
+    const request=styled(plain,picture)
     const startedAt=now(),current=await corrections.snapshot()
     if(current.busy)throw promptError('BUSY')
     if(current.day.failures>=promptFailures)throw promptError('PAUSED')

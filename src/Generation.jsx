@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react'
 import {Check, ChevronRight, GitFork, Link2, Sparkles, Play, Undo2, X, WandSparkles} from 'lucide-react'
 import {api, read, write} from './api.js'
+import {StyleInput} from './CoverInput.jsx'
 import {playtest} from './playtest.js'
 import {Cover, Creator, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
@@ -64,7 +65,7 @@ async function waitForDraft(id,since) {
 
 /* A new game is written, played by a test in this browser, improved with what
   the test saw, tested again and only then published. */
-async function finishDraft(key,draft,prompt,show) {
+async function finishDraft(key,draft,prompt,show,style) {
   let best,score=-1
   for(let reviewed=draft.round>0;;reviewed=true) {
     show(reviewed ? 'check' : 'test')
@@ -76,7 +77,10 @@ async function finishDraft(key,draft,prompt,show) {
     if(draft.round>=2 || (reviewed && now>1))break
     show('improve')
     try {
-      draft=(await patiently({draft:draft.id,report:result?.report || 'The test could not run on this device.',...(prompt && {prompt})})).draft
+      const data={draft:draft.id,report:result?.report || 'The test could not run on this device.',...(prompt && {prompt})}
+      // A long report leaves no room for the picture. The draft already follows it.
+      const styled={...data,...(style && {style})}
+      draft=(await patiently(new Blob([JSON.stringify(styled)]).size>16000 ? data : styled)).draft
     } catch {break}
   }
   if(!score)throw Object.assign(Error('That game didn’t come out right, so it wasn’t published. Please try again.'),{status:503})
@@ -142,7 +146,9 @@ export function useGeneration(load) {
   // is closed. Several can run at once, but only one change to the same game.
   // `change` holds the game to improve, remix or undo. Undo has no idea and
   // makes no model request, so a spent budget never blocks it.
-  async function requestGame(idea,change) {
+  // `style` is a picture for the look of a new game or remix. It is only sent
+  // along, never kept in this browser's storage.
+  async function requestGame(idea,change,style) {
     const undo=change?.kind==='undo', prompt=undo ? undefined : idea.trim()
     if(starting.current || jobs.current.length>=mostMaking || !budget?.prompts ||
       (!undo && (budget.state!=='ready' || !prompt || prompt.length>240)) ||
@@ -155,7 +161,7 @@ export function useGeneration(load) {
       if(!await ensureProfile()) return
       showJobs([...jobs.current,{key,kind,game:change?.game,...(tested && {step:'write'})}])
       starting.current=false
-      const data={prompt,...(change && {[kind]:change.game.id})}
+      const data={prompt,...(change && {[kind]:change.game.id}),...(tested && style && {style})}
       const result=!tested ? await ask(data) : await alone(key,async()=>{
         const show=step=>setJob(key,{step})
         keepDraft(key,{id:key,kind,at:Date.now()})
@@ -163,7 +169,7 @@ export function useGeneration(load) {
           if(error.status)throw error
           return waitForDraft(key,Date.now())
         })
-        return made.draft ? finishDraft(key,made.draft,prompt,show) : made
+        return made.draft ? finishDraft(key,made.draft,prompt,show,style) : made
       })
       dropDraft(key)
       const {id,game}=result
@@ -340,6 +346,8 @@ export function PromptDialog({generation,generate,close,change}) {
   const waiting=running.length>0 && !another, job=waiting && running.length===1 ? running[0] : null
   const full=creating.length>=mostMaking
   const [idea,setIdea]=useState(change?.idea || '')
+  const [style,setStyle]=useState(null)
+  const [preparing,setPreparing]=useState(false)
   const copy=changes[(job || change)?.kind]
   const sample=copy?.example || example
   const input=useRef(null)
@@ -392,7 +400,7 @@ export function PromptDialog({generation,generate,close,change}) {
         <p className="body-copy">Keep Slop open. Each game appears under You → My games when it’s ready.</p>
       </>}
       <ErrorNote message={error}/>
-      {!full && (!change || change.kind==='remix') && <button className="primary" onClick={()=>{if(!error)setIdea('');clearError();setAnother(true)}}><Sparkles size={18}/>Make another</button>}
+      {!full && (!change || change.kind==='remix') && <button className="primary" onClick={()=>{if(!error){setIdea('');setStyle(null)}clearError();setAnother(true)}}><Sparkles size={18}/>Make another</button>}
       <button className="secondary" onClick={close}>Keep browsing</button>
     </div> : <div className="sheet-body prompt-body">
       {change && <div className="mini-game"><Cover game={change.game}/><div><strong>{change.game.title}</strong><Creator game={change.game}/></div></div>}
@@ -404,13 +412,14 @@ export function PromptDialog({generation,generate,close,change}) {
           <WandSparkles size={15}/>Use example</button> : <button className="text-link prompt-clear"
             onClick={()=>{edit('');input.current.focus()}}><X size={15}/>Clear</button>}
       </div>
+      {change?.kind!=='improve' && <StyleInput value={style} change={setStyle} onBusy={setPreparing}/>}
       {change?.kind==='remix' && change.game.source!=='ai' && <p className="subtle">AI builds a new game from this one’s idea, so expect it to look different. The original stays as it is.</p>}
-      <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && ' and this game'}. {change?.kind==='improve'
+      <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && (style ? ', this game' : ' and this game')}{style && ' and your picture'}. {style && 'Slop doesn’t keep the picture or show it to anyone. '}{change?.kind==='improve'
         ? 'The new version replaces this one. Its name, link and votes stay the same.'
         : <>Your {change ? 'remix' : 'game'} is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}{change ? ' and credits the original' : ', and anyone can remix it'}.</>}</p>
       <p className="subtle">{hourly}</p>
       <ErrorNote message={error || unavailable}/>
-      <button className="primary" disabled={!ready || !idea.trim() || !!unavailable} onClick={()=>{setAnother(false);generate(idea,change)}}>
+      <button className="primary" disabled={!ready || !idea.trim() || preparing || !!unavailable} onClick={()=>{setAnother(false);generate(idea,change,style)}}>
         <Sparkles size={18}/>{copy?.verb || 'Generate'}
       </button>
       {change?.kind==='improve' && change.game.version && <UndoImprovement game={change.game} generate={generate}/>}

@@ -1,6 +1,7 @@
 import {test as base,expect} from '@playwright/test'
 import {createArcade} from '../server/index.mjs'
 import {example,describeDesign} from '../server/gen/design.mjs'
+import {playerPicture} from '../server/gen/player-idea.mjs'
 
 const recipe=example(2),meta=describeDesign(recipe)
 const profile={username:'testplayer'}
@@ -196,4 +197,37 @@ test('an expired session preserves the draft and never automatically retries',as
   await page.keyboard.press('Escape')
   await expect(idea).toHaveValue(prompt)
   expect(studio.requests).toEqual([sent(prompt)])
+})
+
+for(const size of [{width:320,height:568},{width:1366,height:768}])
+test('a picture for the art style is shrunk, can be removed and is only sent once at '+size.width,async({page,studio},info)=>{
+  await page.setViewportSize(size)
+  await page.goto(studio.home+'/explore')
+  // A large, noisy picture is the hardest to fit into one request.
+  const file=async(width,height)=>({name:'mine.png',mimeType:'image/png',buffer:Buffer.from(await page.evaluate(([width,height])=>{
+    const canvas=Object.assign(document.createElement('canvas'),{width,height}),c=canvas.getContext('2d')
+    for(let i=0;i<9000;i++){c.fillStyle=`hsl(${i*47%360} 70% ${20+i%60}%)`;c.fillRect(i*7919%width,i*104729%height,40,40)}
+    return canvas.toDataURL('image/png').split(',')[1]
+  },[width,height]),'base64')})
+  await button(page,'Generate a game').click()
+  const picker=page.getByLabel('Upload style picture'),privacy=page.locator('#prompt-privacy')
+  await picker.setInputFiles(await file(1600,1200))
+  await expect(privacy).toContainText('Slop doesn’t keep the picture')
+  await button(page,'Remove style picture').click()
+  await expect(privacy).not.toContainText('picture')
+  await picker.setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('hello')})
+  await expect(page.getByRole('alert')).toContainText('Choose a JPEG, PNG or WebP picture.')
+  await picker.setInputFiles(await file(1600,1200))
+  await button(page,'Preview style picture').waitFor()
+  const prompt='Jump over moon craters'
+  await page.getByLabel('Describe your game').fill(prompt)
+  await info.attach('picture',{body:await page.screenshot(),contentType:'image/png'})
+  await button(page,'Generate').click()
+  await expect.poll(()=>studio.requests.length).toBe(1)
+  const {style,...rest}=studio.requests[0]
+  expect(rest).toEqual(sent(prompt))
+  expect(JSON.stringify(studio.requests[0]).length).toBeLessThan(16384)
+  expect(style).toMatch(/^data:image\/jpeg;base64,/)
+  playerPicture(style)
+  expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,history.state]))).not.toContain(style.slice(30,90))
 })

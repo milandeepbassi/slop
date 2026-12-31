@@ -51,26 +51,27 @@ export async function requestGame(context,studio,store,body,consume,browser) {
   const profile=await context.requireProfile()
   // A new game waits as a draft while its maker's browser tests it.
   if(Object.hasOwn(input,'publish') || Object.hasOwn(input,'draft')) {
-    const {publish,draft,report,prompt}=input,id=publish ?? draft
-    if(Object.keys(input).some(key=>!(publish===undefined ? ['draft','report','prompt'] : ['publish']).includes(key)) || !isGeneratedId(id))
+    const {publish,draft,report,prompt,style}=input,id=publish ?? draft
+    if(Object.keys(input).some(key=>!(publish===undefined ? ['draft','report','prompt','style'] : ['publish']).includes(key)) || !isGeneratedId(id))
       throw invalid('Choose one draft.')
     await consume('draft')
     if(publish!==undefined) {
       await studio.publishDraft(id,profile)
       return {id,game:await store.getGame(id,browser()),budget:await studio.status()}
     }
-    const next=report===undefined ? await studio.draftFor(id,profile) : await studio.review(id,text(report,'Report',900),prompt,profile)
+    const next=report===undefined ? await studio.draftFor(id,profile) : await studio.review(id,text(report,'Report',900),prompt,profile,style)
     return {draft:next,budget:await studio.status()}
   }
   // Besides a new idea, a creator can improve or undo and anyone can remix.
-  const {prompt,test,...target}=input
+  const {prompt,test,style,...target}=input
   const [[action,game]=[],...extra]=Object.entries(target)
   if(extra.length || (action && (!['improve','remix','undo'].includes(action) || !(action==='remix' ? isGameId : isGeneratedId)(game))))throw invalid('Choose one game to change.')
   if(action==='undo' ? prompt!==undefined : typeof prompt!=='string')throw invalid('Describe one game idea.')
   if(test!==undefined && (!isGeneratedId(test) || ['improve','undo'].includes(action)))throw invalid('Only new games are tested.')
+  if(style!==undefined && ['improve','undo'].includes(action))throw invalid('Only new games and remixes take a picture.')
   await consume('prompt')
   const id=action==='undo' ? await studio.undo(game,profile)
-    : await studio.prompt(prompt,profile,action && {kind:action,id:game},test)
+    : await studio.prompt(prompt,profile,action && {kind:action,id:game},test,style)
   if(test)return {draft:id,budget:await studio.status()}
   return {id,game:await store.getGame(id,browser()),budget:await studio.status()}
 }

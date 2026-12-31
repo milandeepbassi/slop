@@ -218,8 +218,8 @@ export default function App() {
     if(history.state?.friend)history.back()
     else move(game.id)
   }
-  async function generate(idea,changing) {
-    const made=await generation.requestGame(idea,changing)
+  async function generate(idea,changing,style) {
+    const made=await generation.requestGame(idea,changing,style)
     if(made)arrive(made.game,changing,made.watched)
   }
   function arrive(entry,changing,watched) {
