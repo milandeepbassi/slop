@@ -8,6 +8,7 @@ import {twoPlayer} from './matches.js'
 import {FollowingList} from './Following.jsx'
 import {MatchList} from './Match.jsx'
 import {MakingCard} from './Generation.jsx'
+import {StatsButton} from './GameStats.jsx'
 
 export function storeReceipt(receipt, submission) {
   const others = read('receipts',[]).filter(r => r.receipt !== receipt)
@@ -342,6 +343,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
       {mine && <div className="filters" aria-label="Profile sections">
         {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}{key==='following' && fresh > 0 && <span className="fresh-count" aria-label={fresh+' new'}>{fresh}</span>}{key==='created' && creating.length>0 && <Spinner label={` (${creating.length} being made)`}/>}</button>)}
       </div>}
+      {mine && mode==='created' && list.length>0 && <StatsButton games={list}/>}
       {mine && mode==='created' && creating.map(job=><MakingCard key={job.key} job={job}/>)}
       {mine && mode==='following' && <FollowingList games={games} explore={()=>navigate('explore')}>{made=>
         <Tiles games={made} bests={bests} move={id=>{keep(made.find(g=>g.id===id));play(id)}} toggle={(field,entry)=>{keep(entry);toggle(field,entry)}}/>}

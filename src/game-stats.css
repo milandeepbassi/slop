@@ -1,0 +1,39 @@
+.stats-open {display:flex;align-items:center;gap:14px;width:100%;padding:14px 17px;margin-bottom:22px;text-align:left;border-radius:18px;border:1px solid var(--line);background:var(--panel)}
+.stats-open>svg:first-child {color:var(--accent);flex:none}
+.stats-open>svg:last-child,.stat-games svg {color:var(--soft);flex:none}
+.stats-open>span,.stat-games button>span:not(.cover) {display:grid;gap:3px;flex:1;min-width:0}
+.stats-open strong,.stat-games strong {font-size:15px;letter-spacing:-.02em}
+.stats-open small,.stat-games small {font-size:13px;color:var(--soft)}
+.sheet.game-stats {width:min(560px,calc(100% - 34px))}
+.game-stats .sheet-head h2 {min-width:0;overflow-wrap:anywhere}
+.game-stats .sheet-head .small-icon {flex:none}
+.game-stats .sheet-body {gap:24px}
+.game-stats h3 {font-size:16px;letter-spacing:-.025em;margin-bottom:11px}
+.stats-wait {display:grid;gap:14px;place-items:center;place-content:center;min-height:260px}
+.stat-tiles {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:0}
+.stat-tiles>div {padding:13px 14px;border-radius:15px;background:#ffffff08;border:1px solid #ffffff0c;min-width:0}
+.stat-tiles dt,.stat-tiles small {font-size:12.5px;color:var(--soft);line-height:1.35}
+.stat-tiles small {display:block}
+.stat-tiles dd {margin:5px 0 4px;font:740 clamp(20px,5.6vw,27px)/1.1 var(--display);letter-spacing:-.04em}
+.stats-none {margin-top:12px;font-size:14px;line-height:1.45;color:var(--soft)}
+.daily-plays {margin:0;min-width:0}
+.daily-plays figcaption {display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px;color:var(--soft)}
+.daily-plays b,.daily-plays h3 {color:var(--ink)}
+.daily-bars {display:flex;height:112px;border-bottom:1px solid var(--line);border-radius:3px;touch-action:pan-y}
+.daily-bars:focus-visible {outline:3px solid var(--accent);outline-offset:4px}
+.daily-bars span {flex:1;display:flex;align-items:flex-end;justify-content:center;min-width:0;padding-inline:1px}
+.daily-bars i {display:block;width:100%;max-width:14px;border-radius:4px 4px 0 0;background:var(--accent)}
+.daily-bars:has(.picked) span:not(.picked) i {opacity:.45}
+.daily-bars .picked {background:#ffffff0d}
+.daily-ends {display:flex;justify-content:space-between;margin-top:7px;font-size:12px;color:var(--soft)}
+.stat-facts,.stat-games {list-style:none;margin:0;padding:0}
+.stat-facts {display:flex;flex-wrap:wrap;gap:9px 19px;font-size:14px;color:var(--soft)}
+.stat-facts li {display:inline-flex;align-items:center;gap:6px}
+.stat-facts b {color:var(--ink)}
+.stat-games button {display:flex;align-items:center;gap:13px;width:100%;padding:8px 4px;text-align:left}
+.stat-games li+li {border-top:1px solid #ffffff0d}
+.stat-games .cover {width:36px;height:45px;border-radius:9px;flex:none}
+@media(max-width:760px) {
+  .sheet.game-stats {width:100%}
+  .stat-tiles>div {padding:11px}
+}

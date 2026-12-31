@@ -6,6 +6,7 @@ import { Player, toFrame } from './Player.jsx'
 import { ChangeButtons, GenerationButton } from './Generation.jsx'
 import { Users } from 'lucide-react'
 import {twoPlayer} from './matches.js'
+import {useVisit} from './visits.js'
 
 function InviteButton({open}) {
   return <button className="friend-action" onClick={()=>open('invite')} aria-haspopup="dialog">
@@ -55,7 +56,7 @@ function Queue({list,move,previous,next,navigate}) {
   </aside>
 }
 
-export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,rankGame,rank,best,target,toggle,open,navigate,unavailable,budget,swiped,online}) {
+export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,rankGame,rank,best,target,toggle,open,navigate,unavailable,budget,swiped,online,hydrated}) {
   const deck = useRef(null)
   const activeFrame = useRef(null)
   const wheelState = useRef({last:-1000,total:0,until:0,consumed:false})
@@ -77,6 +78,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
   const bridged = !external || bridgeId === game.id
   const enabled = !hidden && !blocked
   const quiet = playing && !paused && !revealed
+  useVisit(game,{shown:enabled && visible && !paused,playing,hydrated})
   const upNext = Array.from({length:Math.min(4,games.length-1)},(_,i) => around(games,game.id,i+1))
   const slots = games.length > 2 ? [-1,0,1] : games.length === 2 ? [0,1] : [0]
   const frames = slots.map(slot => ({item:around(games,game.id,slot),slot}))

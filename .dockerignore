@@ -43,6 +43,7 @@
 !server/cover.mjs
 !server/follows.mjs
 !server/index.mjs
+!server/insights.mjs
 !server/schema.sql
 !server/scores.mjs
 !server/social.mjs

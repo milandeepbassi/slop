@@ -5,6 +5,7 @@ import { ApiError, checkReview, duplicateTitle, fields, gameURL, generatedMetada
   isGeneratedId, mixTitle, publishedGenerated, quarantineNote, titleKey } from './validation.mjs';
 import { commentStore, flaggedComments, mixState, mixThread, reactions } from './community.mjs';
 import { followSchema } from './follows.mjs';
+import { insightSchema } from './insights.mjs';
 import { scoreSchema } from './scores.mjs';
 import { mixGame } from '../mix/index.mjs';
 
@@ -142,7 +143,7 @@ export function openStore(file, catalog) {
       db.exec(schema);
       db.exec(profileSchema);
       db.exec(matchSchema);
-      for (const statement of [...scoreSchema, ...followSchema]) db.exec(statement);
+      for (const statement of [...scoreSchema, ...followSchema, ...insightSchema]) db.exec(statement);
       if (existsSync(budgetSchema)) db.exec(readFileSync(budgetSchema, 'utf8'));
       if (version > 0 && version < 5) {
         const has = (table, column) => sql('PRAGMA table_info(' + table + ')').all().some(c => c.name === column);
