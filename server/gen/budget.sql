@@ -22,15 +22,7 @@ CREATE TABLE IF NOT EXISTS generation_budget (
   )
 ) STRICT;
 
-CREATE INDEX IF NOT EXISTS generation_holds ON generation_budget(seq) WHERE outcome = 'held';
-
-CREATE TABLE IF NOT EXISTS generation_players (
-  job_id TEXT PRIMARY KEY,
-  username TEXT NOT NULL,
-  kind TEXT NOT NULL
-) STRICT;
-
-CREATE INDEX IF NOT EXISTS generation_by_player ON generation_players(username);
+CREATE UNIQUE INDEX IF NOT EXISTS generation_single_hold ON generation_budget(outcome) WHERE outcome = 'held';
 
 CREATE TABLE IF NOT EXISTS generation_activity (
   singleton INTEGER PRIMARY KEY CHECK (singleton = 1),

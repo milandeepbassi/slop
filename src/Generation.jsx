@@ -11,14 +11,18 @@ const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'})
 const count = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const money = n=>usd.format(Math.floor(n/10000)/100)
 const short = n=>n>=1000_000_000 ? '$'+count.format(Math.floor(n/1e6)) : money(n).replace(/\.00$/,'')
-const states = {ready:'Ready',building:'Designing a game',week:'Weekly stop',paused:'Paused'}
-const remaining = g=>money(g.week.remainingMicros)+' left this week'
-const validBudget = b=>b?.visible && states[b.state] && b.week && Number.isSafeInteger(b.totalGames)
+const states = {ready:'Ready',building:'Designing a game',day:'Daily stop',month:'Monthly stop',week:'Weekly stop',paused:'Paused'}
+// A server with a weekly budget sends a week. An older one sends a day and a month.
+const main = g=>g.week ? {...g.week,name:'this week'} : {...g.month,name:'this month'}
+const remaining = g=>money(main(g).remainingMicros)+' left '+main(g).name
+const validBudget = b=>b?.visible && states[b.state] && (b.week || b.month && b.day) && Number.isSafeInteger(b.totalGames)
 const example='Make me a space shooter where I’m a bunny blasting stars, dodging meteors and fighting a giant bat at the end.'
 const stopped={
+  day:'Today’s AI budget is used up. Try again after midnight UTC.',
+  month:'This month’s AI budget is used up. Try again next month.',
   week:'This week’s AI budget is used up. It refills on Monday.',
   paused:'AI generation is paused right now.',
-  building:'Lots of games are being made right now. Please wait a moment.'
+  building:'A game is being built. Please wait a moment.'
 }
 
 const lost='Slop couldn’t confirm the result. Check My games before trying again.'
@@ -28,7 +32,7 @@ const newId=()=>'ai-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n
 // The server can still be writing a game when a phone locks or a page reloads.
 const longestWrite=5*60_000
 const ask=data=>api('/generation',{method:'POST',data,timeout:300000})
-// The generator can be full for a moment.
+// Another player's game can hold the generator for a moment.
 async function patiently(data,tries=8) {
   for(;;) {
     try {return await ask(data)} catch(error) {
@@ -38,21 +42,11 @@ async function patiently(data,tries=8) {
   }
 }
 
-// Games being made on this device. Only their IDs are kept, never the ideas, so
-// a reload picks up where they stopped.
-const mostMaking=3
-const saved=()=>{const list=read('making',[]);return Array.isArray(list) ? list.filter(one=>isId(one?.key) && isId(one.id)) : []}
-const keepDraft=(key,values)=>write('making',[...saved().filter(one=>one.key!==key),{...saved().find(one=>one.key===key),...values,key}])
-const dropDraft=key=>write('making',saved().filter(one=>one.key!==key))
-
 // Two tabs must not finish the same draft at once.
-function alone(key,run,skip=false) {
+function alone(run,skip=false) {
   if(!navigator.locks)return skip ? undefined : run()
-  return navigator.locks.request('slop-making-'+key,{ifAvailable:true},lock=>lock || !skip ? run() : undefined)
+  return navigator.locks.request('slop-making',{ifAvailable:true},lock=>lock || !skip ? run() : undefined)
 }
-// Tests take turns, because two at once would slow each other down.
-let testing=Promise.resolve()
-const taketurn=recipe=>testing=testing.then(()=>playtest(recipe))
 async function waitForDraft(id,since) {
   for(;;) {
     try {return await ask({draft:id})} catch(error) {
@@ -63,16 +57,17 @@ async function waitForDraft(id,since) {
 }
 
 /* A new game is written, played by a test in this browser, improved with what
-  the test saw, tested again and only then published. */
-async function finishDraft(key,draft,prompt,show) {
+  the test saw, tested again and only then published. The draft's ID is kept on
+  this device, never the idea, so a reload picks up where it stopped. */
+async function finishDraft(draft,prompt,show) {
   let best,score=-1
   for(let reviewed=draft.round>0;;reviewed=true) {
     show(reviewed ? 'check' : 'test')
-    const result=await taketurn(draft.recipe)
+    const result=await playtest(draft.recipe)
     // Without a result, trust the newer version.
     const now=result ? result.score : 2
     if(now>=score || (now===2 && score>0)) {best=draft;score=now}
-    keepDraft(key,{id:best.id})
+    write('draft',{...read('draft'),id:best.id})
     if(draft.round>=2 || (reviewed && now>1))break
     show('improve')
     try {
@@ -84,27 +79,14 @@ async function finishDraft(key,draft,prompt,show) {
   return patiently({publish:best.id})
 }
 
-const hourly='Each player can make 5 new games and 15 edits an hour, with up to 3 on the go at once. A remix counts as a new game.'
-
-const sameGame=(jobs,change)=>change ? jobs.filter(job=>job.game?.id===change.game.id && (job.kind==='remix')===(change.kind==='remix')) : jobs
+const hourly='Each player can make 5 new games and 15 edits an hour. A remix counts as a new game.'
 
 export function useGeneration(load) {
   const [budget,setBudget]=useState()
-  const [creating,setCreating]=useState([])
+  const [creating,setCreating]=useState(null)
   const [error,setError]=useState('')
   const {ensureProfile,refreshProfile}=useProfile()
-  const starting=useRef(false)
-  const jobs=useRef([])
-  // Whether the open sheet is showing progress, rather than a new idea.
-  const watching=useRef(false)
-  const showJobs=next=>{jobs.current=next;setCreating(next)}
-  const setJob=(key,values)=>showJobs(jobs.current.map(job=>job.key===key ? {...job,...values} : job))
-  // Says whether the player was waiting for this one game, to open it for them.
-  function endJob(key) {
-    const watched=watching.current && jobs.current.length===1
-    showJobs(jobs.current.filter(job=>job.key!==key))
-    return watched
-  }
+  const pending=useRef(false)
   const revision=useRef(0)
   const refresh=useRef()
   useEffect(()=>{
@@ -138,88 +120,77 @@ export function useGeneration(load) {
       document.removeEventListener('visibilitychange',check)
     }
   },[load])
-  // One deliberate click starts one request. Keep it in the app while the sheet
-  // is closed. Several can run at once, but only one change to the same game.
+  // One deliberate click can start one request. Keep this in the app while
+  // the sheet is closed so reopening it cannot submit a duplicate.
   // `change` holds the game to improve, remix or undo. Undo has no idea and
   // makes no model request, so a spent budget never blocks it.
   async function requestGame(idea,change) {
     const undo=change?.kind==='undo', prompt=undo ? undefined : idea.trim()
-    if(starting.current || jobs.current.length>=mostMaking || !budget?.prompts ||
-      (!undo && (budget.state!=='ready' || !prompt || prompt.length>240)) ||
-      (change && change.kind!=='remix' && sameGame(jobs.current,change).length)) return
-    starting.current=true
+    if(pending.current || !budget?.prompts || (!undo && (budget.state!=='ready' || !prompt || prompt.length>240))) return
+    pending.current=true
     setError('')
-    const key=newId(),kind=change?.kind || 'new',tested=!change || kind==='remix'
-    let entry
     try {
       if(!await ensureProfile()) return
-      showJobs([...jobs.current,{key,kind,game:change?.game,...(tested && {step:'write'})}])
-      starting.current=false
-      const data={prompt,...(change && {[kind]:change.game.id})}
-      const result=!tested ? await ask(data) : await alone(key,async()=>{
-        const show=step=>setJob(key,{step})
-        keepDraft(key,{id:key,kind,at:Date.now()})
-        const made=await ask({...data,test:key}).catch(error=>{
+      const data={prompt,...(change && {[change.kind]:change.game.id})}
+      const tested=!change || change.kind==='remix'
+      const result=await alone(async()=>{
+        if(!tested) {setCreating(change);return ask(data)}
+        const id=newId(),kind=change?.kind || 'new'
+        const show=step=>setCreating({...change,kind,step})
+        show('write')
+        write('draft',{id,kind,at:Date.now()})
+        const made=await ask({...data,test:id}).catch(error=>{
           if(error.status)throw error
-          return waitForDraft(key,Date.now())
+          return waitForDraft(id,Date.now())
         })
-        return made.draft ? finishDraft(key,made.draft,prompt,show) : made
+        return made.draft ? finishDraft(made.draft,prompt,show) : made
       })
-      dropDraft(key)
+      if(tested)write('draft',null)
       const {id,game}=result
-      if(!isId(id) || (change && (kind==='remix')===(id===change.game.id)) || game?.id!==id || game.source!=='ai' || game.url!=='/games/studio/index.html')
+      if(!isId(id) || (change && (change.kind==='remix')===(id===change.game.id)) || game?.id!==id || game.source!=='ai' || game.url!=='/games/studio/index.html')
         throw Error(lost)
       if(validBudget(result.budget)){
         revision.current++
         setBudget(result.budget)
       }else refresh.current()
-      entry=game
+      return game
     } catch(e) {
-      if(e.status && e.code!=='UNCONFIRMED')dropDraft(key)
+      if(e.status && e.code!=='UNCONFIRMED')write('draft',null)
       setError(e.status ? e.message : lost)
       if(e.status===401)refreshProfile().catch(()=>{})
       refresh.current()
     } finally {
-      starting.current=false
-      const watched=endJob(key)
-      if(entry)entry={game:entry,watched}
+      pending.current=false
+      setCreating(null)
     }
-    return entry
   }
-  // Finish games that a reload or a closed tab interrupted. Another open tab
-  // may still be making them, so this only takes those that nobody else has.
-  function resume(ready) {
-    // Before several games could be made at once, there was one saved draft.
-    const old=read('draft')
-    if(isId(old?.id)) {
-      write('draft',null)
-      keepDraft(old.id,{id:old.id,kind:old.kind,at:old.at})
-    }
-    for(const {key,id,at,kind:type} of saved()) {
-      if(jobs.current.some(job=>job.key===key))continue
-      const kind=type==='remix' ? 'remix' : 'new'
-      alone(key,async()=>{
-        let made
-        showJobs([...jobs.current,{key,kind,step:'write'}])
-        try {
-          const {draft}=await waitForDraft(id,at)
-          const {id:done,game,budget:next}=await finishDraft(key,draft,undefined,step=>setJob(key,{step}))
-          dropDraft(key)
-          if(!isId(done) || game?.id!==done || game.source!=='ai')return
-          if(validBudget(next))setBudget(next)
-          made=game
-        } catch(e) {
-          if(e.status && e.code!=='UNCONFIRMED')dropDraft(key)
-          // There may never have been a game to finish.
-          if(e.code!=='NO_DRAFT')setError(e.status ? e.message : lost)
-        } finally {
-          const watched=endJob(key)
-          if(made)ready({game:made,kind,watched})
-        }
+  // Finish a game that a reload or a closed tab interrupted. Another open tab
+  // may still be making it, so this only starts when nobody else is.
+  async function resume() {
+    const saved=read('draft')
+    if(!saved || !isId(saved.id) || pending.current)return
+    pending.current=true
+    try {
+      return await alone(async()=>{
+        const kind=saved.kind==='remix' ? 'remix' : 'new',show=step=>setCreating({kind,step})
+        show('write')
+        const {draft}=await waitForDraft(saved.id,saved.at)
+        const {id,game,budget:next}=await finishDraft(draft,undefined,show)
+        write('draft',null)
+        if(!isId(id) || game?.id!==id || game.source!=='ai')return
+        if(validBudget(next))setBudget(next)
+        return {game,kind}
       },true)
+    } catch(e) {
+      if(e.status && e.code!=='UNCONFIRMED')write('draft',null)
+      // There may never have been a game to finish.
+      if(e.code!=='NO_DRAFT')setError(e.status ? e.message : lost)
+    } finally {
+      pending.current=false
+      setCreating(null)
     }
   }
-  return {budget,creating,error,watching,requestGame,resume,refresh:refresh.current,clearError:()=>setError('')}
+  return {budget,creating,error,requestGame,resume,refresh:refresh.current,clearError:()=>setError('')}
 }
 
 const steps=[['write','Writing your game'],['test','Playing it to find problems'],['improve','Fixing and improving it'],['check','Playing it again'],['publish','Publishing it']]
@@ -230,11 +201,12 @@ function Steps({now}) {
       <span>{i<at ? <Check size={14} strokeWidth={3}/> : i===at ? <Spinner/> : null}</span>{label}
     </li>)}</ol>
 }
-// Shown first in My games, one for each game being made.
-export function MakingCard({job:{kind,step,game},brief}) {
+// Shown first in My games while something is being made.
+export function MakingCard({creating}) {
+  const {kind,step,game}=creating
   return <section className="making" role="status" aria-label="Being made">
     <div><Sparkles size={18}/><strong>{step ? kind==='remix' ? 'Your remix is being made' : 'Your new game is being made' : kind==='undo' ? 'Going back…' : 'Improving '+game.title}</strong></div>
-    {step ? <><Steps now={step}/>{!brief && <p className="subtle">This usually takes 2 to 4 minutes. Keep Slop open. It will appear here when it’s ready.</p>}</>
+    {step ? <><Steps now={step}/><p className="subtle">This usually takes 2 to 4 minutes. Keep Slop open. It will appear here when it’s ready.</p></>
       : <p className="subtle">{changes[kind]?.done || 'This only takes a moment.'}</p>}
   </section>
 }
@@ -246,13 +218,13 @@ export function GenerationButton({budget:b,open}) {
   const title=budgetTitle(b)
   return <button className="generation" onClick={()=>open('budget')} aria-label={title} title={title}>
     <Sparkles size={15} strokeWidth={2.3}/>
-    <span>{b.offline?'Offline':short(b.week.remainingMicros)}<span className="gen-more">{b.offline?'':' left'}</span></span>
+    <span>{b.offline?'Offline':short(main(b).remainingMicros)}<span className="gen-more">{b.offline?'':' left'}</span></span>
     <span className="gen-count">{count.format(b.totalGames)} AI<span className="gen-more"> {b.totalGames===1?'game':'games'}</span></span>
   </button>
 }
 
 export function CreateDialog({budget:b,close,prompt,submit,open}) {
-  const left=b?.week.limitMicros>0 ? 100*b.week.remainingMicros/b.week.limitMicros : 0
+  const current=b && main(b),left=current?.limitMicros>0 ? 100*current.remainingMicros/current.limitMicros : 0
   return <Dialog title="Make a game" close={close}>
     <div className="sheet-body create-sheet">
       {prompt && <button className="create-row lead" onClick={prompt}>
@@ -262,7 +234,7 @@ export function CreateDialog({budget:b,close,prompt,submit,open}) {
         <Link2 size={22}/><span><strong>Submit your own</strong><span>Already made one? Add its link</span></span><ChevronRight size={18}/>
       </button>
       {b && <button className="create-budget" aria-label={budgetTitle(b)} onClick={()=>open('budget')}>
-        <span><span><strong>{money(b.week.remainingMicros)} left</strong> {b.offline?'at last update':'for AI games this week'}</span><span>{simpleNumber(b.totalGames)} made</span></span>
+        <span><span><strong>{money(current.remainingMicros)} left</strong> {b.offline?'at last update':'for AI games '+current.name}</span><span>{simpleNumber(b.totalGames)} made</span></span>
         <span className="gen-track" aria-hidden="true"><i style={{width:left+'%'}}/></span>
       </button>}
     </div>
@@ -286,9 +258,14 @@ export function GenerationDialog({budget:b,close,prompt}) {
           <div><Sparkles size={18}/><strong>{simpleNumber(b.totalGames)}</strong> AI {b.totalGames===1?'game':'games'} created</div>
           <span data-running={['ready','building'].includes(b.state)&&!b.offline}>{b.offline?'Last update':states[b.state]}</span>
         </div>
-        <Allowance label="This week" period={b.week}/>
-        <p className="body-copy">{hourly}</p>
-        <p className="body-copy">Slop reserves the cost of each new game before it starts. If the next game won’t fit, generation stops. The budget refills every Monday at midnight UTC.</p>
+        {b.week ? <>
+          <Allowance label="This week" period={b.week}/>
+          <p className="body-copy">{hourly}</p>
+        </> : <>
+          <Allowance label="Today" period={b.day}/>
+          <Allowance label="This month" period={b.month}/>
+        </>}
+        <p className="body-copy">Slop reserves the cost of each new game before it starts. If the next game won’t fit, generation stops. {b.week ? 'The budget refills every Monday at midnight UTC.' : 'The daily budget resets at midnight UTC.'}</p>
         <p className="subtle">These figures track Slop’s generation budget in USD. They include pending requests. Playing games is always free.</p>
       </>}
       {b?.prompts && <button className="primary" onClick={prompt}><Sparkles size={17}/>Generate a game</button>}
@@ -334,27 +311,18 @@ function UndoImprovement({game,generate}) {
 
 export function PromptDialog({generation,generate,close,change}) {
   const {profile,ready}=useProfile()
-  const {budget,creating,error,clearError,refresh,watching}=generation
-  const [another,setAnother]=useState(false)
-  const running=sameGame(creating,change)
-  const waiting=running.length>0 && !another, job=waiting && running.length===1 ? running[0] : null
-  const full=creating.length>=mostMaking
+  const {budget,creating,error,clearError,refresh}=generation
   const [idea,setIdea]=useState(change?.idea || '')
-  const copy=changes[(job || change)?.kind]
+  const copy=changes[(creating || change)?.kind]
   const sample=copy?.example || example
   const input=useRef(null)
   const unavailable=!budget?.prompts ? 'AI generation is unavailable right now.' :
-    budget.offline ? 'Reconnect to generate a game.' : stopped[budget.state] ||
-    (full ? `You already have ${mostMaking} games being made. You can start another when one is done.` : undefined)
+    budget.offline ? 'Reconnect to generate a game.' : stopped[budget.state]
   useEffect(()=>{
-    watching.current=waiting
-    return ()=>{watching.current=false}
-  },[waiting,watching])
-  useEffect(()=>{
-    if(waiting || full || !refresh || !unavailable) return
+    if(creating || !refresh || !unavailable) return
     const timer=setInterval(refresh,budget?.state==='building'?6000:30000)
     return ()=>clearInterval(timer)
-  },[waiting,full,refresh,unavailable,budget?.state])
+  },[creating,refresh,unavailable,budget?.state])
   useEffect(()=>{
     const sheet=input.current?.closest('dialog')
     if(!sheet)return
@@ -376,23 +344,16 @@ export function PromptDialog({generation,generate,close,change}) {
       sheet.style.removeProperty('--prompt-height')
       sheet.style.removeProperty('--prompt-bottom')
     }
-  },[waiting])
+  },[creating])
   function edit(text) {
     setIdea(text)
     if(error)clearError()
   }
   return <Dialog title={copy?.title || 'Generate a game'} className="prompt-sheet" close={close}>
-    {waiting ? <div className="sheet-body prompt-progress" role="status">
-      {job ? <>
-        {!job.step && <Spinner label="Generating"/>}<h3>{job.kind==='undo' ? 'Going back…' : copy?.busy || 'Making your game…'}</h3>
-        {job.step && <Steps now={job.step}/>}
-        {job.kind!=='undo' && <p className="body-copy">This usually takes {job.step ? '2 to 4 minutes' : 'a minute or two'}. Leave this open to play as soon as it’s ready, or keep browsing Slop. {copy?.done || 'You’ll find it under You → My games.'}</p>}
-      </> : <>
-        {running.map(one=><MakingCard key={one.key} job={one} brief/>)}
-        <p className="body-copy">Keep Slop open. Each game appears under You → My games when it’s ready.</p>
-      </>}
-      <ErrorNote message={error}/>
-      {!full && (!change || change.kind==='remix') && <button className="primary" onClick={()=>{if(!error)setIdea('');clearError();setAnother(true)}}><Sparkles size={18}/>Make another</button>}
+    {creating ? <div className="sheet-body prompt-progress" role="status">
+      {!creating.step && <Spinner label="Generating"/>}<h3>{creating.kind==='undo' ? 'Going back…' : copy?.busy || 'Making your game…'}</h3>
+      {creating.step && <Steps now={creating.step}/>}
+      {creating.kind!=='undo' && <p className="body-copy">This usually takes {creating.step ? '2 to 4 minutes' : 'a minute or two'}. Leave this open to play as soon as it’s ready, or keep browsing Slop. {copy?.done || 'You’ll find it under You → My games.'}</p>}
       <button className="secondary" onClick={close}>Keep browsing</button>
     </div> : <div className="sheet-body prompt-body">
       {change && <div className="mini-game"><Cover game={change.game}/><div><strong>{change.game.title}</strong><Creator game={change.game}/></div></div>}
@@ -408,9 +369,9 @@ export function PromptDialog({generation,generate,close,change}) {
       <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && ' and this game'}. {change?.kind==='improve'
         ? 'The new version replaces this one. Its name, link and votes stay the same.'
         : <>Your {change ? 'remix' : 'game'} is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}{change ? ' and credits the original' : ', and anyone can remix it'}.</>}</p>
-      <p className="subtle">{hourly}</p>
+      {budget?.week && <p className="subtle">{hourly}</p>}
       <ErrorNote message={error || unavailable}/>
-      <button className="primary" disabled={!ready || !idea.trim() || !!unavailable} onClick={()=>{setAnother(false);generate(idea,change)}}>
+      <button className="primary" disabled={!ready || !idea.trim() || !!unavailable} onClick={()=>generate(idea,change)}>
         <Sparkles size={18}/>{copy?.verb || 'Generate'}
       </button>
       {change?.kind==='improve' && change.game.version && <UndoImprovement game={change.game} generate={generate}/>}

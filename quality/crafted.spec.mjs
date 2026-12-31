@@ -6,7 +6,7 @@ import {catcher,shooter3d,tarot,tarot3d} from './fixtures/crafted.mjs'
 async function arcade(page,craft) {
   const objects=new Map()
   const app=createArcade({port:0,dataDir:':memory:',generation:{
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'60'},schedule:false,now:()=>Date.UTC(2028,0,1,8),
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>Date.UTC(2028,0,1,8),
     makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:craft})})}),
     assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
   }})

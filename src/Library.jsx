@@ -340,9 +340,9 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
       </header>
       {mine && <><ProfilePanel/><MatchList {...{games,visitMatch,hydrated}}/></>}
       {mine && <div className="filters" aria-label="Profile sections">
-        {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}{key==='following' && fresh > 0 && <span className="fresh-count" aria-label={fresh+' new'}>{fresh}</span>}{key==='created' && creating.length>0 && <Spinner label={` (${creating.length} being made)`}/>}</button>)}
+        {tabs.map(([key,label]) => <button key={key} onClick={() => {setMode(key);jump()}} aria-pressed={mode === key}>{label}{key==='following' && fresh > 0 && <span className="fresh-count" aria-label={fresh+' new'}>{fresh}</span>}{key==='created' && creating && <Spinner label=" (one being made)"/>}</button>)}
       </div>}
-      {mine && mode==='created' && creating.map(job=><MakingCard key={job.key} job={job}/>)}
+      {mine && mode==='created' && creating && <MakingCard creating={creating}/>}
       {mine && mode==='following' && <FollowingList games={games} explore={()=>navigate('explore')}>{made=>
         <Tiles games={made} bests={bests} move={id=>{keep(made.find(g=>g.id===id));play(id)}} toggle={(field,entry)=>{keep(entry);toggle(field,entry)}}/>}
       </FollowingList>}
@@ -358,7 +358,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </div>
       </div>}
       {mine && mode==='following' ? null : receiptMode ? <SubmissionList {...rest} move={move}/> : list.length ? <Tiles games={visible} move={play} {...{bests,toggle}}/> :
-        mine && mode==='created' && creating.length ? null :
+        mine && mode==='created' && creating ? null :
         mine && mode==='created' && prompt ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Generate a game" onAction={prompt}/> :
         mine || saved ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Explore games" onAction={() => navigate('explore')}/> :
         <Empty icon={Search} title="No games found" copy="Try a different title or category." action="Show all games" onAction={() => filter('','')}/>}
