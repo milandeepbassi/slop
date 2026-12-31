@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useEffect, useRef } from 'react'
-import { ArrowLeft, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle, Trophy, UserPlus } from 'lucide-react'
+import React, { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
+import { ArrowLeft, Bookmark, Compass, Gamepad2, History, MoreHorizontal, Plus, Share2, X, Sparkles, Check, LoaderCircle, ChevronRight, CircleAlert, ThumbsUp, ThumbsDown, MessageCircle, Trophy, UserPlus, VolumeX } from 'lucide-react'
+import { onSound, soundWaiting } from './sound.js'
 import './following.css'
 
 export function Brand({ onClick }) {
@@ -62,6 +63,12 @@ export function IconBtn({ label, children, className = '', placement = '', ...pr
 }
 
 // Opens a public profile. Guests' names have no '@' and nothing to open.
+export const useSoundWaiting = () => useSyncExternalStore(onSound,soundWaiting)
+
+export function SoundHint({ start }) {
+  return <button className="sound-hint" data-swipe onClick={start}><VolumeX size={17}/>Tap for sound</button>
+}
+
 export const OpenPlayer = createContext(null)
 export function PlayerLink({ name, children = name }) {
   const openPlayer = useContext(OpenPlayer)

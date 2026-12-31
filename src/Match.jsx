@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useLayoutEffect, useRef, useState} from '
 import {ArrowLeft, Check, Copy, Info, Link2, Play, RefreshCw, Search, Share2, Users, Volume2, VolumeX, X} from 'lucide-react'
 import {api, copyText, post} from './api.js'
 import {FRAME_ATTRS, toFrame} from './Player.jsx'
-import {Cover, Dialog, Empty, ErrorNote, IconBtn, Spinner} from './ui.jsx'
+import {Cover, Dialog, Empty, ErrorNote, IconBtn, SoundHint, Spinner, useSoundWaiting} from './ui.jsx'
 import {closeSound, gateSound, heardSound, onSound, soundOffer} from './sound.js'
 import {canMove, matchLabel, matchPath, recentMatches, rememberMatch, twoPlayer} from './matches.js'
 import {useVisit} from './visits.js'
@@ -168,6 +168,8 @@ function Board({game,match,submit,pending,muted,paused}) {
 }
 
 export default function Match({id,game,hydrated,back,muted,changeSound,created,again,recordPlay,dialog}) {
+  const waiting=useSoundWaiting()
+  const silent=muted||waiting
   const [match,setMatch]=useState(created)
   const [problem,setProblem]=useState('')
   const [unavailable,setUnavailable]=useState(false)
@@ -295,11 +297,12 @@ export default function Match({id,game,hydrated,back,muted,changeSound,created,a
         <IconBtn label="Leave match" onClick={back}><ArrowLeft size={20}/></IconBtn>
         <button className="match-title one-line" onClick={()=>setOverlay('about')}>{game.title}</button>
         <IconBtn label="How to play" onClick={()=>setOverlay('about')}><Info size={18}/></IconBtn>
-        <IconBtn label={muted?'Turn sound on':'Mute game'} onClick={changeSound}>
-          {muted?<VolumeX size={19}/>:<Volume2 size={19}/>}
+        <IconBtn label={silent?'Turn sound on':'Mute game'} onClick={changeSound}>
+          {silent?<VolumeX size={19}/>:<Volume2 size={19}/>}
         </IconBtn>
         <IconBtn label="Share match" onClick={()=>{setCopied(false);setOverlay('share')}}><Share2 size={18}/></IconBtn>
       </header>
+      {waiting && <SoundHint start={changeSound}/>}
       {problem && <button className="match-retry" onClick={()=>bump(n=>n+1)} role="alert">
         {problem} <RefreshCw size={16}/>Retry
       </button>}
