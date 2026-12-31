@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, ChevronRight, ChevronsUp, Globe, Maximize, Minimize, MousePointer2, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-react'
-import { Actions, Brand, Cover, Creator, IconBtn, Swiping } from './ui.jsx'
+import { Actions, Brand, Cover, Creator, IconBtn, SoundHint, Swiping, useSoundWaiting } from './ui.jsx'
 import { advanceWheel, around, simpleNumber, swipeDirection } from './model.js'
 import { Player, toFrame } from './Player.jsx'
 import { ChangeButtons, GenerationButton } from './Generation.jsx'
@@ -57,6 +57,8 @@ function Queue({list,move,previous,next,navigate}) {
 }
 
 export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,rankGame,rank,best,target,toggle,open,navigate,unavailable,budget,swiped,online,hydrated}) {
+  const waiting = useSoundWaiting()
+  const silent = muted || waiting
   const deck = useRef(null)
   const activeFrame = useRef(null)
   const wheelState = useRef({last:-1000,total:0,until:0,consumed:false})
@@ -273,8 +275,8 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
             {!external && <IconBtn label={paused ? 'Resume game' : 'Pause game'} onClick={() => pause(!paused)}>
               {paused ? <Play size={17} fill="currentColor"/> : <Pause size={16} strokeWidth={3} fill="currentColor"/>}
             </IconBtn>}
-            {bridged && <IconBtn label={muted ? 'Turn sound on' : 'Mute game'} onClick={changeSound}>
-              {muted ? <VolumeX size={19}/> : <Volume2 size={19}/>}
+            {bridged && <IconBtn label={silent ? 'Turn sound on' : 'Mute game'} onClick={changeSound}>
+              {silent ? <VolumeX size={19}/> : <Volume2 size={19}/>}
             </IconBtn>}
             <IconBtn label="Restart game" onClick={restart}><RotateCcw size={18}/></IconBtn>
           </div>
@@ -282,6 +284,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
             {focusMode ? <Minimize size={18}/> : <Maximize size={18}/>}
           </IconBtn>
         </div>
+        {waiting && bridged && !paused && <SoundHint start={changeSound}/>}
         {external && <div className="site-strip">
           <button onClick={() => open('info')}><Globe size={14}/><span className="one-line">{new URL(game.url).hostname}</span></button>
           <button onClick={() => open('info')}>Game not loading?</button>

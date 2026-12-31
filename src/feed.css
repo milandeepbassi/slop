@@ -100,6 +100,12 @@ kbd {display:inline-flex;align-items:center;justify-content:center;height:25px;m
 .slide iframe.waiting {opacity:0}
 .splash {pointer-events:none;display:grid;place-items:center;background:#17181b}
 .splash .spin-chip,.preview-loading {background:#14141cc7;display:grid;place-items:center;width:48px;height:48px;border-radius:16px;z-index:1}
+/* Shown a moment late, so sound that starts by itself never flashes it. */
+.sound-hint {position:absolute;z-index:4;top:calc(64px + env(safe-area-inset-top,0px));left:50%;translate:-50%;
+  display:inline-flex;align-items:center;gap:7px;min-height:42px;padding:0 18px;border-radius:100px;white-space:nowrap;
+  font-weight:710;font-size:15px;letter-spacing:-.025em;color:#10121a;background:var(--accent);
+  box-shadow:0 5px 20px #0007;animation:sound-hint .2s .6s backwards}
+@keyframes sound-hint {from {opacity:0;visibility:hidden}}
 .frame-tools,.deck-header {display:flex;align-items:center;gap:7px}
 .deck-header {position:absolute;z-index:4;left:0;right:0;top:0;padding:13px 14px;pointer-events:none;
   justify-content:space-between;background:linear-gradient(180deg,#0003,transparent)}

@@ -232,6 +232,19 @@ test.describe('sliding games on an iPhone',() => {
     await slide()
     await heard()
     await page.mouse.up()
+    // Sound stays on for next time, but iOS wants a new tap then. Ask for it,
+    // and don't let that tap mute the sound.
+    for (const name of ['Tap for sound','Turn sound on']) {
+      await page.reload()
+      await expect(page.getByRole('button',{name:'Tap for sound'})).toBeVisible({timeout:12500})
+      await btn(page,name).tap()
+      await expect(page.getByRole('button',{name:'Tap for sound'})).toHaveCount(0)
+      await expect(btn(page,'Mute game')).toBeVisible()
+      await settled(page)
+      await slide()
+      await heard()
+      await page.mouse.up()
+    }
   })
 })
 
