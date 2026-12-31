@@ -113,30 +113,30 @@ pub struct Ready {
 
 pub struct Updater {
     folder: PathBuf,
-    /// Held while anything is done with the files.
     pub ready: Mutex<Option<Ready>>,
+    /// Held while one is looked for and downloaded, which can take a while.
+    busy: Mutex<()>,
 }
 
 impl Updater {
     pub fn new(data_dir: &Path) -> Self {
-        Self { folder: data_dir.join("update"), ready: Mutex::default() }
+        Self { folder: data_dir.join("update"), ready: Mutex::default(), busy: Mutex::default() }
     }
 
-    /// Looks for a newer build. True when one has just become ready.
-    pub fn check(&self) -> bool {
-        let Some(key) = KEY else { return false };
-        let mut ready = lock(&self.ready);
+    /// Looks for a newer build and downloads it. Gives the number of the one that is ready, if there is one.
+    /// `asked` is when the person wants to know, who may also try one again that has failed.
+    pub fn check(&self, asked: bool) -> Result<Option<String>, Fault> {
+        let key = KEY.ok_or_else(|| Fault::new("FAILED", "This is a test version, which doesn’t update itself."))?;
+        let _busy = lock(&self.busy);
         let test = std::env::var(TEST_FEED).ok().filter(|feed| feed.starts_with("http://127.0.0.1:"));
         let feed = test.clone().unwrap_or_else(|| format!("{RELEASES}latest/download/slop-maker-{SYSTEM}.json"));
-        let found = look(&feed, test.is_some(), &self.folder, build(), key).unwrap_or_else(|why| {
-            eprintln!("[update] {}", why.message);
-            None
-        });
-        let new = found.is_some() && found != *ready;
+        let had = lock(&self.ready).clone();
+        let found = look(&feed, test.is_some(), &self.folder, build(), key, had.as_ref(), asked)?;
+        let mut ready = lock(&self.ready);
         if found.is_some() {
             *ready = found;
         }
-        new
+        Ok(ready.as_ref().map(|r| r.version.clone()))
     }
 
     /// Puts the update in place. The app must close next.
@@ -147,13 +147,17 @@ impl Updater {
     }
 }
 
-fn look(feed: &str, testing: bool, folder: &Path, running: u64, key: &str) -> Result<Option<Ready>, Fault> {
+fn look(feed: &str, testing: bool, folder: &Path, running: u64, key: &str, had: Option<&Ready>, asked: bool) -> Result<Option<Ready>, Fault> {
     let failed = |why: &str| Fault::new("FAILED", why);
     // GitHub hands downloads on to another address of its own.
     let get = |url: &str, most: u64, seconds: u64| -> Result<Option<Vec<u8>>, ureq::Error> {
         let mut answer = agent(Duration::from_secs(seconds), 5).get(url).call()?;
-        if !answer.status().is_success() {
+        // There is no release yet.
+        if answer.status() == 404 {
             return Ok(None);
+        }
+        if !answer.status().is_success() {
+            return Err(ureq::Error::StatusCode(answer.status().as_u16()));
         }
         answer.body_mut().with_config().limit(most + 1).read_to_vec().map(Some)
     };
@@ -166,7 +170,7 @@ fn look(feed: &str, testing: bool, folder: &Path, running: u64, key: &str) -> Re
         return Err(failed("an update was offered from somewhere else"));
     }
     let file = folder.join(format!("{}-{}", manifest.build, if cfg!(windows) { "setup.exe" } else { "app.zip" }));
-    if tries(folder, &file) >= 3 {
+    if !asked && tries(folder, &file) >= 3 {
         return Ok(None);
     }
     let ready = Ready { version: manifest.version.clone(), file: file.clone() };
@@ -178,7 +182,7 @@ fn look(feed: &str, testing: bool, folder: &Path, running: u64, key: &str) -> Re
         return Err(failed("the update was damaged on the way"));
     }
     // Older downloads are of no more use.
-    for old in fs::read_dir(folder).into_iter().flatten().flatten().filter(|e| e.file_name() != "tried") {
+    for old in fs::read_dir(folder).into_iter().flatten().flatten().filter(|e| e.file_name() != "tried" && had.is_none_or(|h| h.file != e.path())) {
         let _ = fs::remove_file(old.path());
     }
     crate::util::write_whole(&file, &bytes)?;
@@ -291,7 +295,8 @@ mod tests {
         });
         let folder = crate::util::test_folder();
         let (feed, key) = (format!("{address}/feed"), public_key(SECRET).unwrap());
-        let look = |running| look(&feed, true, &folder, running, &key);
+        let ask = |running, asked| look(&feed, true, &folder, running, &key, None, asked);
+        let look = |running| ask(running, false);
         let made = |system: &str, build, secret: &str| sign(b"a new app", system, "0.3.0", build, &format!("{address}/app"), secret).unwrap();
         let serve = |text: String| files.lock().unwrap().0 = text;
 
@@ -305,6 +310,7 @@ mod tests {
             note_try(&folder, &ready.file).unwrap();
         }
         assert_eq!(look(5), Ok(None), "it was tried often enough");
+        assert!(ask(5, true).unwrap().is_some(), "the person may try it again");
 
         serve(made(SYSTEM, 7, "another long random text, from somebody else"));
         assert!(look(5).unwrap_err().message.contains("had not signed"));

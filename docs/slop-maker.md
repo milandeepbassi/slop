@@ -81,7 +81,7 @@ A game longer than 26,000 characters cannot be changed with Improve on the site.
 
 ## Updates
 
-A released app looks for a newer release on GitHub when it opens and every six hours. It downloads it, checks that it was signed with Slop Maker's release key, and shows **Restart to update**. If you don't press that, the update goes in when you close the app. On a Mac, the app must be in your Applications folder.
+A released app looks for a newer release on GitHub when it opens and every six hours. It downloads it, checks that it was signed with Slop Maker's release key, and shows **Restart to update**. **Check for updates** in Settings looks right away. If you don't press that, the update goes in when you close the app. On a Mac, the app must be in your Applications folder.
 
 ## Work on it
 

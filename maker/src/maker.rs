@@ -290,11 +290,21 @@ impl Maker {
         }
     }
 
+    /// Gives the number of the update that is ready, or nothing if this is the newest version.
+    fn check_updates(&self, asked: bool) -> Result<Option<String>, Fault> {
+        let before = lock(&self.updater.ready).clone();
+        let found = self.updater.check(asked)?;
+        if before != *lock(&self.updater.ready) {
+            self.tell_state();
+        }
+        Ok(found)
+    }
+
     /// Looks for updates for as long as the app runs.
     pub fn keep_updated(&self) {
         loop {
-            if self.updater.check() {
-                self.tell_state();
+            if let Err(why) = self.check_updates(false) {
+                eprintln!("[update] {}", why.message);
             }
             thread::sleep(Duration::from_secs(6 * 3600));
         }
@@ -695,6 +705,7 @@ impl Maker {
             "getCodex" => Ok(done(self.get_codex())),
             "signIn" => self.sign_in(Who::from(arg(0).as_str().unwrap_or("")), arg(1).as_str().unwrap_or("")).map(done),
             "openLink" => self.open_link(arg(0), arg(1)).map(done),
+            "checkUpdate" => self.check_updates(true).map(|found| json!(found)).map_err(|why| if why.message.starts_with("This is") { why } else { eprintln!("[update] {}", why.message); fault("Couldn’t check for updates. Check your connection and try again.") }),
             "update" => {
                 self.updater.install(true)?;
                 self.window.quit();

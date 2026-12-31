@@ -16,6 +16,8 @@ else
   export SLOP_MAKER_DATA="$(cygpath -w "$data")"
   ./Slop-Maker-Setup.exe //VERYSILENT //SUPPRESSMSGBOXES
   app="$LOCALAPPDATA/Programs/Slop Maker/slop-maker.exe"
+  # Not every computer has these.
+  ! grep -aqiE "vcruntime140|msvcp140" "$app" || { echo "It needs Microsoft’s runtime."; exit 1; }
   grep -q "Fabrice Bellard" "$LOCALAPPDATA/Programs/Slop Maker/licences.txt"
   test -f "$APPDATA/Microsoft/Windows/Start Menu/Programs/Slop Maker.lnk"
 fi

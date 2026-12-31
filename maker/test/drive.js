@@ -118,6 +118,9 @@
         await press('Start games from your phone')
         await until('the phone '+on,()=>state.phone===on)
       }
+      // Only a release updates itself. test/update.sh tries that.
+      await press('Check for updates')
+      await says('This is a test version')
       await wait(plan.pause)
       ;(await until('the game in the list',()=>document.querySelector('#games button'))).click()
       type(await until('the wish',()=>$('wish')),'Something small')

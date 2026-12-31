@@ -86,7 +86,17 @@ function setupPage() {
       state.trial && !state.username && !tryIt && el('button',{class:'link small',type:'button',onclick:()=>{tryIt=true;opened.delete('slop');show()}},'Try it without an account (test version only)')))
 }
 
+// What the last look for an update came to. Forgotten when the page is left.
+let checked=''
+async function checkUpdate() {
+  checked='Checking…'
+  show()
+  try {checked=await maker.checkUpdate() ? '' : 'You have the newest version.'} catch(error) {checked=error.message}
+  show()
+}
 function settings(who) {
+  if(checked!=='Checking…')checked=''
+
   opened.clear()
   if(who)opened.add(who)
   writing?.close()
@@ -103,5 +113,6 @@ function settingsPage() {
     group('Who builds your games','You choose the model in the message box.',aiRow('chatgpt',true),aiRow('claude',true)),
     group('This app',null,plainRow(icon(icons.mic),'Dictation',voice==='ready' ? 'Speech is turned into text on this computer.' : 'Speak instead of typing. Your voice stays on this computer.',
       voice==='ready' ? el('span',{class:'ready'},icon(icons.check),'Ready') : voice==='downloading' ? el('progress',{class:'voice-part',max:1,value:voicePart}) : el('button',{class:'secondary',type:'button',onclick:()=>{maker.getVoice().catch(error=>toast(error.message))}},'Download (190 MB)')),
-    plainRow(slopMark(),'Slop Maker '+version,update ? 'Version '+update+' is ready.' : 'It keeps itself up to date.',update && el('button',{class:'secondary',type:'button',onclick:attempt(()=>maker.update())},'Restart to update'))))
+    plainRow(slopMark(),'Slop Maker '+version,update ? 'Version '+update+' is ready.' : el('span',{role:'status'},checked || 'It keeps itself up to date.'),
+      update ? el('button',{class:'secondary',type:'button',onclick:attempt(()=>maker.update())},'Restart to update') : el('button',{class:'secondary',type:'button',disabled:checked==='Checking…',onclick:checkUpdate},'Check for updates'))))
 }

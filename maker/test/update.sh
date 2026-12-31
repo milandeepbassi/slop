@@ -39,10 +39,14 @@ trap 'kill $site 2>/dev/null || true; stop' EXIT
 install "$out/old-setup.exe"
 test "$(installed)" = 0.0.1
 cat > "$out/drive.js" <<'JS'
-setInterval(()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='Restart to update' && !b.disabled)?.click(),500)
+// The feed is not there when the app opens, so only a person asking finds the update.
+const press=name=>[...document.querySelectorAll('button')].find(b=>b.textContent===name && !b.disabled)?.click()
+setInterval(()=>{if(place!=='settings')settings();else {press('Check for updates');press('Restart to update')}},1000)
 JS
 export SLOP_MAKER_DATA="$(path "$out/data")" SLOP_MAKER_DRIVE="$(path "$out/drive.js")" SLOP_MAKER_UPDATE_FEED=http://127.0.0.1:8799/feed.json SLOP_MAKER_SITE=http://127.0.0.1:8799
+mv "$out/feed.json" "$out/later.json"
 "$app" &
+sleep 15; mv "$out/later.json" "$out/feed.json"
 until_true() { local n; for n in $(seq "$1"); do "${@:2}" && return 0; sleep 1; done; echo "gave up waiting for: ${*:2}"; ls -laR "$out/data/update" || true; cat "$out/data/update/tried.log" 2>/dev/null || true; return 1; }
 is_new() { [ "$(installed)" = 0.0.2 ]; }
 until_true 60 is_new
