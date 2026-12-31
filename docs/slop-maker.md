@@ -1,6 +1,6 @@
 # Slop Maker
 
-Slop Maker is a desktop app that makes games for Slop on your own computer. It uses [Codex](https://github.com/openai/codex) and your own ChatGPT plan, so it costs Slop nothing and can take its time over each game. The source is in [`maker/`](../maker). It is an early version, for Windows.
+Slop Maker is a desktop app that makes games for Slop on your own computer. It uses [Codex](https://github.com/openai/codex) and your own ChatGPT plan, so it costs Slop nothing and can take its time over each game. The source is in [`maker/`](../maker). It is an early version, for Windows and Mac, written in Rust.
 
 ## Use it
 
@@ -33,19 +33,40 @@ Everything goes to `POST /api/generation`:
 
 The server trusts nothing from the app. It checks the code again and runs it only in players' browsers, in the sandbox. Such a game is public immediately, and one report hides it until review, like any other AI game. Each username can publish five new games and 20 updates an hour. If a game's frame opens another page, the feed closes it.
 
-A game longer than 26,000 characters cannot be changed with Improve on the site. Change it in Slop Maker and publish the update. The app's session is encrypted on your computer. A new sign-in code on Slop disconnects it.
+A game longer than 26,000 characters cannot be changed with Improve on the site. Change it in Slop Maker and publish the update. The app keeps its session in its own folder on your computer: encrypted on Windows, and readable only by your account on a Mac. A new sign-in code on Slop disconnects it.
+
+## Updates
+
+A released app looks for a newer release on GitHub when it opens and every six hours. It downloads it, checks that it was signed with Slop Maker's release key, and shows **Restart to update**. If you don't press that, the update goes in when you close the app. On a Mac, the app must be in your Applications folder.
 
 ## Work on it
 
-You need Node.js 24.
+You need Rust, and Node.js 24 for the tests.
 
 ```sh
 cd maker
-npm ci
-npm start
-npm test            # the parts, without a window
-npm run test:app    # the whole app, with a stand-in for Codex and a local Slop
-npm run pack        # the Windows installer, in maker/dist
+cargo run
+cargo test                                        # the parts, without a window
+cargo test --test real -- --ignored               # the real Codex, with a stand-in for the model
+cargo build --features drive
+node test/app.mjs target/debug/slop-maker         # the whole app, with a stand-in for Codex and a local Slop
+installer/build.sh                                # on Windows: build/Slop-Maker-Setup.exe
+mac/build.sh                                      # on a Mac: build/Slop-Maker.dmg
+test/update.sh                                    # installs an old build and lets it update itself
 ```
 
-`SLOP_MAKER_SITE` points the app at your own arcade, which needs player prompts turned on. The installer is not signed yet, so Windows shows a warning before it runs.
+`SLOP_MAKER_SITE` points the app at your own arcade, which needs player prompts turned on, and `SLOP_MAKER_DATA` at another folder for its games. The app runs Slop's own checks from `server/gen`, which are built into it, so the app and the site agree about a game.
+
+[One workflow](../.github/workflows/maker.yml) runs all of this on Windows and a Mac for each pull request that changes the app.
+
+## Release it
+
+Raise the number in [`maker/VERSION`](../maker/VERSION) and merge it. [The release workflow](../.github/workflows/maker-release.yml) tests and builds both apps, signs them and publishes a GitHub release. It needs these repository secrets:
+
+| Secret | What for |
+| --- | --- |
+| `SLOP_MAKER_RELEASE_KEY` | Required. Any long random text, 40 characters or more. Keep a copy: installed apps refuse updates signed with another key |
+| `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `DEVELOPER_ID_IDENTITY` | Optional. Signs the Mac app with an Apple Developer ID |
+| `NOTARY_KEY`, `NOTARY_KEY_ID`, `NOTARY_ISSUER` | Optional, with the three above. Has Apple check the Mac app, so it opens without a warning |
+
+Without the first, a merge releases nothing. Without the others, macOS blocks a downloaded copy until you allow it under **System Settings → Privacy & Security**. The Windows installer is not signed for Windows, which shows a warning before it runs. Neither affects updates.

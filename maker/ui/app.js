@@ -33,7 +33,7 @@ function side() {
   $('games').replaceChildren(...state.games.map(item=>el('button',{'aria-current':String(item.id===current),onclick:()=>open(item.id)},
     el('i',{class:'dot '+item.state,title:{working:'Being made',ready:'Ready',paused:'Paused'}[item.state] ?? ''}),el('span',{},item.title))))
   const {codex,username}=state,plan=codex.plan ? codex.plan[0].toUpperCase()+codex.plan.slice(1) : ''
-  $('accounts').replaceChildren(
+  $('accounts').replaceChildren(...state.update ? [el('button',{class:'secondary',onclick:attempt(()=>maker.update())},'Restart to update')] : [],
     el('div',{class:'account'},el('div',{},el('span',{class:'muted'},'ChatGPT'),
       el('strong',{},{ready:plan ? plan+' plan' : 'Connected',missing:'Needs setup',downloading:'Setting up…',checking:'Checking…','signed-out':'Signed out',failed:'Not working'}[codex.state]))),
     el('div',{class:'account'},el('div',{},el('span',{class:'muted'},'Slop'),el('strong',{},username ? '@'+username : 'Not connected')),

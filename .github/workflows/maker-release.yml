@@ -1,0 +1,173 @@
+# Releases Slop Maker for Windows and Mac. A new number in maker/VERSION, merged to main, releases that
+# version. Any other merge releases nothing. Run workflow releases the number that is there by hand.
+#
+# It tests and builds both apps, signs them with the release key for the app's own updater, and publishes
+# them together as a GitHub release. Every installed copy finds it within six hours, checks the signature,
+# and offers "Restart to update".
+#
+# Secret this needs (Settings, Secrets and variables, Actions):
+#   SLOP_MAKER_RELEASE_KEY   any long random text (40 characters or more). Keep a copy: installed apps
+#                            refuse updates signed with any other. Without it, a merge releases nothing.
+# Optional, for a Mac app that macOS opens without asking (the same names as in Inkquire):
+#   DEVELOPER_ID_P12 (base64), DEVELOPER_ID_P12_PASSWORD, DEVELOPER_ID_IDENTITY
+#   NOTARY_KEY (the .p8's text), NOTARY_KEY_ID, NOTARY_ISSUER
+# The Windows installer has no code-signing certificate, so Windows warns whoever downloads it by hand.
+name: Slop Maker release
+on:
+  push:
+    branches: [main]
+    paths: ['maker/VERSION']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maker-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    if: github.repository == 'milandeepbassi/slop' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.SLOP_MAKER_RELEASE_KEY != '' }}
+        run: |
+          version="$(tr -d '[:space:]' < maker/VERSION)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::maker/VERSION is not a version like 0.2.0"; exit 1; }
+          if [ "$HAS_KEY" != true ]; then
+            [ "$GITHUB_EVENT_NAME" = push ] || { echo "::error::The secret SLOP_MAKER_RELEASE_KEY is not set"; exit 1; }
+            echo "::warning::Slop Maker $version was not released: the secret SLOP_MAKER_RELEASE_KEY is not set"
+            exit 0
+          fi
+          if gh release view "maker-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$version is already released. Raise the number in maker/VERSION."; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.version != ''
+    strategy:
+      matrix:
+        include:
+          - {system: windows, runner: windows-2025, build: installer/build.sh, update: Slop-Maker-Setup.exe, program: slop-maker.exe}
+          - {system: mac, runner: macos-latest, build: mac/build.sh, update: slop-maker-mac.zip, program: slop-maker}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: maker
+    env:
+      SLOP_MAKER_VERSION: ${{ needs.plan.outputs.version }}
+      SLOP_MAKER_BUILD: ${{ needs.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: cargo test --locked
+      - run: cargo build --locked
+      - name: The release key
+        env:
+          SLOP_MAKER_RELEASE_KEY: ${{ secrets.SLOP_MAKER_RELEASE_KEY }}
+        run: |
+          signer="$RUNNER_TEMP/signer.exe"
+          cp "target/debug/${{ matrix.program }}" "$signer"
+          # Installed apps only trust the key they were built with, so a changed one must not go unnoticed.
+          last="$RUNNER_TEMP/last.json"
+          status="$(curl -sSL --retry 3 -o "$last" -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/slop-maker-${{ matrix.system }}.json")"
+          case "$status" in
+            200) "$signer" same-key ${{ matrix.system }} "$last" ;;
+            404) echo "This is the first release." ;;
+            *) echo "::error::GitHub answered $status about the last release"; exit 1 ;;
+          esac
+          echo "SLOP_MAKER_PUBLIC_KEY=$("$signer" public-key)" >> "$GITHUB_ENV"
+      - name: Developer ID certificate, if there is one
+        if: matrix.system == 'mac'
+        env:
+          DEVELOPER_ID_P12: ${{ secrets.DEVELOPER_ID_P12 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+          if [ -n "$NOTARY_KEY" ]; then
+            printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+            echo "NOTARY_KEY_FILE=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+          fi
+          [ -n "$DEVELOPER_ID_P12" ] || exit 0
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(uuidgen)"
+          echo "$DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/developer-id.p12" -P "$DEVELOPER_ID_P12_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+      - name: Build
+        env:
+          SIGN_IDENTITY: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: ${{ matrix.build }}
+      - run: test/open.sh
+      - name: Sign it for the updater
+        env:
+          SLOP_MAKER_RELEASE_KEY: ${{ secrets.SLOP_MAKER_RELEASE_KEY }}
+        run: |
+          "$RUNNER_TEMP/signer.exe" sign-update ${{ matrix.system }} "build/${{ matrix.update }}" "$SLOP_MAKER_VERSION" "$SLOP_MAKER_BUILD" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/maker-v$SLOP_MAKER_VERSION/${{ matrix.update }}" > "build/slop-maker-${{ matrix.system }}.json"
+          cat "build/slop-maker-${{ matrix.system }}.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ matrix.system }}
+          path: |
+            maker/build/Slop-Maker-Setup.exe
+            maker/build/Slop-Maker.dmg
+            maker/build/slop-maker-mac.zip
+            maker/build/slop-maker-${{ matrix.system }}.json
+          if-no-files-found: error
+      - name: Leave no keys behind
+        if: always() && matrix.system == 'mac'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/release.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/notary.p8"
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      # The release only shows once every file is in it, so no app finds half of one.
+      - run: |
+          gh run download "$GITHUB_RUN_ID" --name release-windows --dir files
+          gh run download "$GITHUB_RUN_ID" --name release-mac --dir files
+          ls -la files
+          gh release create "maker-v$VERSION" files/* --latest --target "$GITHUB_SHA" --title "Slop Maker $VERSION" \
+            --notes "Make bigger games for Slop on your own computer, with your own ChatGPT plan. For Windows, download Slop-Maker-Setup.exe. For a Mac, download Slop-Maker.dmg. If you already have Slop Maker, it updates itself."

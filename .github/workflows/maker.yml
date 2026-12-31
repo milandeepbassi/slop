@@ -1,8 +1,10 @@
+# Builds and tests Slop Maker for Windows and Mac when a pull request changes it. What it makes is on the
+# run's page, but does not update itself: maker-release.yml makes the ones that do.
 name: Slop Maker
 on:
   pull_request:
     branches: [main]
-    paths: ['maker/**', 'server/gen/**', 'public/games/studio/**', '.github/workflows/maker.yml']
+    paths: ['maker/**', 'server/gen/**', 'public/games/studio/**', '.github/workflows/maker*.yml']
   workflow_dispatch:
 
 permissions:
@@ -12,40 +14,62 @@ concurrency:
   group: maker-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    working-directory: maker
+    shell: bash
+
 jobs:
-  windows:
-    name: Windows app
-    runs-on: windows-2025
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: maker
-        shell: bash
+  app:
+    name: ${{ matrix.name }} app
+    strategy: &systems
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Windows, runner: windows-2025, build: installer/build.sh, made: Slop-Maker-Setup.exe, program: slop-maker.exe}
+          - {name: Mac, runner: macos-latest, build: mac/build.sh, made: Slop-Maker.dmg, program: slop-maker}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - &node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm test
+      - run: cargo test --locked
       - name: Download the real Codex and ask it a question
-        run: node test/codex.mjs
-      - name: Build the installer
-        run: npm run pack
-      - name: Install it, then make and publish a game in it
+        run: cargo test --locked --test real -- --ignored
+      - name: Make, publish and update a game in the app
         run: |
-          mkdir -p "$RUNNER_TEMP/shots"
-          powershell -Command "Start-Process -Wait (Get-Item dist/Slop-Maker-Setup-*.exe).FullName -ArgumentList '/S'"
-          app="$(find "$LOCALAPPDATA/Programs" -name 'Slop Maker.exe' | head -1)"
-          SLOP_MAKER_APP="$(cygpath -w "$app")" node test/app.mjs "$RUNNER_TEMP/shots"
+          cargo build --locked --features drive
+          node test/app.mjs "target/debug/${{ matrix.program }}" "$RUNNER_TEMP/shots"
+      - name: Build what people download
+        run: ${{ matrix.build }}
+      - name: Install it, open it and remove it
+        run: test/open.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: slop-maker-windows
-          path: |
-            maker/dist/Slop-Maker-Setup-*.exe
-            ${{ runner.temp }}/shots
+          name: slop-maker-${{ matrix.name }}
+          path: maker/build/${{ matrix.made }}
           if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.name }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+
+  update:
+    name: ${{ matrix.name }} updates itself
+    strategy: *systems
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *node
+      - run: test/update.sh

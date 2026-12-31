@@ -1,0 +1,151 @@
+//! Builds whole games with Slop's own rules, through the real Codex client and a stand-in for Codex
+//! (`test/fake-codex.mjs`, which needs Node.js).
+use serde_json::{Value, json};
+use slop_maker::{
+    codex::{Account, Codex},
+    games::{Game, Games, Held},
+    making::{Kit, Note, Question, Tested, build},
+    tools::Tool,
+    util::{Fault, Stop, test_folder},
+};
+use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}};
+
+fn codex() -> Codex {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/test/fake-codex.mjs");
+    Codex::new(Tool { program: "node".into(), before: vec![script.into()] }, std::env::temp_dir())
+}
+
+type Ask = Box<dyn Fn(usize, &Bench, &Question, &Stop) -> Result<Value, Fault>>;
+type Play = Box<dyn Fn(usize) -> Tested>;
+
+struct Bench {
+    codex: Codex,
+    games: Games,
+    game: Held,
+    asked: Mutex<Vec<Question>>,
+    played: AtomicUsize,
+    ask: Ask,
+    play: Play,
+}
+
+fn good(_: usize) -> Tested {
+    Tested { score: 3, report: "No errors.".into(), shots: vec!["a.jpg".into()] }
+}
+
+impl Bench {
+    fn new(size: &str) -> Self {
+        Self {
+            codex: codex(), games: Games::new(test_folder()), game: Arc::new(Mutex::new(Game::new("a tarot reading", size))), asked: Mutex::default(), played: AtomicUsize::new(0),
+            ask: Box::new(|_, bench, question, stop| bench.codex.ask(question, &|_| {}, stop)), play: Box::new(good),
+        }
+    }
+    fn build(&self) -> Game {
+        self.build_until(&Stop::default())
+    }
+    fn build_until(&self, stop: &Stop) -> Game {
+        build(&self.game, self, stop).unwrap();
+        self.game.lock().unwrap().clone()
+    }
+    fn wish(&self, text: &str) {
+        self.game.lock().unwrap().requests.push(text.into());
+    }
+}
+
+impl Kit for Bench {
+    fn ask(&self, question: &Question, stop: &Stop) -> Result<Value, Fault> {
+        let count = { let mut asked = self.asked.lock().unwrap(); asked.push(question.clone()); asked.len() };
+        (self.ask)(count, self, question, stop)
+    }
+    fn play(&self, _: &Value, _: &Stop) -> Result<Tested, Fault> {
+        Ok((self.play)(self.played.fetch_add(1, Ordering::SeqCst) + 1))
+    }
+    fn change(&self, change: &mut dyn FnMut(&mut Game)) -> Result<(), Fault> {
+        self.games.change(&self.game, change)
+    }
+    fn note(&self, _: Note) {}
+}
+
+fn names(game: &Game) -> Vec<&str> {
+    game.versions.iter().map(|v| v.name.as_str()).collect()
+}
+
+#[test]
+fn a_big_game_is_planned_built_in_steps_and_polished_and_a_bad_step_is_thrown_away() {
+    let bench = Bench::new("big");
+    let game = bench.build();
+    assert_eq!(game.state, "ready", "{:?}", game.problem);
+    assert_eq!(names(&game), ["First version", "A darker sky", "Warmer cards", "Playing it and polishing", "Final polish"]);
+    let last = game.latest().unwrap();
+    let code = last.source["code"].as_str().unwrap();
+    assert!(code.contains("#07041a") && code.contains("#ffe2b0") && !code.contains("nowhere") && !code.contains("sparkle"));
+    assert!(last.recipe["code"].as_str().unwrap().contains("$slopTick"), "what is played has its loops held");
+    assert_eq!(game.log.iter().filter(|l| l.kind == "skipped").count(), 1);
+    let asked = bench.asked.lock().unwrap();
+    // Later steps see the pictures of the version they start from.
+    assert_eq!(asked.last().unwrap().images, [std::path::PathBuf::from("a.jpg")]);
+    assert!(asked.iter().all(|q| !q.instructions.contains("{most}") && q.instructions.ends_with("ask no questions.")));
+}
+
+#[test]
+fn a_request_goes_before_the_rest_of_the_plan_and_a_finished_game_takes_more() {
+    let bench = Bench::new("big");
+    bench.wish("a gold table");
+    let game = bench.build();
+    assert_eq!(names(&game)[1], "a gold table");
+    let before = game.versions.len();
+    bench.wish("something small");
+    let mut game = bench.build();
+    assert_eq!((game.versions.len(), game.requests.len()), (before + 1, 0));
+    game.go_back();
+    assert_eq!(game.versions.len(), before);
+}
+
+#[test]
+fn a_limit_pauses_the_game_and_continuing_picks_up_where_it_stopped() {
+    let mut bench = Bench::new("big");
+    bench.ask = Box::new(|count, bench, question, stop| if count == 4 { Err(Fault::new("LIMIT", "Limit reached")) } else { bench.codex.ask(question, &|_| {}, stop) });
+    let game = bench.build();
+    assert_eq!((game.state.as_str(), game.problem.unwrap().code.as_str(), game.versions.len()), ("paused", "LIMIT", 1));
+    // As it is after a restart.
+    bench.game = Arc::new(Mutex::new(bench.games.all().remove(0)));
+    let game = bench.build();
+    assert_eq!((game.state.as_str(), &names(&game)[..2]), ("ready", &["First version", "A darker sky"][..]));
+}
+
+#[test]
+fn a_version_that_plays_worse_never_replaces_a_clean_one() {
+    let mut bench = Bench::new("quick");
+    bench.play = Box::new(|count| if count == 1 { good(1) } else { Tested { score: 1, report: "Error after 3 seconds".into(), shots: vec![] } });
+    let game = bench.build();
+    assert_eq!((game.state.as_str(), game.versions.len()), ("ready", 1));
+}
+
+#[test]
+fn stopping_keeps_what_is_there() {
+    let mut bench = Bench::new("big");
+    let stop = Stop::default();
+    let now = stop.clone();
+    bench.play = Box::new(move |_| { now.now(); good(1) });
+    let game = bench.build_until(&stop);
+    assert_eq!((game.state.as_str(), game.problem.is_none()), ("paused", true));
+}
+
+#[test]
+fn codex_answers_with_json_and_says_who_is_signed_in() {
+    let codex = codex();
+    assert_eq!(codex.account(), Ok(Some(Account { plan: Some("plus".into()) })));
+    let (page, done) = codex.sign_in().unwrap();
+    assert!(page.starts_with("https://auth.openai.com/"));
+    assert_eq!(done.recv().unwrap(), Ok(()));
+    let question = Question { schema: json!({ "properties": { "steps": {} } }), effort: "low", ..Default::default() };
+    assert_eq!(codex.ask(&question, &|_| {}, &Stop::default()).unwrap()["title"], "Velvet Tarot");
+    let stop = Stop::default();
+    let stopper = stop.clone();
+    assert_eq!(codex.ask(&question, &|note| if matches!(note, Note::Written(_)) { stopper.now() }, &stop).unwrap_err().code, "STOPPED");
+    assert_eq!(codex.ask(&question, &|_| {}, &stop).unwrap_err().code, "STOPPED");
+    // It starts again after it was closed.
+    codex.stop();
+    assert!(codex.account().is_ok());
+    let missing = Codex::new(Tool { program: "no-such-codex".into(), before: vec![] }, std::env::temp_dir());
+    assert_eq!(missing.account().unwrap_err().code, "GONE");
+}

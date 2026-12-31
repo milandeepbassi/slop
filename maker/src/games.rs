@@ -1,0 +1,184 @@
+//! The games on this computer. Each is a folder with one JSON file and its test pictures.
+use crate::util::{Fault, first, lock, now_millis, uuid, write_whole};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Step {
+    pub name: String,
+    pub goal: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Plan {
+    pub title: String,
+    pub pitch: String,
+    pub first: String,
+    pub steps: Vec<Step>,
+}
+
+/// A version that worked.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Version {
+    /// As the AI wrote it, which is what it goes on from and what is published.
+    pub source: Value,
+    /// As it is played.
+    pub recipe: Value,
+    /// 3 for a clean run, 1 when it skipped errors.
+    pub score: u8,
+    pub report: String,
+    pub shots: Vec<PathBuf>,
+    pub name: String,
+    pub at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Line {
+    pub kind: String,
+    pub text: String,
+    #[serde(default)]
+    pub at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Problem {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Published {
+    pub id: String,
+    pub title: String,
+    pub url: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    /// Which version it was.
+    #[serde(default)]
+    pub at: i64,
+}
+
+/// An attempt to publish whose answer never came.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Sent {
+    pub id: String,
+    pub print: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Game {
+    pub id: String,
+    pub idea: String,
+    /// "big" or "quick".
+    pub size: String,
+    pub created: i64,
+    pub plan: Option<Plan>,
+    /// How many of the plan's steps are done.
+    pub step: usize,
+    pub polished: usize,
+    /// What the person asked for and has not got yet.
+    pub requests: Vec<String>,
+    pub versions: Vec<Version>,
+    pub log: Vec<Line>,
+    /// "waiting", "working", "ready" or "paused".
+    pub state: String,
+    pub problem: Option<Problem>,
+    pub published: Option<Published>,
+    pub sent: Option<Sent>,
+}
+
+impl Game {
+    pub fn new(idea: &str, size: &str) -> Self {
+        Self { id: uuid(), idea: idea.into(), size: size.into(), created: now_millis(), state: "waiting".into(), ..Default::default() }
+    }
+    pub fn latest(&self) -> Option<&Version> {
+        self.versions.last()
+    }
+    pub fn title(&self) -> &str {
+        let made = self.latest().and_then(|v| v.source["title"].as_str());
+        made.or(self.plan.as_ref().map(|p| p.title.as_str())).unwrap_or_else(|| first(&self.idea, 40))
+    }
+    pub fn say(&mut self, kind: &str, text: impl Into<String>) {
+        self.log.push(Line { kind: kind.into(), text: text.into(), at: now_millis() });
+    }
+    pub fn go_back(&mut self) {
+        if self.versions.len() > 1 {
+            self.versions.pop();
+        }
+    }
+}
+
+/// One game, which its build and the person's clicks both change.
+pub type Held = Arc<Mutex<Game>>;
+
+pub struct Games {
+    root: PathBuf,
+}
+
+fn valid(id: &str) -> bool {
+    id.len() == 36 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
+}
+
+impl Games {
+    pub fn new(root: PathBuf) -> Self {
+        Self { root }
+    }
+
+    pub fn folder(&self, id: &str) -> Result<PathBuf, Fault> {
+        if valid(id) { Ok(self.root.join(id)) } else { Err(Fault::new("FAILED", "Unknown game")) }
+    }
+
+    /// Changes a game and saves it before anyone else can change it again.
+    pub fn change<T>(&self, game: &Held, change: impl FnOnce(&mut Game) -> T) -> Result<T, Fault> {
+        let mut game = lock(game);
+        let result = change(&mut game);
+        let text = serde_json::to_vec(&*game).map_err(std::io::Error::other)?;
+        write_whole(&self.folder(&game.id)?.join("game.json"), &text)?;
+        Ok(result)
+    }
+
+    pub fn all(&self) -> Vec<Game> {
+        let read = |dir: &Path| {
+            let mut game: Game = serde_json::from_slice(&fs::read(dir.join("game.json")).ok()?).ok()?;
+            // The app closed while it was working.
+            if game.state == "working" {
+                game.state = "paused".into();
+            }
+            Some(game)
+        };
+        fs::read_dir(&self.root).into_iter().flatten().flatten().filter(|e| e.file_name().to_str().is_some_and(valid)).filter_map(|e| read(&e.path())).collect()
+    }
+
+    pub fn remove(&self, id: &str) -> Result<(), Fault> {
+        match fs::remove_dir_all(self.folder(id)?) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn games_survive_a_restart_and_one_being_made_comes_back_paused() {
+        let dir = crate::util::test_folder();
+        let games = Games::new(dir.clone());
+        let game = Arc::new(Mutex::new(Game { state: "working".into(), ..Game::new("x", "big") }));
+        games.change(&game, |g| g.idea = "y".into()).unwrap();
+        let found = games.all();
+        assert_eq!((found.len(), found[0].idea.as_str(), found[0].state.as_str()), (1, "y", "paused"));
+        assert!(games.folder("../x").is_err());
+        games.remove(&found[0].id).unwrap();
+        assert!(games.all().is_empty());
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
