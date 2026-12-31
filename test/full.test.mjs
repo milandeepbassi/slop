@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {createArcade} from '../server/index.mjs'
-import {fullHost,kinds,sharedFiles,validPath} from '../quality/fixtures/full-host.mjs'
+import {kinds,validPath} from '../host/files.mjs'
+import {fullHost,sharedFiles} from '../quality/fixtures/full-host.mjs'
 import {uploadLimits} from '../server/gen/full.mjs'
 
 const id=n=>'ai-'+n.toString(16).padStart(24,'0')

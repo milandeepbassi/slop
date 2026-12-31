@@ -354,7 +354,8 @@ const changes={
 export function ChangeButtons({game,budget,open,className=''}) {
   const {profile}=useProfile()
   // Submitted games run on their creators' own sites, so Slop can't change them.
-  if(!['ai','seed','mix'].includes(game.source) || !budget?.prompts) return null
+  // Full games are changed in Slop Maker.
+  if(!['ai','seed','mix'].includes(game.source) || game.screens || !budget?.prompts) return null
   return <div className={'change-buttons '+className}>
     {profile && game.owner===profile.username && <button onClick={()=>open('improve')}><WandSparkles size={15}/>Improve</button>}
     <button onClick={()=>open('remix')}><GitFork size={15}/>Remix</button>
@@ -365,7 +366,7 @@ export function ChangeButtons({game,budget,open,className=''}) {
 // creator presses Improve there.
 export function FixButton({game,budget,open,error}) {
   const {profile}=useProfile()
-  if(game.source!=='ai' || !budget?.prompts || !profile || game.owner!==profile.username) return null
+  if(game.source!=='ai' || game.screens || !budget?.prompts || !profile || game.owner!==profile.username) return null
   // Ideas can't hold links or markup, and an error may look like either.
   const idea=('Fix this crash and keep everything else the same. The error was '+error.replace(/[<>&@:/\s]+/g,' ')).slice(0,240)
   return <button className="secondary" onClick={()=>open('improve',idea)}><WandSparkles size={16}/> Fix with AI</button>

@@ -4,6 +4,7 @@ import { Cover, Spinner } from './ui.jsx'
 import { api, post } from './api.js'
 import { FixButton } from './Generation.jsx'
 import { recipeFor } from './maker.js'
+import { FullSlide } from './FullGame.jsx'
 import { closeSound, gateSound, heardSound, onSound, soundOffer } from './sound.js'
 
 export const FRAME_ATTRS = {
@@ -19,7 +20,7 @@ export function toFrame(frame, action, extra) {
 
 // AI games take a route that keeps them in the feed. Reports on Slop's own
 // games never hide them.
-function CrashPanel({game,crashed,error,version,retry,skip,open,budget}) {
+export function CrashPanel({game,crashed,error,version,retry,skip,skipName='Next game',open,budget}) {
   const [report,setReport] = useState('')
   async function send() {
     setReport('sending')
@@ -38,11 +39,13 @@ function CrashPanel({game,crashed,error,version,retry,skip,open,budget}) {
       {report==='sent' ? <Check size={16}/> : <Flag size={16}/>}
       <span aria-live="polite">{{sending:'Sending…',sent:'Reported, thank you',failed:'Couldn’t send. Try again'}[report] || (crashed ? 'Report this bug' : 'Report this problem')}</span>
     </button>}
-    <button className="plain" onClick={skip}><SkipForward size={15}/> Next game</button>
+    <button className="plain" onClick={skip}><SkipForward size={15}/> {skipName}</button>
   </div>
 }
 
-export function Player({ game, slot, play, blocked, paused, muted, onEvent, activeFrame, cycle, retry, skip, unavailable, open, budget }) {
+export const Player = props => props.game.screens ? <FullSlide {...props}/> : <FramePlayer {...props}/>
+
+function FramePlayer({ game, slot, play, blocked, paused, muted, onEvent, activeFrame, cycle, retry, skip, unavailable, open, budget }) {
   const frame = useRef(null)
   const latest = useRef()
   latest.current = { onEvent, active:slot === 0, muted, blocked, paused }

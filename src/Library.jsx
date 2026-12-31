@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, Copy, Box, Users, Zap, History, Inbox, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sparkles, ThumbsUp, Trophy, X } from 'lucide-react'
+import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, Copy, Box, Users, Zap, History, Inbox, LayoutGrid, Monitor, Play, Plus, RefreshCw, Search, Shuffle, Sparkles, ThumbsUp, Trophy, X } from 'lucide-react'
 import { ProfilePanel, useProfile } from './Profile.jsx'
 import { Avatar, Cover, Dialog, Empty, FollowContext, ErrorNote, Spinner } from './ui.jsx'
 import { copyText, post, read, write } from './api.js'
@@ -9,6 +9,7 @@ import {FollowingList} from './Following.jsx'
 import {MatchList} from './Match.jsx'
 import {MakingCard} from './Generation.jsx'
 import {StatsButton} from './GameStats.jsx'
+import {onComputer} from './FullGame.jsx'
 
 export function storeReceipt(receipt, submission) {
   const others = read('receipts',[]).filter(r => r.receipt !== receipt)
@@ -114,7 +115,9 @@ function exploreOrder(games) {
   return order
 }
 
+const forComputers=g=>g.screens==='desktop'
 const collections=[
+  {name:'Made for PC',match:g=>forComputers(g) && onComputer(),icon:Monitor},
   {name:'3D',match:g=>g.render==='webgl' && !g.liteMode,icon:Box},
   {name:'2 players',match:twoPlayer,icon:Users},
   {name:'Quick play',match:g=>g.quick,icon:Zap},
@@ -231,6 +234,16 @@ const Tile = React.memo(function Tile({game:g,best,ready,move,toggle}) {
   </article>
 })
 
+// Only on computers, and only once there are such games.
+function ComputerShelf({games,move}) {
+  return <section className="pc-shelf" aria-labelledby="pc-shelf">
+    <h2 id="pc-shelf"><Monitor size={20}/>Made for your computer</h2>
+    <div>{games.map(g=><button key={g.id} data-game={g.id} aria-label={'Play '+g.title} onClick={()=>move(g.id)}>
+      <Cover game={g}/><span className="one-line"><strong>{g.title}</strong> <small>{g.creator}</small></span>
+    </button>)}</div>
+  </section>
+}
+
 export function Tiles({games,bests,move,toggle}) {
   // Keep the entire page keyboard-accessible at a stable size. Mount cover
   // art and badges only near the viewport, including on large scroll jumps.
@@ -282,6 +295,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
     }
     return genre ? matches.filter(g => inGroup(g,genre)) : matches
   },[games,matches,genre,mine,mode,recents,saved,profile])
+  const shelf = useMemo(() => explore && onComputer() ? games.filter(forComputers).sort((a,b)=>(b.playCount||0)-(a.playCount||0)).slice(0,12) : [],[explore,games])
   const pages = Math.max(1,Math.ceil(list.length / PAGE_SIZE))
   const index = Math.min(position,pages - 1)
   const visible = useMemo(() => list.slice(index * PAGE_SIZE,(index + 1) * PAGE_SIZE),[list,index])
@@ -348,6 +362,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
       {mine && mode==='following' && <FollowingList games={games} explore={()=>navigate('explore')}>{made=>
         <Tiles games={made} bests={bests} move={id=>{keep(made.find(g=>g.id===id));play(id)}} toggle={(field,entry)=>{keep(entry);toggle(field,entry)}}/>}
       </FollowingList>}
+      {!!shelf.length && !term && !genre && !index && <ComputerShelf games={shelf} move={play}/>}
       {!ownView && (explore || pages > 1) && <div className="library-tools">
         {explore && <Categories games={ordered} matches={matches} genre={genre} choose={tag => filter(term,tag)}/>}
         <div className="library-results">

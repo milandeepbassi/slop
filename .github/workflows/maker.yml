@@ -4,7 +4,7 @@ name: Slop Maker
 on:
   pull_request:
     branches: [main]
-    paths: ['maker/**', 'server/gen/**', 'public/games/studio/**', '.github/workflows/maker*.yml']
+    paths: ['maker/**', 'host/**', 'server/gen/**', 'public/games/studio/**', '.github/workflows/maker*.yml']
   workflow_dispatch:
 
 permissions:

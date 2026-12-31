@@ -7,7 +7,7 @@ import {readFileSync} from 'node:fs'
 registerHooks({load(url,context,next) {
   return url.endsWith('/kit/slop.js') ? {format:'module',shortCircuit:true,source:'export default '+JSON.stringify(readFileSync(new URL(url),'utf8'))} : next(url,context)
 }})
-export const {default:worker,kinds,validPath}=await import('../../host/worker.mjs')
+const {default:worker}=await import('../../host/worker.mjs')
 
 // A Map of files, as the arcade and as the Worker see it.
 export function sharedFiles() {

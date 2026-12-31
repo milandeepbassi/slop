@@ -27,7 +27,21 @@ A full game is a folder of files: a page, scripts, pictures, sounds and models, 
 
 With both AIs connected, the one that builds also gets a `delegate` tool. It hands a piece of work to the other one, such as a review or, from Claude to ChatGPT, making a picture. The other one has the same tools and folder, but can't delegate again. T3 Code's agents hand each other work in a similar way.
 
-Each version keeps all its files, so you can go back. **Open folder** shows the project, where you can add files of your own. The game runs without access to the internet, your files or the app. Full games can't be published to Slop yet.
+Each version keeps all its files, so you can go back. **Open folder** shows the project, where you can add files of your own. The game runs without access to the internet, your files or the app. When you publish, you choose **Desktop only** or **Phone and desktop**, and you can change that later. Desktop-only games get a shelf in Explore on computers. On a phone they show a short clip and a link to play them on a computer.
+
+### Where full games live
+
+Slop's own site doesn't take files this large, so a second Worker holds them: [`host/worker.mjs`](../host/worker.mjs), on an address of its own. It shares the site's database and bucket and has no cookies or accounts.
+
+1. The app asks Slop for a ticket for one game (`{made: id, files: true}`). It works for two hours.
+2. It sends the host the list of files, then the files the host doesn't have yet. The host checks every name, size and SHA-256.
+3. It sends Slop the title, description and choice of screens (`{made: id, full: {…}}`). Slop lists the game if the host says that all files are there and who sent them.
+
+Changing the choice later is `{screens: gameId, to: "both"}`.
+
+The host serves a game only while Slop lists that exact version, so a hidden game stops within a minute. It runs in a sandbox without an origin, and can load nothing but its own files. Limits: 50 MB and 500 files a game, 25 uploads an hour and 1 GB a day per username, and 50 GB for the whole site. New games and updates also count towards the limits below. Old versions are not deleted yet.
+
+Deploy it with `npx wrangler deploy` in `host/`. Your own arcade sets `SLOP_FULL_HOST` to its address and `SITE` in `host/wrangler.jsonc` to its own.
 
 ## What Slop accepts
 
@@ -39,6 +53,7 @@ Everything goes to `POST /api/generation`:
 | `{connect: code}` | The app | A session for that profile, for 90 days |
 | `{made: id, part, text}` | The app | Keeps one part of the code |
 | `{made: id, parts, title, …}` | The app | Checks the whole game and publishes it |
+| `{made: id, files: true}`, then `{made: id, full: {…}}` | The app | Publishes a full game, see above |
 | The same with `replaces: gameId` | The app | Publishes a new version of your own game |
 
 The server trusts nothing from the app. It checks the code again and runs it only in players' browsers, in the sandbox. Such a game is public immediately, and one report hides it until review, like any other AI game. Each username can publish five new games and 20 updates an hour. If a game's frame opens another page, the feed closes it.
