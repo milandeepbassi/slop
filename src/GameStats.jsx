@@ -30,12 +30,14 @@ function DailyPlays({days,daily}) {
     event.preventDefault()
     setPicked(Math.max(0,Math.min(last,next)))
   }
+  // Browsers also report a resting mouse when the chart appears beneath it,
+  // so only real movement picks a day.
   return <figure className="daily-plays">
     <figcaption><h3>Plays each day</h3>
       <span aria-live="polite">{shown ? <><b>{many(shown.plays,'play','plays')}</b> on {date(shown.day)}</> : most>0 && 'Best day: '+simpleNumber(most)}</span></figcaption>
     <div className="daily-bars" role="group" tabIndex={0} aria-label="Plays each day. Use the arrow keys to read each day." onKeyDown={keys}
       onPointerLeave={()=>setPicked(null)} onBlur={()=>setPicked(null)}>
-      {values.map((v,i)=><span key={v.day} data-day={v.day} className={picked===i ? 'picked' : ''} onPointerEnter={()=>setPicked(i)} onPointerDown={()=>setPicked(i)}>
+      {values.map((v,i)=><span key={v.day} data-day={v.day} className={picked===i ? 'picked' : ''} onPointerMove={e=>{if(e.movementX || e.movementY)setPicked(i)}} onPointerDown={()=>setPicked(i)}>
         <i style={{height:v.plays ? Math.max(4,v.plays/most*100)+'%' : 0}}/></span>)}
     </div>
     <div className="daily-ends" aria-hidden="true"><span>{date(days[0])}</span><span>Today</span></div>

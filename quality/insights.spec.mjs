@@ -58,6 +58,9 @@ test.describe(name,()=>{
       await expect(sheet.locator('.daily-bars i')).toHaveCount(28)
       await sheet.locator('.daily-bars').focus()
       await page.keyboard.press('End')
+      // A mouse left resting where the chart appears doesn't change the day.
+      await sheet.locator('.daily-bars span').nth(14).dispatchEvent('pointerover')
+      await sheet.locator('.daily-bars span').nth(14).dispatchEvent('pointermove')
       await expect(sheet.locator('figcaption')).toContainText('1 play on')
       await shot('all')
       await sheet.getByRole('button',{name:/River Rush Deluxe/}).click()
