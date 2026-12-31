@@ -170,4 +170,4 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name release-mac --dir files
           ls -la files
           gh release create "maker-v$VERSION" files/* --latest --target "$GITHUB_SHA" --title "Slop Maker $VERSION" \
-            --notes "Make bigger games for Slop on your own computer, with your own ChatGPT plan. For Windows, download Slop-Maker-Setup.exe. For a Mac, download Slop-Maker.dmg. If you already have Slop Maker, it updates itself."
+            --notes "Make bigger games for Slop on your own computer, with your own ChatGPT or Claude plan. For Windows, download Slop-Maker-Setup.exe. For a Mac, download Slop-Maker.dmg. If you already have Slop Maker, it updates itself."
