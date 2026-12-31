@@ -5,6 +5,7 @@ Slop is open source, under two licences. Bundled libraries and typefaces keep th
 | What | Licence |
 | --- | --- |
 | The site: the app, the server, the starter games, Slop Mix, the artwork and everything else not named below | [GNU AGPL, version 3 only](../LICENSE) |
+| [Slop Maker](slop-maker.md), everything in `maker/` | [MIT](../maker/LICENSE) |
 | What games and tools are built with, listed next | [MIT](../LICENSES/MIT.txt) |
 
 The MIT parts are:
@@ -14,6 +15,8 @@ The MIT parts are:
 - In [`server/gen/`](../server/gen): `acorn.mjs`, `craft.mjs`, `edits.mjs`, `examples.mjs`, `players.mjs`, `three-names.mjs` and `vector.mjs`, the instructions, examples and checks for AI games.
 
 `three.js` and `acorn.mjs` are other people's work, also under MIT, with their own copyright notices.
+
+Slop Maker builds the player and those checks into the app. Before building in any other file from the site, add it to this list, or the app falls under the AGPL.
 
 ## Games made for Slop
 
