@@ -9,7 +9,7 @@ Use **Make a game → Submit your own** (the **+** button on a phone) to send a 
 3. Claim a username or sign in for your creator credit. Add a title, category, a short description and an instruction for the first move. You can attach a portrait image. Confirm that you have permission to share the game.
 4. Save your private receipt. **You → Submissions** can check its status or show a review note. A submitted game stays private until approval.
 
-The player allows scripts in an opaque-origin iframe. Use assets that work in this environment and avoid relying on cookies, storage, pop-ups or navigation. Allow the intended Slop origin in your game's framing policy. The server does not import your source or take ownership of the game.
+The player allows scripts in an opaque-origin iframe. Use assets that work in this environment and avoid relying on cookies, storage, pop-ups or navigation. Allow the intended Slop origin in your game's framing policy. The server does not import your source or take ownership of the game. The helper below is under the [MIT License](licensing.md), so using it does not change your game's licence.
 
 ## See how your game does
 

@@ -1,5 +1,7 @@
 /* Slop's optional game helper. Load from the feed's own origin in a game
-   that uses taps, holds or horizontal drags. There are no network calls. */
+   that uses taps, holds or horizontal drags. There are no network calls.
+   MIT License, Copyright (c) 2026 milandeepbassi, Slop. See LICENSES/MIT.txt
+   in https://github.com/milandeepbassi/slop */
 (() => {
   'use strict'
   if (window === parent || window.SlopFeed) return
