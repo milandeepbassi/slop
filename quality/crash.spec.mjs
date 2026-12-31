@@ -71,3 +71,27 @@ test('a game that keeps failing reports the error behind it',async({page})=>{
     expect(reports[0].details).toMatch(/null.*\(line 3\)/)
   } finally {await app.close()}
 })
+
+test('a game whose frame opens another page is closed',async({page})=>{
+  const objects=new Map()
+  const app=createArcade({port:0,dataDir:':memory:',generation:{
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'60'},schedule:false,now:()=>Date.UTC(2028,0,1,8),
+    makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:tarot})})}),
+    assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
+  }})
+  const home='http://127.0.0.1:'+(await app.listen()).port,headers={origin:home}
+  const live=page.locator('.slide.live iframe:not(.waiting)'),panel=page.locator('.slide.live .player-error')
+  try {
+    await page.request.post(home+'/api/profile/claim',{headers,data:{username:'space_fox'}})
+    const {id}=await (await page.request.post(home+'/api/generation',{headers,data:{prompt:'A tarot game'}})).json()
+    await page.goto(home+'/g/'+id)
+    await expect(live).toBeVisible()
+    await expect(panel).toHaveCount(0)
+    await (await (await live.elementHandle()).contentFrame()).evaluate(()=>{location.href='about:blank'})
+    await expect(panel).toBeVisible()
+    await expect(page.locator('.slide.live iframe')).toHaveCount(0)
+    await panel.getByRole('button',{name:/again|restart|reload/i}).first().click()
+    await expect(live).toBeVisible()
+    await expect(panel).toHaveCount(0)
+  } finally {await app.close()}
+})

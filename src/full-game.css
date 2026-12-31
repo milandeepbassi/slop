@@ -1,0 +1,26 @@
+.full-slide .splash img {filter:blur(22px) brightness(.55);transform:scale(1.15)}
+.slide.full-slide .full-clip {inset:auto 0;top:calc(50% - 28.125cqw);height:56.25cqw;width:100%;pointer-events:none}
+.full-slide {container-type:inline-size}
+.full-start {position:absolute;left:16px;right:16px;top:calc(50% + 28.125cqw + 18px);display:grid;justify-items:center;gap:10px}
+.full-start p {display:flex;align-items:center;gap:7px;margin:0;font-weight:600}
+.full-game {width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#000;color:inherit;overflow:hidden}
+.full-game[open] {display:grid;grid-template-rows:auto 1fr}
+.full-game::backdrop {background:#000}
+.full-game header {display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;align-items:center;gap:12px;background:var(--base);
+  padding:calc(6px + env(safe-area-inset-top,0px)) calc(12px + env(safe-area-inset-right,0px)) 6px calc(12px + env(safe-area-inset-left,0px))}
+.full-game header > button {display:flex;align-items:center;justify-content:flex-start;gap:7px}
+.full-game header strong {text-align:center}
+.full-game header span {display:flex;justify-content:flex-end;gap:4px}
+.full-stage {position:relative;min-height:0}
+.full-stage iframe,.full-wait {position:absolute;inset:0;width:100%;height:100%;border:0}
+.full-stage iframe.waiting {opacity:0}
+.full-wait {display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;text-align:center}
+.full-wait p {max-width:46ch;margin:0;opacity:.75}
+.full-game:fullscreen header {display:none}
+.pc-shelf {margin:4px 0 26px}
+.pc-shelf h2 {display:flex;align-items:center;gap:9px;font-size:19px;margin:0 0 12px}
+.pc-shelf > div {display:grid;grid-auto-flow:column;grid-auto-columns:min(340px,42%);gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding:3px 3px 10px}
+.pc-shelf button {scroll-snap-align:start;text-align:left;padding:0;border:0;background:none;color:inherit;display:grid;gap:8px;min-width:0}
+.pc-shelf .cover {display:block;position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden}
+.pc-shelf .cover img {width:100%;height:100%;object-fit:cover}
+.pc-shelf small {opacity:.65}

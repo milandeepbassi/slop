@@ -1,0 +1,100 @@
+# Builds and tests Slop Maker for Windows and Mac when a pull request changes it. What it makes is on the
+# run's page, but does not update itself: maker-release.yml makes the ones that do.
+name: Slop Maker
+on:
+  pull_request:
+    branches: [main]
+    paths: ['maker/**', 'host/**', 'server/gen/**', 'public/games/studio/**', '.github/workflows/maker*.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maker-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: maker
+    shell: bash
+
+jobs:
+  # Says so before a release does. Nothing but this line of shell sees the key. Forks don't have it.
+  key:
+    name: Release key
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - env:
+          KEY: ${{ secrets.SLOP_MAKER_RELEASE_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "The secret SLOP_MAKER_RELEASE_KEY is not set here, so a merge would release nothing."; exit 0; }
+          key="$(printf %s "$KEY" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          kinds="$(printf %s "$key" | fold -w1 | sort -u | wc -l)"
+          [ "${#key}" -ge 40 ] && [ "$kinds" -ge 10 ] || { echo "::error::SLOP_MAKER_RELEASE_KEY must be at least 40 random characters"; exit 1; }
+          echo "SLOP_MAKER_RELEASE_KEY is set and long enough."
+
+  app:
+    name: ${{ matrix.name }} app
+    strategy: &systems
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Windows, runner: windows-2025, build: installer/build.sh, made: Slop-Maker-Setup.exe, program: slop-maker.exe}
+          - {name: Mac, runner: macos-latest, build: mac/build.sh, made: Slop-Maker.dmg, program: slop-maker}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: cargo test --locked
+      - name: Download the real Codex and ask it a question
+        run: cargo test --locked --test real -- --ignored
+      - name: Ask the real Claude Code a question
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.358
+          cargo test --locked --test claude -- --ignored
+      - name: Turn real speech into text
+        run: cargo test --locked --test voice -- --ignored
+      - name: Make, publish and update a game in the app
+        run: |
+          cargo build --locked --features drive
+          node test/app.mjs "target/debug/${{ matrix.program }}" "$RUNNER_TEMP/shots"
+      - name: Build what people download
+        run: ${{ matrix.build }}
+      - name: Install it, open it and remove it
+        run: test/open.sh
+      # The file itself, not a zip with it inside. It goes by its own name on the run's page.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          archive: false
+          path: maker/build/${{ matrix.made }}
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: pictures-${{ matrix.name }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: warn
+
+  update:
+    name: ${{ matrix.name }} updates itself
+    strategy: *systems
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *node
+      - run: test/update.sh

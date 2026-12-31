@@ -37,6 +37,8 @@ const test=base.extend({
       }
       if(path==='/api/generation'){
         if(req.method()==='GET')return send(budget)
+        // Slop looks whether the player has a computer that makes games. That asks no AI.
+        if(req.postDataJSON().orders)return send({computer:null,orders:[]},201)
         studio.requests.push(req.postDataJSON())
         if(studio.fail)return send({error:studio.fail},studio.failStatus || 429)
         await gate

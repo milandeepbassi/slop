@@ -21,7 +21,9 @@ function immutable(value) {
   }
   return value
 }
-const maxCode=26_000
+export const maxCode=26_000
+// Slop Maker builds a game in many steps on its maker's own computer, so it can be longer.
+export const maxMadeCode=60_000
 const colour=string('#rrggbb')
 export const craftSchema=immutable(record({
   view:{type:'string',enum:['3d','2d'],description:'3d, unless the player asks for a 2D, flat, pixel art or text game'},
@@ -114,11 +116,11 @@ const known={'2d':new Set(studioAPI),'3d':new Set([...studioAPI,...sceneAPI])}
 
 // Parse once, reject names that cannot resolve, and give every loop a budget
 // so a runaway loop stops the game instead of freezing the page around it.
-export function prepareCode(raw,view='2d',players=1) {
+export function prepareCode(raw,view='2d',players=1,most=maxCode) {
   if(typeof raw!=='string')fail('code')
   if(!Object.hasOwn(known,view))fail('view')
   const clean=raw.replace(/\r\n?/g,'\n').replace(/^\s*```\w*\n|\n```\s*$/g,'').trim()
-  if(!clean || clean.length>maxCode || !clean.isWellFormed())fail('length',String(clean.length))
+  if(!clean || clean.length>most || !clean.isWellFormed())fail('length',String(clean.length))
   const prefix='"use strict";\n'
   let source=clean,tree
   const read=()=>{
@@ -276,15 +278,15 @@ function tidy(data) {
     }))
   }
 }
-export function craftGame(data) {
+export function craftGame(data,most=maxCode) {
   const game=details(tidy(data))
-  return {...game,code:prepareCode(data.code,data.view,game.players)}
+  return {...game,code:prepareCode(data.code,data.view,game.players,most)}
 }
 export const isCrafted=recipe=>typeof recipe?.code==='string'
 
 // Stored code has already been prepared and is never parsed again on reads.
 export function storedCraft(data) {
-  if(typeof data?.code!=='string' || !data.code || data.code.length>maxCode*3)fail('code')
+  if(typeof data?.code!=='string' || !data.code || data.code.length>maxMadeCode*1.5)fail('code')
   return {...details(data),code:data.code}
 }
 export function describeCraft({view,players,title,description,controls,action,category,input,accent}) {

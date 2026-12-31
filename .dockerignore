@@ -31,6 +31,7 @@
 !server/accounts.mjs
 !server/matches.mjs
 !server/matches.sql
+!server/orders.mjs
 !server/profiles.mjs
 !server/profiles.sql
 !server/gen/poster-response.mjs
@@ -44,6 +45,7 @@
 !server/follows.mjs
 !server/index.mjs
 !server/insights.mjs
+!server/links.mjs
 !server/schema.sql
 !server/scores.mjs
 !server/social.mjs
@@ -58,6 +60,7 @@
 !server/gen/design.mjs
 !server/gen/edits.mjs
 !server/gen/examples.mjs
+!server/gen/full.mjs
 !server/gen/providers.mjs
 !server/gen/studio.mjs
 !server/gen/three-names.mjs

@@ -3,11 +3,12 @@ import { createBudget } from './budget.mjs'
 import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
 import { changeBrief, houseIdea, pictureInstructions, playerBrief, playerPicture, playerText } from './player-idea.mjs'
-import { changeInstructions, craftGame, newGame, craftSchema, describeCraft, isCrafted, newGameInstructions, sourceCode, storedCraft } from './craft.mjs'
+import { changeInstructions, craftGame, maxCode, maxMadeCode, newGame, craftSchema, describeCraft, isCrafted, newGameInstructions, sourceCode, storedCraft } from './craft.mjs'
 import { changedGame, correctRequest, editInstructions, editSchema, repairRequest, reviewRequest } from './edits.mjs'
 import { workStore } from './work.mjs'
+import { fullStore } from './full.mjs'
 import { mixGame } from '../../mix/index.mjs'
-import { ApiError, generatedMetadata, generatedRecord, isGeneratedId, titleKey } from '../validation.mjs'
+import { ApiError, fullHost, generatedMetadata, generatedRecord, isGeneratedId, titleKey } from '../validation.mjs'
 
 const fileKey = id => 'games/'+id+'/v1/game.json'
 // Hosts read at most 16 KB per stored file, so a longer game spans several.
@@ -18,6 +19,9 @@ const gameId = /^ai-[a-f0-9]{24}$/
 const claimedKey = id => 'games/'+id+'/v1/reviewed.json'
 const rejectedKey = id => 'games/'+id+'/v1/rejected.json'
 const partBytes = 15_000
+// Parts of a game that is on its way from Slop Maker.
+const uploadKey = (id,n) => 'games/'+id+'/v1/upload-'+n+'.json'
+const maxUploads = 10
 const maxParts = 6
 const encoder = new TextEncoder()
 const unavailable = () => new ApiError(404,'NOT_FOUND','Game unavailable.')
@@ -28,6 +32,8 @@ const dayMs = 24*3600_000
 // For each player. A remix is a new game, and an improvement is an edit.
 const gamesHourly = 5
 const editsHourly = 15
+// Games and new versions from Slop Maker. They cost Slop no AI budget.
+const madeHourly = {maker:5,'maker-edit':20}
 const hourMs = 3600_000
 // How many games can be written at once, by everyone and by one player. Work on
 // a game that has already started gets some room of its own.
@@ -70,6 +76,7 @@ const promptLimits = {
   MONTH_LIMIT:'This month’s AI budget is used up. Try again next month.',
   ROLLOVER:'The AI budget is about to reset. Try again in a few minutes.',
   PLAYER_LIMIT:`You’ve made ${gamesHourly} new games in the last hour, which is the most for now. You can still improve the games you have.`,
+  MADE_LIMIT:'You’ve published a lot from Slop Maker in the last hour. Please try again later.',
   EDIT_LIMIT:`You’ve made ${editsHourly} edits in the last hour, which is the most for now. Please try again later.`
 }
 const promptError = code => Object.hasOwn(promptLimits,code)
@@ -278,7 +285,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=m
           await db.prepare('UPDATE reports SET resolved_at=? WHERE id=?').bind(new Date(now()).toISOString(),id).run()
           continue
         }
-        plan=repairRequest(await stored(version),error)
+        const recipe=await stored(version)
+        plan=isCrafted(recipe) && sourceCode(recipe.code).length>maxCode ? null : repairRequest(recipe,error)
         // Set it aside, so it is not read again and cannot hold up the others.
         if(!plan) {await mark(needsPerson,crashReason);continue}
         job=await prepare(plan.request)
@@ -313,9 +321,9 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=m
   const ownership=table=>`EXISTS (SELECT 1 FROM ${table} g LEFT JOIN game_owners o ON o.game_id=g.id
     WHERE g.id=? AND g.url=? AND g.status='approved' AND o.username IS ?)`
   // Votes, comments, plays, title and address all stay with the game.
-  async function replacement(target,files,recipe) {
+  async function replacement(target,files,about) {
     const {row,game}=target,table=await gamesTable()
-    const {description,controls,category,url,color}=generatedRecord({...describe(recipe),id:game.id,title:game.title,
+    const {description,controls,category,url,color}=generatedRecord({...about,id:game.id,title:game.title,
       ...(files!==game.id && {version:files}),...(game.remixOf && {remixOf:game.remixOf})})
     return {
       current:[ownership(table),game.id,row.url,game.owner ?? null],
@@ -336,14 +344,20 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=m
 
   async function changeRequest({kind,id},input,profile) {
     const brief=changeBrief(input)
-    if(kind==='remix' && !isGeneratedId(id)) {
-      const game=await listed(id),{title,category,description,controls,action}=game
+    const fromListing=game=>{
+      const {title,category,description,controls,action}=game
       return {kind,target:{game},request:{schema:craftSchema,brief,effort:'low',instructions:changeInstructions.remix,
         source:JSON.stringify({title,category,description,controls,action})}}
     }
+    if(kind==='remix' && !isGeneratedId(id))return fromListing(await listed(id))
     const target=await published(id)
     if(kind==='improve' && target.game.owner!==profile.username)throw notYours()
     const recipe=await stored(target.files)
+    // A long game from Slop Maker is too much for one request here.
+    if(isCrafted(recipe) && sourceCode(recipe.code).length>maxCode) {
+      if(kind==='remix')return fromListing(target.game)
+      throw new ApiError(409,'TOO_BIG','This game is too big to improve here. Change it in Slop Maker and publish the new version.')
+    }
     const {title,description,controls,action}=target.game
     // Older designs have no code. Their tokens still describe the whole game.
     const source=isCrafted(recipe) ? {...recipe,title,code:sourceCode(recipe.code)}
@@ -364,7 +378,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=m
       if(!target.game.version)throw new ApiError(409,'NOTHING_TO_UNDO','This is already the first version.')
       const {previous}=await readFile(fileKey(target.files))
       if(!gameId.test(previous))throw unavailable()
-      const {current,update}=await replacement(target,previous,await stored(previous))
+      const {current,update}=await replacement(target,previous,describe(await stored(previous)))
       const done=await db.prepare(update[0]+' AND '+current[0]+' AND EXISTS (SELECT 1 FROM profiles WHERE username=? AND profile_key=?) RETURNING id')
         .bind(...update.slice(1),...current.slice(1),profile.username,profile.key).first()
       if(!done)throw changed()
@@ -659,6 +673,135 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=m
     } catch {return title}
   }
 
+  // Stored files are never replaced, so a repeated request finds its own.
+  async function keep(key,body) {
+    const read=async()=>{
+      const bytes=await assets.get(key).catch(()=>null)
+      return bytes && new TextDecoder().decode(bytes)
+    }
+    const old=await read()
+    if(old===body)return
+    if(old || encoder.encode(body).length>16384)throw Error('File cannot be stored')
+    await assets.put(key,body,'application/json')
+    if(await read()!==body)throw Error('Verification failed')
+  }
+
+  /*
+   * Games from Slop Maker, which were written and tested on their maker's own
+   * computer. Their code gets the checks of any other game and runs in the
+   * same sandbox. Nothing here asks an AI, so they use no budget: the ledger
+   * records a millionth of a dollar, which is how it counts them.
+   */
+  async function receivePart(id,{part,text,...rest},profile) {
+    if(!corrections)throw promptError('DISABLED')
+    if(Object.keys(rest).length || !Number.isInteger(part) || part<0 || part>=maxUploads || typeof text!=='string' || !text)
+      throw new ApiError(400,'INVALID_INPUT','Send one part of the code.')
+    try {await keep(uploadKey(id,part),JSON.stringify({id,part,owner:profile.username,text}))}
+    catch {throw promptError('UNAVAILABLE')}
+  }
+  async function publishMade(id,{parts,replaces,...game},profile) {
+    if(!corrections)throw promptError('DISABLED')
+    if(!Number.isInteger(parts) || parts<1 || parts>maxUploads || (replaces!==undefined && !isGeneratedId(replaces)))
+      throw new ApiError(400,'INVALID_INPUT','Send one complete game.')
+    // The reply to an earlier request may have been lost.
+    if(!replaces && await store.generated(id)) {
+      if((await published(id)).game.owner!==profile.username)throw notYours()
+      return id
+    }
+    const target=replaces ? await published(replaces) : null
+    if(target && target.game.owner!==profile.username)throw notYours()
+    if(target?.files===id)return replaces
+    let code=''
+    try {
+      for(let n=0;n<parts;n++) {
+        const file=await readFile(uploadKey(id,n))
+        if(file.owner!==profile.username || typeof file.text!=='string')throw Error()
+        code+=file.text
+      }
+    } catch {throw new ApiError(409,'INCOMPLETE','Part of the game did not arrive. Please publish it again.')}
+    let recipe,files
+    try {
+      recipe=craftGame({...game,code},maxMadeCode)
+      recipe.title=target ? target.game.title : await freeTitle(recipe.title)
+      files=crafted.files(id,recipe,{made:true,...(target && {previous:target.files})})
+    } catch(error) {throw new ApiError(422,'BAD_GAME',String(error.message).slice(0,200)+(error.detail ? ' ('+String(error.detail).slice(0,100)+')' : ''))}
+    return list(id,target,describeCraft(recipe),profile,files)
+  }
+
+  // Counts a finished game from Slop Maker, stores what is left to store, and lists it.
+  async function list(id,target,about,profile,files=[]) {
+    const kind=target ? 'maker-edit' : 'maker'
+    const hold=await corrections.reserve(1,id,{username:profile.username,kind,since:now()-hourMs,limit:madeHourly[kind]})
+    if(!hold.ok)throw promptError(hold.code==='DUPLICATE' ? 'UNCONFIRMED' : hold.code==='PLAYER_LIMIT' ? 'MADE_LIMIT' : hold.code)
+    try {for(const [key,body] of files)await keep(key,JSON.stringify(body))} catch {
+      await corrections.settle(id,{success:false,actualMicros:0}).catch(()=>{})
+      throw promptError('UNAVAILABLE')
+    }
+    let done
+    try {
+      if(target) {
+        const {current,update}=await replacement(target,id,about)
+        done=await corrections.publish(id,1,{id,conflict:['NOT '+current[0],...current.slice(1)],update},profile.username)
+      } else done=await store.publishGenerated({id,...about},plan=>corrections.publish(id,1,plan,profile.username))
+    } catch {throw promptError('UNCONFIRMED')}
+    if(!done.ok)throw promptError('UNCONFIRMED')
+    if(!done.published)throw target ? changed() : promptError('FAILED')
+    return target?.game.id ?? id
+  }
+
+  // Full games are on their own host. It has the files by now, and says whose they are.
+  const fullKey=(id,name)=>'full/'+id+'/'+name
+  const full=fullStore(db,{now})
+  const fullDetails=({title,description,controls,category,accent,screens,...rest})=>{
+    if(Object.keys(rest).length || !['both','desktop'].includes(screens))throw new ApiError(400,'INVALID_INPUT','Send one complete game.')
+    return {title,description,controls,category,color:accent,screens,action:'Play',input:'point',cover:0}
+  }
+  async function fullTicket(id,profile) {
+    if(!corrections)throw promptError('DISABLED')
+    return {host:fullHost(),ticket:await full.ticket(id,profile.username)}
+  }
+  async function publishFull(id,details,replaces,profile) {
+    if(!corrections)throw promptError('DISABLED')
+    if(replaces!==undefined && !isGeneratedId(replaces))throw new ApiError(400,'INVALID_INPUT','Send one complete game.')
+    if(!replaces && await store.generated(id)) {
+      if((await published(id)).game.owner!==profile.username)throw notYours()
+      return id
+    }
+    const target=replaces ? await published(replaces) : null
+    if(target && target.game.owner!==profile.username)throw notYours()
+    if(target?.files===id)return replaces
+    if(target && !target.game.screens)throw new ApiError(409,'INVALID_INPUT','A full game can’t replace a small one.')
+    const ready=await readFile(fullKey(id,'ready.json')).catch(()=>null)
+    if(ready?.owner!==profile.username)throw new ApiError(409,'INCOMPLETE','Part of the game did not arrive. Please publish it again.')
+    const about=fullDetails(details)
+    // Says what is wrong with the words before anything is reserved.
+    generatedRecord({id,...about})
+    if(!target)about.title=await freeTitle(about.title)
+    return list(id,target,about,profile)
+  }
+  // Its maker can change their mind about phones without sending the game again.
+  async function changeScreens(id,screens,profile) {
+    if(!['both','desktop'].includes(screens))throw new ApiError(400,'INVALID_INPUT','Choose where the game works.')
+    const {row,game}=await published(id)
+    if(game.owner!==profile.username)throw notYours()
+    if(!game.screens)throw new ApiError(409,'INVALID_INPUT','Only full games have this choice.')
+    const url=row.url.replace(/#(?:full|desktop)(?=#|$)/,screens==='both' ? '#full' : '#desktop')
+    const done=await db.prepare(`UPDATE ${await gamesTable()} SET url=? WHERE id=? AND url=? AND status='approved' RETURNING id`).bind(url,id,row.url).first()
+    if(!done)throw changed()
+    return id
+  }
+  async function fullCover(id) {
+    const game=gameId.test(id) && assets && await store.generated(id)
+    if(!game?.screens)return null
+    try {
+      const version=game.version ?? id,{cover}=await readFile(fullKey(version,'ready.json'))
+      if(!Number.isInteger(cover) || cover<1 || cover>20)throw Error()
+      const parts=await Promise.all(Array.from({length:cover},(_,n)=>assets.get(fullKey(version,'cover-'+n+'.jpg'))))
+      if(parts.some(part=>!part))throw Error()
+      return Buffer.concat(parts)
+    } catch {throw unavailable()}
+  }
+
   async function reject(id,fault,draft) {
     const {fault:reason='reply',detail=''}=fault
     const code=typeof draft?.code==='string' ? draft.code.slice(0,60_000) : null
@@ -717,7 +860,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=m
       reason='publish'
       let committed
       if(improved) {
-        const {current,update}=await replacement(improved,id,accepted)
+        const {current,update}=await replacement(improved,id,describe(accepted))
         committed=await funds.publish(hold.id,actualMicros,{id,conflict:['NOT '+current[0],...current.slice(1)],update},username)
         if(committed.ok && !committed.published) return {state:'changed'}
       } else committed=await store.publishGenerated(meta,plan=>funds.publish(hold.id,actualMicros,plan,username))
@@ -766,5 +909,5 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=m
       return {recipe,version}
     } catch {throw unavailable()}
   }
-  return {status,notePlay,tick,prompt,draftFor,review,publishDraft,dropDraft,undo,recipe,crashed}
+  return {status,notePlay,tick,prompt,draftFor,review,publishDraft,dropDraft,undo,recipe,crashed,receivePart,publishMade,fullTicket,publishFull,changeScreens,fullCover}
 }

@@ -6,9 +6,10 @@ import { pipeline } from 'node:stream/promises';
 import { ApiError } from './validation.mjs';
 import { insertPreview } from './social.mjs';
 
-const appPolicy = [
+// A host for full games on this computer has no https.
+const appPolicy = () => [
   "default-src 'self'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
-  "frame-ancestors 'none'", "frame-src 'self' https:", "script-src 'self'",
+  "frame-ancestors 'none'", "frame-src 'self' https: " + (globalThis.process?.env?.SLOP_FULL_HOST ?? ''), "script-src 'self'",
   "style-src 'self' 'unsafe-inline'", "font-src 'self' data:", "img-src 'self' data: blob:",
   "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self' blob:",
 ].join('; ');
@@ -31,7 +32,7 @@ const permissions = microphone =>
 export function setHeaders(res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Content-Security-Policy', appPolicy);
+  res.setHeader('Content-Security-Policy', appPolicy());
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
   // WebKit may send Origin: null for same-origin fetches under no-referrer.
   // This policy still suppresses the referrer on all cross-origin requests.

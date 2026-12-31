@@ -1,0 +1,60 @@
+[package]
+name = "slop-maker"
+# The app's version is in the VERSION file.
+version = "0.0.0"
+edition = "2024"
+description = "Makes games for Slop on your own computer, with your own ChatGPT plan"
+license = "MIT"
+publish = false
+
+[lib]
+name = "slop_maker"
+
+[[bin]]
+name = "slop-maker"
+path = "src/main.rs"
+
+[features]
+default = ["voice"]
+# Turns speech into text. It is C++, so checking the code for another system goes without.
+voice = ["dep:whisper-rs"]
+# Lets test/app.mjs press the app's buttons. Never in a release.
+drive = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+base64 = "0.22"
+sha2 = "0.10"
+ed25519-dalek = "2"
+getrandom = "0.3"
+regex-lite = "0.1"
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+# Runs Slop's own checks (server/gen), so the app and the site never disagree about a game.
+rquickjs = { version = "0.9", features = ["loader"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+wry = "0.58"
+tao = "0.38"
+whisper-rs = { version = "0.16", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = { version = "0.17", default-features = false }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
+
+# The app is not made for Linux, but it is tested there too.
+[target.'cfg(target_os = "linux")'.dependencies]
+wry = { version = "0.58", features = ["linux-body"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.60", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Power", "Win32_System_Threading",
+  "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 2
+strip = true

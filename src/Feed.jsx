@@ -17,7 +17,7 @@ function InviteButton({open}) {
 function Details({game,best,open,toggle,budget}) {
   const steer = game.input === 'arrows'
   return <section key={game.id} className="details appear" aria-label="Now playing">
-    <div className="genre">{game.category}{game.render==='webgl' && !game.liteMode && ' · 3D'}</div>
+    <div className="genre">{game.category}{game.screens ? ' · Full game' : game.render==='webgl' && !game.liteMode && ' · 3D'}</div>
     <h1 className={game.title.length > 22 ? 'long' : ''}>{game.title}</h1>
     <Creator game={game} full/>
     <p className="game-copy">{game.description}</p>
@@ -25,7 +25,7 @@ function Details({game,best,open,toggle,budget}) {
     <Actions {...{game,toggle,open}}/>
     <ChangeButtons {...{game,budget,open}}/>
     <div className="key-guide">
-      {game.source !== 'community' ?
+      {game.source !== 'community' && !game.screens ?
         <div>{steer ? <><kbd><ArrowLeft size={14}/></kbd><kbd><ArrowRight size={14}/></kbd></> :
           game.input === 'point' ? <kbd><MousePointer2 size={14}/></kbd> : <kbd>Space</kbd>}
           <span>{game.action}</span></div> :
@@ -56,7 +56,7 @@ function Queue({list,move,previous,next,navigate}) {
   </aside>
 }
 
-export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,rankGame,rank,best,target,toggle,open,navigate,unavailable,budget,swiped,online,hydrated}) {
+export default function Feed({game,games,move,muted,changeSound,visible,blocked,recordPlay,score,rankGame,rank,best,target,toggle,open,navigate,unavailable,notify,budget,swiped,online,hydrated}) {
   const waiting = useSoundWaiting()
   const silent = muted || waiting
   const deck = useRef(null)
@@ -77,6 +77,8 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
   const [beat, setBeat] = useState(null)
   const active = useRef({})
   const external = game.source === 'community'
+  // Its controls are on its own player.
+  const full = !!game.screens
   const bridged = !external || bridgeId === game.id
   const enabled = !hidden && !blocked
   const quiet = playing && !paused && !revealed
@@ -170,7 +172,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
       else if (focusMode) focus()
       else return false
     } else if (key === 'm' && bridged) changeSound()
-    else if (key === 'p' && !external) pause(!paused)
+    else if (key === 'p' && !external && !full) pause(!paused)
     else if (key === 'f') focus()
     else if (key === 'r') restart()
     else return false
@@ -182,6 +184,7 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
       shortcut(msg.key)
       return
     }
+    if (msg.type === 'slop:closed') { setPlaying(false); return }
     if (!enabled || paused) return
     if (msg.type === 'slop:play' || msg.type === 'slop:interact') {
       recordPlay(game.id)
@@ -265,20 +268,20 @@ export default function Feed({game,games,move,muted,changeSound,visible,blocked,
       <section ref={deck} className="deck" tabIndex={-1} aria-label="Playable feed" {...gesture}>
         {frames.map(({item,slot}) => <Player key={item.id+(item.version||'')} game={item} slot={slot} cycle={cycles[item.id]||0}
           play={!slot || (item.render!=='webgl' && (seen.includes(item.id) || (slot === 1 && nextWarm && visible)))}
-          {...{muted,paused,activeFrame,unavailable,open,budget}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
+          {...{muted,changeSound,paused,activeFrame,unavailable,notify,open,budget}} blocked={!enabled} onEvent={frameEvent} retry={()=>restart(true)} skip={next}/>)}
         <div className="deck-header">
           <div className="mobile-brand"><Brand onClick={() => setRevealed(v => !v)}/>{!quiet && <Swiping online={online}/>}</div>
           {targetLabel && <button className="challenge" aria-label={targetLabel} title={targetLabel} onClick={() => open('share',beat ?? target)}>
             <Trophy size={14}/><span className="one-line">{targetLabel}</span>
           </button>}
           <div className="frame-tools">
-            {!external && <IconBtn label={paused ? 'Resume game' : 'Pause game'} onClick={() => pause(!paused)}>
+            {!external && !full && <IconBtn label={paused ? 'Resume game' : 'Pause game'} onClick={() => pause(!paused)}>
               {paused ? <Play size={17} fill="currentColor"/> : <Pause size={16} strokeWidth={3} fill="currentColor"/>}
             </IconBtn>}
-            {bridged && <IconBtn label={silent ? 'Turn sound on' : 'Mute game'} onClick={changeSound}>
+            {bridged && !full && <IconBtn label={silent ? 'Turn sound on' : 'Mute game'} onClick={changeSound}>
               {silent ? <VolumeX size={19}/> : <Volume2 size={19}/>}
             </IconBtn>}
-            <IconBtn label="Restart game" onClick={restart}><RotateCcw size={18}/></IconBtn>
+            {!full && <IconBtn label="Restart game" onClick={restart}><RotateCcw size={18}/></IconBtn>}
           </div>
           <IconBtn className="expand" label={focusMode ? 'Exit fullscreen' : 'Fullscreen'} onClick={focus}>
             {focusMode ? <Minimize size={18}/> : <Maximize size={18}/>}

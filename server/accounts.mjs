@@ -1,14 +1,16 @@
 import {profileStore} from './profiles.mjs'
+import {linkStore} from './links.mjs'
+import {orderStore} from './orders.mjs'
 import {ApiError,invalid,isGameId,isGeneratedId,text} from './validation.mjs'
 
 const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
-export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:40,draft:90,crash:20}
+export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:40,draft:90,crash:20,computer:900}
 const who=p=>p?{username:p.username}:null
 
 // A profile session is independent of the anonymous visitor cookie. In
 // particular, presenting a guest cookie never proves a creator's identity.
 export function accountSession(db,headers,secure) {
-  const profiles=profileStore(db)
+  const profiles=profileStore(db),links=linkStore(db)
   const cookie=headers||''
   let active
   const current=()=>active??=profiles.current(cookie)
@@ -34,7 +36,10 @@ export function accountSession(db,headers,secure) {
     setCookie(result.cookie)
     return [{profile:who(result.profile),...(result.code?{code:result.code}:{})},action==='claim'?201:200]
   }
-  return {route,current,requireProfile}
+  // A short code for Slop Maker, and the session it trades it for.
+  const link=async()=>links.create(await requireProfile())
+  const connect=async code=>profiles.open(await links.take(code))
+  return {route,current,requireProfile,link,connect,orders:orderStore(db)}
 }
 
 export async function requestGame(context,studio,store,body,consume,browser) {
@@ -48,7 +53,51 @@ export async function requestGame(context,studio,store,body,consume,browser) {
     await studio.crashed(input.crash,error,input.version)
     return {ok:true}
   }
+  if(Object.hasOwn(input,'connect')) {
+    if(Object.keys(input).length>1)throw invalid('Send only the code.')
+    await consume('login')
+    return context.connect(input.connect)
+  }
   const profile=await context.requireProfile()
+  if(Object.hasOwn(input,'link')) {
+    if(Object.keys(input).length>1 || input.link!==true)throw invalid('Unexpected field.')
+    await consume('login')
+    return context.link()
+  }
+  // Games started on a phone and made by Slop Maker at home.
+  const [step,...others]=Object.keys(input)
+  if(['orders','order','computer'].includes(step)) {
+    if(others.length || (step==='orders' && input.orders!==true))throw invalid('Unexpected field.')
+    await consume('computer')
+    const {orders}=context
+    return step==='orders' ? orders.look(profile.username) : step==='order' ? orders.order(profile.username,input.order) : orders.report(profile.username,input.computer)
+  }
+  // Slop Maker sends the code in parts, because hosts limit a request's size.
+  if(Object.hasOwn(input,'made')) {
+    await consume('draft')
+    const {made,...rest}=input
+    if(!isGeneratedId(made))throw invalid('Send one game.')
+    if(Object.hasOwn(rest,'part')) {
+      await studio.receivePart(made,rest,profile)
+      return {ok:true}
+    }
+    // A full game's files go to their own host, with a ticket from here.
+    if(Object.hasOwn(rest,'files')) {
+      if(Object.keys(rest).length>1 || rest.files!==true)throw invalid('Send one game.')
+      return studio.fullTicket(made,profile)
+    }
+    const {full,replaces,...other}=rest
+    if(full!==undefined && (!full || typeof full!=='object' || Object.keys(other).length))throw invalid('Send one game.')
+    const id=full ? await studio.publishFull(made,full,replaces,profile) : await studio.publishMade(made,rest,profile)
+    return {id,game:await store.getGame(id,browser())}
+  }
+  if(Object.hasOwn(input,'screens')) {
+    const {screens,to,...rest}=input
+    if(Object.keys(rest).length || !isGeneratedId(screens))throw invalid('Choose one game.')
+    await consume('draft')
+    const id=await studio.changeScreens(screens,to,profile)
+    return {id,game:await store.getGame(id,browser())}
+  }
   // A new game waits as a draft while its maker's browser tests it.
   if(Object.hasOwn(input,'drop')) {
     if(Object.keys(input).length>1 || !isGeneratedId(input.drop))throw invalid('Choose one draft.')
