@@ -463,3 +463,41 @@ test('a tested remix still credits the original',async t=>{
   await studio.publishDraft(next.id,profile)
   assert.equal(store.games().find(game=>game.id===next.id).remixOf,id)
 })
+
+// The smallest file the check accepts: a start, a frame header with the size, and an end.
+const jpeg=(width,height)=>'data:image/jpeg;base64,'+Buffer.from([0xff,0xd8,0xff,0xc0,0,11,8,height>>8,height&255,width>>8,width&255,1,1,17,0,0xff,0xd9]).toString('base64')
+test('a picture for the art style reaches the model for new games, remixes and reviews, and is never stored',async t=>{
+  const sim=simulation()
+  sim.env.SLOP_WEEKLY_USD='60'
+  sim.craft=()=>tarot3d
+  const app=createArcade({port:0,dataDir:':memory:',generation:sim})
+  t.after(()=>app.close())
+  const home='http://127.0.0.1:'+(await app.listen()).port
+  let cookie=''
+  async function request(body,status=201,path='generation'){
+    const res=await fetch(home+'/api/'+path,{method:'POST',headers:{origin:home,cookie,'content-type':'application/json'},body:JSON.stringify(body)})
+    const json=await res.json()
+    assert.equal(res.status,status,JSON.stringify(json))
+    if(path==='profile/claim')cookie=res.headers.get('set-cookie').split(';')[0]
+    return json
+  }
+  await request({username:'space_fox'},201,'profile/claim')
+  const style=jpeg(512,300),data=style.split(',')[1],test='ai-'+'a'.repeat(24)
+  for(const bad of ['','https://example.com/a.jpg',7,null,style.replace('jpeg','png'),jpeg(4000,300),jpeg(8,8),style+'!',
+    'data:image/jpeg;base64,'+Buffer.from('not a picture').toString('base64')])await request({prompt:idea,style:bad},400)
+  assert.equal(sim.runs,0)
+  await request({prompt:idea,style,test})
+  assert.equal(sim.last.image,data)
+  assert.ok(sim.last.instructions.startsWith(newGameInstructions) && /art style/.test(sim.last.instructions.slice(newGameInstructions.length)))
+  await request({draft:test,report:'No errors.',prompt:idea,style}).catch(()=>{})
+  assert.equal(sim.runs>1 && sim.last.image,data)
+  const {id}=await request({prompt:idea})
+  assert.equal(sim.last.image,undefined)
+  assert.equal(sim.last.instructions,newGameInstructions)
+  await request({prompt:'Bluer',improve:id,style},400)
+  const runs=sim.runs
+  await request({prompt:'Bluer',remix:id,style}).catch(()=>{})
+  assert.ok(sim.runs>runs)
+  assert.equal(sim.last.image,data)
+  for(const [key,body] of sim.objects)assert.ok(!new TextDecoder().decode(body).includes(data),key)
+})

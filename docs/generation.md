@@ -15,6 +15,8 @@ Players can describe their idea in up to 240 characters. The configured provider
 
 A 3D game draws with [three.js](../public/games/studio/three.js) in a scene that the studio frame lights, frames and scales. Its flat text and buttons sit on top. Players need WebGL 2, and the feed skips these games on devices without it. The recipe's `view` is `3d` or `2d`. Games made before 3D have none.
 
+A player can add a picture as inspiration for the art style of a new game or remix. The browser shrinks it to a JPEG of about 10 KB, at most 512 pixels a side, without its metadata. The configured provider receives it when it writes and reviews the game. Slop does not store it, log it or show it to anyone. On the default OpenAI model it adds up to about 300 input tokens, or a quarter of a cent, to each request. The reservation grows by up to $0.11, and what is not used is released.
+
 Before publishing, the server replaces unusable colours, covers and labels, which never cost a player the game. It parses the code, rejects syntax errors, unknown names and imports, and adds a limit to every loop. It cannot run the game or judge whether it is fun. While playing, the frame skips a step that throws and carries on, and stops a game that keeps failing. The code runs only in the browser, inside the [studio frame](../public/games/studio/crafted.js). That frame is sandboxed with an opaque origin. Its policy blocks `eval`, and it cannot read the page, cookies or the API. Treat a crafted game like a community game: it is public immediately, and one report hides it until review. If a player's game fails these checks, the model gets the reason and one chance to correct it, or to start again if there is nothing to correct. That second attempt has its own reservation. The reason and the rejected code are kept in storage as `games/<id>/v1/rejected.json`, without the player's words. No page serves that file. Failed attempts still cost money. Player requests pause after 24 failed attempts in a UTC day, and scheduled games after three.
 Keep personal details and sign-in codes out of prompts. Any visitor can play the published game.
 
@@ -30,7 +32,7 @@ In the app, a new game or remix takes several steps, and **My games** shows whic
 
 A draft has no page or listing. Only its maker can review or publish it, for 24 hours. The browser remembers its ID, so a reload continues the work, but never the idea. It can work on three games at once, and tests them one at a time. A test cannot judge whether a game is fun, and random play rarely wins. Each review is a paid request of its own, and the whole game counts once towards the player's hourly limit.
 
-The app sends `{prompt, test: draftId}` with a new random ID, then `{draft: id, report, prompt}` for a review and `{publish: id}` at the end. `{draft: id}` alone reads a draft again. Without `test`, a request publishes the first version directly.
+The app sends `{prompt, test: draftId}` with a new random ID, then `{draft: id, report, prompt}` for a review and `{publish: id}` at the end. `{draft: id}` alone reads a draft again. The first two also accept `style`, the picture as a JPEG data URL. Without `test`, a request publishes the first version directly.
 
 ## Improve and remix
 

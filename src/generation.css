@@ -117,3 +117,4 @@
 .mobile-meta .meta-line .change-buttons {margin:-4px 0}
 @media(max-width:350px){.mobile-meta .meta-line {gap:5px}.mobile-meta .meta-line .change-buttons svg {display:none}}
 .prompt-sheet .prompt-undo {align-self:center;gap:6px;min-height:36px;color:var(--soft)}
+.prompt-sheet .review-cover {height:auto;max-height:230px}
