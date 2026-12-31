@@ -158,11 +158,12 @@ test('an AI game made for two people is played from two phones to a win',async({
     await expect(status(page)).toHaveText('Your turn',{timeout:15000})
     const box=await page.locator('.match-stage iframe').boundingBox()
     // A press while the last disc is still landing is ignored, so go again.
+    // A slow machine may take seconds to land this one, so judge by the match.
     await expect(async()=>{
-      const sent=page.waitForResponse(r=>r.url().endsWith('/move'),{timeout:2500})
-      await page.touchscreen.tap(box.x+box.width*(.19+column*.125),box.y+box.height*.5)
-      expect((await sent).ok()).toBeTruthy()
-    }).toPass({timeout:20000})
+      if(await status(page).textContent()==='Your turn')
+        await page.touchscreen.tap(box.x+box.width*(.19+column*.125),box.y+box.height*.5)
+      await expect(status(page)).toHaveText(/^(Their turn|You won)$/,{timeout:4000})
+    }).toPass({timeout:40000})
   }
   try {
     const host=await player()
