@@ -13,6 +13,7 @@ COPY --chown=node:node index.html vite.config.mjs ./
 COPY --chown=node:node scripts/ ./scripts/
 COPY --chown=node:node mix/ ./mix/
 COPY --chown=node:node src/ ./src/
+COPY --chown=node:node server/gen/players.mjs ./server/gen/
 COPY --chown=node:node public/ ./public/
 RUN npm run build
 

@@ -1,5 +1,6 @@
 import {test,expect} from '@playwright/test'
 import {createArcade} from '../server/index.mjs'
+import {fourInARow} from './fixtures/crafted.mjs'
 
 const button=(page,name)=>page.getByRole('button',{name,exact:true})
 const status=page=>page.locator('.match-status strong')
@@ -128,6 +129,82 @@ test('searching pairs strangers, tells the first player, and counts who is here'
     await expect(status(ann)).toHaveText('Your turn')
     expect(errors).toEqual([])
   }finally{
+    for(const c of contexts)await c.close()
+    await app.close()
+  }
+})
+
+test('an AI game made for two people is played from two phones to a win',async({browser},info)=>{
+  test.setTimeout(150000)
+  const objects=new Map()
+  let clock=Date.UTC(2028,0,1,8)
+  const app=createArcade({port:0,dataDir:':memory:',generation:{
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'60'},schedule:false,now:()=>clock+=50,
+    makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data:fourInARow})})}),
+    assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
+  }})
+  const home='http://127.0.0.1:'+(await app.listen()).port
+  const contexts=[],errors=[]
+  async function player() {
+    const context=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'})
+    contexts.push(context)
+    const page=await context.newPage()
+    page.on('pageerror',e=>errors.push(e.message))
+    return page
+  }
+  const inner=page=>page.frameLocator('.match-stage iframe').locator('#status')
+  const shot=async(page,name)=>process.env.SHOTS ? page.screenshot({path:process.env.SHOTS+'/'+name+'.png'}) : info.attach(name,{body:await page.screenshot(),contentType:'image/png'})
+  async function drop(page,column) {
+    await expect(status(page)).toHaveText('Your turn',{timeout:15000})
+    const box=await page.locator('.match-stage iframe').boundingBox()
+    // A press while the last disc is still landing is ignored, so go again.
+    await expect(async()=>{
+      const sent=page.waitForResponse(r=>r.url().endsWith('/move'),{timeout:2500})
+      await page.touchscreen.tap(box.x+box.width*(.19+column*.125),box.y+box.height*.5)
+      expect((await sent).ok()).toBeTruthy()
+    }).toPass({timeout:20000})
+  }
+  try {
+    const host=await player()
+    await host.request.post(home+'/api/profile/claim',{headers:{origin:home},data:{username:'space_fox'}})
+    const made=await (await host.request.post(home+'/api/generation',{headers:{origin:home},data:{prompt:'Four in a row for two players'}})).json()
+    expect(made.game.turns).toBe(true)
+    await host.goto(home+'/g/'+made.id)
+    await expect(host.locator('.slide.live iframe:not(.waiting)')).toBeVisible()
+    await host.waitForTimeout(500)
+    await shot(host,'feed')
+    await button(host,'Play 2-player').tap()
+    await button(host,'Invite a friend').tap()
+    await expect(inner(host)).toContainText('Your turn',{timeout:15000})
+    const guest=await player()
+    await guest.goto(host.url())
+    await button(guest,'Join game').tap()
+    await expect(inner(guest)).toContainText('Waiting for the other player',{timeout:15000})
+    // The one waiting can't move for the other.
+    const box=await guest.locator('.match-stage iframe').boundingBox()
+    await guest.touchscreen.tap(box.x+box.width*.5,box.y+box.height*.5)
+    await guest.waitForTimeout(900)
+    expect((await (await guest.request.get(home+'/api/matches/'+new URL(host.url()).searchParams.get('match'))).json()).match.revision).toBe(0)
+    for(let turn=0;turn<3;turn++) {
+      await drop(host,1)
+      await drop(guest,4)
+      if(turn===1) {
+        await guest.waitForTimeout(700)
+        await shot(guest,'waiting')
+        // A reload brings back the same board.
+        await host.reload()
+        await expect(inner(host)).toContainText('Your turn',{timeout:15000})
+        await host.waitForTimeout(700)
+        await shot(host,'my turn')
+      }
+    }
+    await drop(host,1)
+    await expect(status(host)).toHaveText('You won')
+    await expect(status(guest)).toHaveText('They won',{timeout:15000})
+    await guest.waitForTimeout(700)
+    await shot(guest,'lost')
+    expect(errors).toEqual([])
+  } finally {
     for(const c of contexts)await c.close()
     await app.close()
   }

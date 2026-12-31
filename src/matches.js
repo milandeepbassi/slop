@@ -1,8 +1,9 @@
 import {read, write} from './api.js'
 
 export const matchId = /^[a-f0-9]{32}$/
-export const twoPlayer = g => g?.source==='seed' && !g.liteMode && g.turns===true &&
-  /^[a-z][a-z0-9-]{0,79}$/.test(g.id) && g.url==='/games/'+g.id+'/index.html'
+export const twoPlayer = g => g?.turns===true && !g.liteMode && (g.source==='ai'
+  ? /^ai-[a-f0-9]{24}$/.test(g.id) && g.url==='/games/studio/index.html'
+  : g.source==='seed' && /^[a-z][a-z0-9-]{0,79}$/.test(g.id) && g.url==='/games/'+g.id+'/index.html')
 export const matchPath = (gameId,id) => '/g/'+gameId+'?match='+id
 export const canMove = m => !!m?.seat && m.turn===m.seat && m.winner===null
 

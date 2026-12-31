@@ -38,6 +38,7 @@
 !server/gen/vector.mjs
 !server/gen/illustrations.mjs
 !server/gen/player-idea.mjs
+!server/gen/players.mjs
 !server/community.mjs
 !server/cover.mjs
 !server/follows.mjs

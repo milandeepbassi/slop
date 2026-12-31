@@ -1,4 +1,4 @@
-import {shooter3dCode,tarot3dCode} from '../../server/gen/examples.mjs'
+import {fourInARowCode,shooter3dCode,tarot3dCode} from '../../server/gen/examples.mjs'
 // Hand-written replies in the format the model is asked for. Tests use them
 // in place of a paid request. None of these came from a provider.
 const box=(x,y,w,h,color,angle=0)=>({shape:'box',x,y,w,h,angle,color})
@@ -130,4 +130,12 @@ export const shooter3d={
   cover:[{shape:'oval',x:50,y:30,w:60,h:26,angle:0,color:'#6b3fa8'},{shape:'triangle',x:20,y:26,w:34,h:24,angle:-100,color:'#4a2a80'},{shape:'triangle',x:80,y:26,w:34,h:24,angle:100,color:'#4a2a80'},
     {shape:'oval',x:42,y:92,w:9,h:34,angle:-10,color:'#ffd9ea'},{shape:'oval',x:58,y:92,w:9,h:34,angle:10,color:'#ffd9ea'},{shape:'oval',x:50,y:116,w:36,h:32,angle:0,color:'#ffffff'},star(22,72,14,'#ffd23f'),star(80,66,10,'#ffd23f')],
   code:shooter3dCode
+}
+
+// For two people, on one phone or two.
+export const fourInARow={
+  view:'3d',players:2,title:'Beach Four',description:'Drop discs into the frame. The first to line up four wins.',
+  controls:'Tap a column to drop your disc.',action:'Tap a column',category:'Strategy',input:'tap',background:'#4b8fd8',accent:'#ffd23e',
+  cover:[box(50,80,70,80,'#2f6fd0'),{shape:'oval',x:36,y:70,w:22,h:22,angle:0,color:'#ff5a4e'},{shape:'oval',x:64,y:90,w:22,h:22,angle:0,color:'#ffd23e'},star(50,24,12,'#ffffff')],
+  code:fourInARowCode
 }

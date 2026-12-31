@@ -1,7 +1,8 @@
 import {parse} from './acorn.mjs'
 import {vectorContext} from './vector.mjs'
 import {threeNames} from './three-names.mjs'
-import {examples} from './examples.mjs'
+import {examples,twoPlayerExample} from './examples.mjs'
+import {wantsTwo} from './players.mjs'
 
 /*
  * Crafted games. A player asks for an idea and the model writes that game as
@@ -24,6 +25,7 @@ const maxCode=26_000
 const colour=string('#rrggbb')
 export const craftSchema=immutable(record({
   view:{type:'string',enum:['3d','2d'],description:'3d, unless the player asks for a 2D, flat, pixel art or text game'},
+  players:{type:'integer',enum:[1,2],description:'2 when the idea asks for multiplayer, two players or playing against a friend. Otherwise 1'},
   title:string('Original title naming the subject of the idea, 2 to 4 words, at most 40 characters'),
   description:string('What the player does and how it ends, one or two plain sentences, at most 160 characters'),
   controls:string('Exact controls, at most 110 characters'),
@@ -69,12 +71,24 @@ S.hit(x,y,list) returns the member of list under a pointer, or null. S.ground(x,
 S.scene, S.camera and THREE (core r180 plus RoundedBoxGeometry) are there for anything else. Remove objects with removeFromParent().
 Compose a real place: ground, background scenery, and a clear focus filling the middle of the view. Look down or across it at an angle, so depth, sides and shadows show. Never aim the camera straight at a flat backdrop. Use rich colours, varied sizes and gentle idle motion. Stay under 250 meshes, and use InstancedMesh for crowds. Things the player picks, such as cards, tiles, characters or signs, are 3D objects chosen with S.hit, not a grid of flat boxes. Keep the flat layer to one or two short lines and a button, so the 3D stays visible.
 
+Two players. Only when players is 2, the same game is played by two people, either passing one phone or each on their own phone. They take turns, and only one can act at a time. Both see the whole board, so there are no hidden hands or secrets, no computer opponent, no turn timer and nothing that moves between turns.
+The host decides whose turn it is. S.turn is 1 or 2, and player 1 starts. S.endTurn() passes the turn, and S.endTurn(S.turn) gives the same player another go. Call it once per turn, when everything has stopped moving and the data is final. The host ignores input from whoever is waiting. Never keep a turn number of your own.
+S.who(player) returns a short name such as 'Player 1', 'You' or 'Opponent'. Use it for every mention of a player, as in S.who(S.turn)+' to play'. Never write Player 1, or tell people to pass the phone.
+The game object also needs save and load. save() returns the complete position as plain JSON under 5000 characters: numbers, strings, booleans, arrays and objects, never meshes. load(data) runs straight after start(), often on the other phone, and rebuilds the position and every object from data alone. Calling save() right after load(data) returns the same data. Put the last move in the data, so load can replay its final step with a short tween while the data is already final.
+Use S.rand, S.int, S.pick and S.shuffle in start, never Math.random, so both phones begin with the same layout.
+End with S.finish({winner,title,message}), where winner is 1, 2 or 0 for a draw. Every game needs a winner or a draw after a reasonable number of turns. Give no score.
+
 Quality bar: text at least 13px with strong contrast, touch targets at least 44px, nothing overlapping or cut off, feedback for every action, varied content between replays. Ignore input while an animation would break the state.
 draw runs on every frame, including in the middle of a tween or S.after, and right after a button in it returns true. When a move takes time, change the turn, the phase and the data together once it ends, or have draw check that the item exists. For example, never raise the turn number before the next card has been dealt. Real time games start gently and get harder. Show progress, score or turns when they matter.
 Write compact code, normally 8000 to 16000 characters and never above 22000. No comments. Trace one full game in your head from start to S.finish, including the frames between turns, and fix every undefined name or missing item before answering.`
 
 // For a game written from nothing. Changes to a game have its own code to follow.
 export const newGameInstructions=craftInstructions+examples
+// Ask for what the page has promised. The longer instructions are only sent
+// with an idea that needs them.
+const twoPlayerSchema=immutable({...craftSchema,properties:{...craftSchema.properties,players:{type:'integer',enum:[2]}}})
+export const newGame=idea=>wantsTwo(idea) ? {schema:twoPlayerSchema,instructions:newGameInstructions+twoPlayerExample}
+  : {schema:craftSchema,instructions:newGameInstructions}
 
 // Added to the instructions above when a player changes a published game.
 const changing=`
@@ -94,13 +108,13 @@ const globals=new Set(('S undefined NaN Infinity Math JSON Object Array Number S
   'Error TypeError RangeError Promise BigInt Intl Reflect Proxy parseInt parseFloat isNaN isFinite structuredClone Path2D console '+
   'Uint8Array Uint8ClampedArray Int8Array Uint16Array Int16Array Uint32Array Int32Array Float32Array Float64Array arguments setTimeout clearTimeout').split(' '))
 export const studioAPI=Object.freeze(('ctx w h time text box circle button inside rand int pick shuffle clamp tween after '+
-  'sound burst shake finish').split(' '))
+  'sound burst shake finish turn endTurn who').split(' '))
 export const sceneAPI=Object.freeze('scene camera mesh group sign card view sky hit ground screen'.split(' '))
 const known={'2d':new Set(studioAPI),'3d':new Set([...studioAPI,...sceneAPI])}
 
 // Parse once, reject names that cannot resolve, and give every loop a budget
 // so a runaway loop stops the game instead of freezing the page around it.
-export function prepareCode(raw,view='2d') {
+export function prepareCode(raw,view='2d',players=1) {
   if(typeof raw!=='string')fail('code')
   if(!Object.hasOwn(known,view))fail('view')
   const clean=raw.replace(/\r\n?/g,'\n').replace(/^\s*```\w*\n|\n```\s*$/g,'').trim()
@@ -127,7 +141,7 @@ export function prepareCode(raw,view='2d') {
     } else fail('no game')
     read()
   }
-  const declared=new Set(),used=new Set(),edits=[]
+  const declared=new Set(),used=new Set(),named=new Set(),edits=[]
   function bind(node) {
     if(!node)return
     if(node.type==='Identifier')declared.add(node.name)
@@ -143,6 +157,8 @@ export function prepareCode(raw,view='2d') {
       used.add(node.name)
       return
     }
+    if(type==='Property' && !node.computed)named.add(node.key.name ?? node.key.value)
+    if(type==='MemberExpression' && node.object.name==='S' && !node.computed)named.add('S.'+node.property.name)
     if(type==='ImportExpression' || type==='MetaProperty')fail('import')
     if(type==='VariableDeclarator')bind(node.id)
     if(/Function/.test(type)) {bind(node.id);node.params.forEach(bind)}
@@ -166,6 +182,7 @@ export function prepareCode(raw,view='2d') {
   }
   visit(tree)
   for(const name of used)if(!declared.has(name) && !globals.has(name) && !(view==='3d' && name==='THREE'))fail('undefined name',name)
+  if(players===2)for(const name of ['save','load','S.endTurn','S.finish'])if(!named.has(name))fail('two players',name)
   // Inserting from the end keeps earlier offsets valid. A stable sort keeps
   // the closing braces of nested single-statement loops balanced.
   let code=prefix+source
@@ -214,7 +231,7 @@ function details(data) {
   if(!Array.isArray(data.cover) || !data.cover.length || data.cover.length>cover.maxItems)fail('cover')
   const fields=cover.items.properties
   return {
-    ...(data.view && {view:data.view}),
+    ...(data.view && {view:data.view}),...(data.players===2 && {players:2}),
     title:copy(data.title,40,'Untitled Game'),
     description:copy(data.description,160,'A new game made from a player’s idea.'),
     controls:copy(data.controls,110,'Tap to play.'),
@@ -261,7 +278,7 @@ function tidy(data) {
 }
 export function craftGame(data) {
   const game=details(tidy(data))
-  return {...game,code:prepareCode(data.code,data.view)}
+  return {...game,code:prepareCode(data.code,data.view,game.players)}
 }
 export const isCrafted=recipe=>typeof recipe?.code==='string'
 
@@ -270,8 +287,8 @@ export function storedCraft(data) {
   if(typeof data?.code!=='string' || !data.code || data.code.length>maxCode*3)fail('code')
   return {...details(data),code:data.code}
 }
-export function describeCraft({view,title,description,controls,action,category,input,accent}) {
-  return {title,description,controls,action,category,input,color:accent,cover:0,...(view==='3d' && {render:'webgl'})}
+export function describeCraft({view,players,title,description,controls,action,category,input,accent}) {
+  return {title,description,controls,action,category,input,color:accent,cover:0,...(view==='3d' && {render:'webgl'}),...(players===2 && {turns:true})}
 }
 
 const blend=(color,to,part)=>'#'+[1,3,5].map(i=>{

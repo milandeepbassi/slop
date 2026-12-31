@@ -111,11 +111,23 @@ function Board({game,match,submit,pending,muted,paused}) {
   },[cycle])
   useLayoutEffect(()=>{
     setStatus('loading')
-    let active=false
+    let active=false, gone=false
     const fail=setTimeout(()=>setStatus('failed'),15000)
     function receive(e) {
       if(!frame.current || e.origin!=='null' || e.source!==frame.current.contentWindow)return
       const msg=e.data
+      // An AI game waits for its code, as it does in the feed.
+      if(msg?.type==='slop:recipe' && game.source==='ai') {
+        api('/games/'+game.id+'/recipe').then(({recipe})=>{if(!gone)toFrame(frame.current,'build',{recipe})})
+          .catch(()=>{if(!gone)setStatus('failed')})
+        return
+      }
+      if(msg?.type==='slop:failed') {
+        clearTimeout(fail)
+        active=false
+        setStatus('failed')
+        return
+      }
       if(msg && heardSound(frame.current,msg,latest.current.muted||latest.current.paused))return
       if(msg?.type==='slop:ready') {
         clearTimeout(fail)
@@ -138,12 +150,13 @@ function Board({game,match,submit,pending,muted,paused}) {
     window.addEventListener('keydown',keys)
     window.addEventListener('keyup',keys)
     return ()=>{
+      gone=true
       clearTimeout(fail)
       window.removeEventListener('message',receive)
       window.removeEventListener('keydown',keys)
       window.removeEventListener('keyup',keys)
     }
-  },[cycle,sync])
+  },[cycle,sync,game.id,game.source])
   useLayoutEffect(()=>{if(status==='ready')sync()},[match,pending,muted,paused,status,sync])
   return <>
     <iframe title={'Match · '+game.title} ref={frame} key={cycle} src={game.url+'?duel=1'} {...FRAME_ATTRS}/>
@@ -260,7 +273,7 @@ export default function Match({id,game,hydrated,back,muted,changeSound,created,a
   if(missing || !match)return <main className="match-empty">
     {loading && !missing ? <Spinner label="Opening match"/> :
       <Empty icon={Users} title={missing?'Match unavailable':'Couldn’t load the match'}
-        copy={missing?'Check the invite link. Matches expire after 14 days of inactivity.':problem}
+        copy={missing?'Check the invite link. A match ends after 14 days without a turn, or when its maker improves the game.':problem}
         action={missing?'Return to Slop':'Try again'} onAction={missing ? back : ()=>bump(n=>n+1)}/>}
     {!missing&&<button className="plain" onClick={back}>Back to the feed</button>}
   </main>

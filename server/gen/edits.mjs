@@ -96,7 +96,7 @@ export function repairRequest(recipe,error) {
       const bare=word.replace(/['-]+$/,'')
       return engineWords.has(bare) || known.has(bare) ? word : '?'
     })
-  const {view,title,description,controls}=recipe
+  const {view,players,title,description,controls}=recipe
   return {
     accept:data=>{
       if(!data?.edits?.length)fail('no repair')
@@ -105,7 +105,7 @@ export function repairRequest(recipe,error) {
     request:{schema:repairSchema,instructions:repairInstructions,effort:'low',
       brief:'The browser reported this error:\n'+JSON.stringify(words.slice(0,250))+'\nLine '+line[1]+' of the code is:\n'+
         JSON.stringify(at.trim().slice(0,200))+'\nCurrent game:',
-      source:JSON.stringify({view,title,description,controls,code})}
+      source:JSON.stringify({view,players,title,description,controls,code})}
   }
 }
 
@@ -120,10 +120,10 @@ You wrote the game in the message, but it was rejected before anyone could play 
 Correct that mistake and any other you find: broken syntax, names that were never declared, and helpers, THREE names or browser features that are not listed above. Change nothing else.
 Return only edits to the code. Each find is copied character for character, including spaces and line breaks, and is long enough to occur only once. Edits run in order, and each sees the result of those before it.`
 const faults={syntax:'The code is not valid JavaScript','no game':'The code never returns the game object','undefined name':'This name does not exist',
-  'reserved name':'A name starts with $slop','import':'Imports are not available','unknown helper':'This helper does not exist','unknown 3D name':'This name is not in the THREE build'}
+  'reserved name':'A name starts with $slop','import':'Imports are not available','unknown helper':'This helper does not exist','unknown 3D name':'This name is not in the THREE build','two players':'A game for two players needs this and does not have it'}
 export function correctRequest(draft,{fault,detail}) {
   if(!Object.hasOwn(faults,fault) || typeof draft?.code!=='string' || draft.code.length<1500)return null
-  const {view,title,description,controls,code}=draft
+  const {view,players,title,description,controls,code}=draft
   return {
     accept:data=>{
       if(!data?.edits?.length || data.edits.length>properties.edits.maxItems)fail('no correction')
@@ -131,7 +131,7 @@ export function correctRequest(draft,{fault,detail}) {
     },
     request:{schema:repairSchema,instructions:correctInstructions,effort:'low',
       brief:faults[fault]+(detail ? ': '+detail.slice(0,200) : '')+'.\nThe game:',
-      source:JSON.stringify({view,title,description,controls,code})}
+      source:JSON.stringify({view,players,title,description,controls,code})}
   }
 }
 
@@ -153,7 +153,7 @@ Return edits to the code, and the description and controls that fit the result. 
 
 // The report comes from the player's own browser. It only shapes their own game.
 export function reviewRequest(recipe,report,idea) {
-  const {view,title,description,controls}=recipe
+  const {view,players,title,description,controls}=recipe
   return {
     accept:data=>{
       if(!data?.edits?.length || data.edits.length>properties.edits.maxItems)fail('no review')
@@ -161,6 +161,6 @@ export function reviewRequest(recipe,report,idea) {
     },
     request:{schema:reviewSchema,instructions:reviewInstructions,effort:'medium',
       brief:(idea ? 'The idea:\n'+JSON.stringify(idea)+'\n' : '')+'The game and its test report:',
-      source:JSON.stringify({report,view,title,description,controls,code:sourceCode(recipe.code)})}
+      source:JSON.stringify({report,view,players,title,description,controls,code:sourceCode(recipe.code)})}
   }
 }

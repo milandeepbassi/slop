@@ -1,10 +1,11 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { ApiError, invalid } from './validation.mjs';
+import { ApiError, generatedMetadata, invalid, isGeneratedId } from './validation.mjs';
 
 export const matchMinutes = { readMatch: 180, writeMatch: 90, checkIn: 300 };
 export const matchHours = { createMatch: 48 };
-export const matchBodyBytes = 1024;
+export const matchBodyBytes = 7168;
+const moveBytes = 512, relayBytes = 6144;
 
 const lifetime = 14 * 24 * 60 * 60 * 1000;
 const route = /^\/api\/matches(?:\/([a-f0-9]{32})(?:\/(join|move))?)?$/;
@@ -56,6 +57,37 @@ function encode({ state, turn, winner }, initial = false) {
   return [json, turn, winner];
 }
 
+// AI games bring no rules of their own, because the server never runs code that
+// a model wrote. The player whose turn it is sends the new position, and the
+// server only decides who may send it, when, and how large it can be. So the
+// two players trust each other with the rules, and nothing here counts as a score.
+const relay = version => ({
+  version, bytes: relayBytes,
+  start: seed => ({ state: { version, seed, data: null }, turn: 1, winner: null }),
+  play(state, seat, move) {
+    if (!move || typeof move !== 'object' || !exact(move, 'data', 'turn', 'winner')) return null;
+    const { data, turn, winner } = move;
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+        !(winner === null ? turn === 1 || turn === 2 : turn === 0 && [0, 1, 2].includes(winner))) return null;
+    return { state: { ...state, data }, turn, winner };
+  },
+});
+// Hosts name their table of published games differently.
+const listings = new WeakMap();
+async function relays(db, ids) {
+  const wanted = [...new Set(ids.filter(isGeneratedId))];
+  if (!wanted.length) return {};
+  if (!listings.has(db)) {
+    listings.set(db, await db.prepare(`SELECT name FROM sqlite_master
+      WHERE type='table' AND name IN ('submissions','games') ORDER BY name DESC LIMIT 1`).first('name'));
+  }
+  const { results } = await db.prepare(`SELECT * FROM ${listings.get(db)}
+    WHERE status='approved' AND id IN (${wanted.map(() => '?')})`).bind(...wanted).all();
+  return Object.fromEntries(results.map(row => {
+    try { return generatedMetadata(row); } catch { return null; }
+  }).filter(game => game?.turns).map(game => [game.id, relay(game.version ?? game.id)]));
+}
+
 // Searches and the live player count. A row lasts only while its browser keeps
 // checking in. Created on first use, so a host needs no separate migration.
 const hereFor = 120_000, searchFor = 90_000;
@@ -96,6 +128,7 @@ async function checkIn({ query, db, rules, browser, ms }) {
     query(`SELECT s.game_id, s.started_ms ${openSearch} ORDER BY s.started_ms LIMIT 8`,
       me, ms - searchFor, ms - lifetime),
   ]);
+  rules = { ...rules, ...await relays(db, [...found.results, ...waiting.results].map(row => row.game_id)) };
   const joined = found.results.find(row => registered(rules, row.game_id));
   return {
     online: here.results[0].online,
@@ -170,6 +203,7 @@ export async function matchRequest({ method, path, browser, readBody, charge, db
 
   if (!id) {
     const search = body.search === true && exact(body, 'gameId', 'search');
+    rules = { ...rules, ...await relays(db, [body.gameId]) };
     if ((!search && !exact(body, 'gameId')) || !registered(rules, body.gameId)) throw invalid('Choose a game with friend turns.');
     const { gameId } = body, owner = browser();
     function open(ms) {
@@ -183,6 +217,11 @@ export async function matchRequest({ method, path, browser, readBody, charge, db
     await charge('createMatch');
     if (search) {
       await expire(now()).run();
+      // An open match from before a game was improved would never start.
+      if (rules[gameId].version) {
+        await query(`DELETE FROM matches WHERE game_id = ? AND guest_hash IS NULL
+          AND json_extract(state_json, '$.version') <> ?`, gameId, rules[gameId].version).run();
+      }
       return searchMatch({ query, db, gameId, browser: owner, now, open });
     }
     const ms = now();
@@ -198,14 +237,18 @@ export async function matchRequest({ method, path, browser, readBody, charge, db
 
   if (action === 'join' && !exact(body)) throw invalid('Send an empty object to join.');
   if (action === 'move' && (!exact(body, 'revision', 'move') || !Number.isSafeInteger(body.revision) ||
-      body.revision < 0 || !safeJSON(body.move) || Buffer.byteLength(JSON.stringify(body.move)) > 512)) {
+      body.revision < 0 || !safeJSON(body.move) || Buffer.byteLength(JSON.stringify(body.move)) > relayBytes)) {
     throw invalid('Send a revision and a valid move.');
   }
   const owner = browser(), key = player(id, owner);
   async function current() {
     const row = await query('SELECT * FROM matches WHERE id = ? AND updated_ms > ?', id, now() - lifetime).first();
+    if (row) rules = { ...rules, ...await relays(db, [row.game_id]) };
     if (!row || !registered(rules, row.game_id)) throw missing();
     const match = view(row, key);
+    // An improved game may not understand positions from before it changed.
+    const { version } = rules[row.game_id];
+    if (version && match.state.version !== version) throw missing();
     if (match.seat !== 1 || match.joined || match.winner !== null) return match;
     await prepareTables(db);
     const search = await query('SELECT 1 AS open FROM match_searches WHERE browser = ? AND match_id = ?', visitor(owner), id).first();
@@ -228,7 +271,9 @@ export async function matchRequest({ method, path, browser, readBody, charge, db
 
   if (!match.seat) throw new ApiError(403, 'NOT_PLAYER', 'Only the players can take a turn.');
   if (match.seat !== match.turn || body.revision !== match.revision) throw conflict();
-  const result = rules[match.gameId].play(match.state, match.seat, body.move);
+  const rule = rules[match.gameId];
+  if (Buffer.byteLength(JSON.stringify(body.move)) > (rule.bytes ?? moveBytes)) throw invalid('Send a valid move.');
+  const result = rule.play(match.state, match.seat, body.move);
   if (result === null) throw invalid('That move is not allowed.');
   const next = encode(result);
   const ms = now();

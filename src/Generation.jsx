@@ -1,11 +1,12 @@
 import React, {useEffect, useRef, useState} from 'react'
-import {Check, ChevronRight, GitFork, Link2, Sparkles, Play, Undo2, X, WandSparkles} from 'lucide-react'
+import {Check, ChevronRight, GitFork, Link2, Sparkles, Play, Undo2, Users, X, WandSparkles} from 'lucide-react'
 import {api, read, write} from './api.js'
 import {StyleInput} from './CoverInput.jsx'
 import {playtest} from './playtest.js'
 import {Cover, Creator, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
 import {simpleNumber} from './model.js'
+import {beyondTurns, wantsTwo} from '../server/gen/players.mjs'
 import './generation.css'
 
 const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'})
@@ -344,6 +345,24 @@ function UndoImprovement({game,generate}) {
   </button>
 }
 
+// Said before anything is made or spent, so nobody waits for a game that Slop
+// can't make yet.
+const limits={
+  together:'Both players can’t move at the same time yet, so it will be turn-based.',
+  crowd:'A match is for two people, so there’s no room for more players yet.',
+  secret:'Both players see the whole board, so nothing can stay hidden from the other one yet.'
+}
+function TwoPlayerNote({idea}) {
+  const missing=beyondTurns(idea)
+  return <div className="two-player-note" role="status" data-limited={missing.length>0}>
+    <Users size={18}/>
+    <div>{missing.length>0 && <><strong>Slop can’t make all of this yet</strong>{missing.map(name=><p key={name}>{limits[name]}</p>)}</>}
+      <strong>{missing.length ? 'What you’ll get' : 'A game for two phones'}</strong>
+      <p>Two people take turns on the same board. Once it’s made, choose Play 2-player to invite a friend or find an opponent.</p>
+    </div>
+  </div>
+}
+
 export function PromptDialog({generation,generate,close,change}) {
   const {profile,ready}=useProfile()
   const {budget,creating,error,clearError,refresh,watching}=generation
@@ -418,6 +437,7 @@ export function PromptDialog({generation,generate,close,change}) {
           <WandSparkles size={15}/>Use example</button> : <button className="text-link prompt-clear"
             onClick={()=>{edit('');input.current.focus()}}><X size={15}/>Clear</button>}
       </div>
+      {wantsTwo(idea) && <TwoPlayerNote idea={idea}/>}
       {change?.kind!=='improve' && <StyleInput value={style} change={setStyle} onBusy={setPreparing}/>}
       {change?.kind==='remix' && change.game.source!=='ai' && <p className="subtle">AI builds a new game from this one’s idea, so expect it to look different. The original stays as it is.</p>}
       <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && (style ? ', this game' : ' and this game')}{style && ' and your picture'}. {style && 'Slop doesn’t keep the picture or show it to anyone. '}{change?.kind==='improve'
@@ -426,7 +446,7 @@ export function PromptDialog({generation,generate,close,change}) {
       <p className="subtle">{hourly}</p>
       <ErrorNote message={error || unavailable}/>
       <button className="primary" disabled={!ready || !idea.trim() || preparing || !!unavailable} onClick={()=>{setAnother(false);generate(idea,change,style)}}>
-        <Sparkles size={18}/>{copy?.verb || 'Generate'}
+        <Sparkles size={18}/>{beyondTurns(idea).length ? 'Make it for two, in turns' : copy?.verb || 'Generate'}
       </button>
       {change?.kind==='improve' && change.game.version && <UndoImprovement game={change.game} generate={generate}/>}
     </div>}
