@@ -49,12 +49,13 @@ cat > "$app/Contents/Info.plist" <<PLIST
 	<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>NSMicrophoneUsageDescription</key><string>So you can speak instead of typing. Your voice is turned into text on this Mac and isn’t sent anywhere.</string>
 </dict>
 </plist>
 PLIST
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$app"
+  codesign --force --options runtime --timestamp --entitlements mac/entitlements.plist --sign "$SIGN_IDENTITY" "$app"
 else
   echo "No Developer ID given: signed ad hoc. macOS will ask before opening a downloaded copy the first time."
   codesign --force --sign - "$app"

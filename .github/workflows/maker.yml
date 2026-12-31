@@ -47,7 +47,7 @@ jobs:
           - {name: Windows, runner: windows-2025, build: installer/build.sh, made: Slop-Maker-Setup.exe, program: slop-maker.exe}
           - {name: Mac, runner: macos-latest, build: mac/build.sh, made: Slop-Maker.dmg, program: slop-maker}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - &checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -65,6 +65,8 @@ jobs:
         run: |
           npm install -g @anthropic-ai/claude-code@2.1.358
           cargo test --locked --test claude -- --ignored
+      - name: Turn real speech into text
+        run: cargo test --locked --test voice -- --ignored
       - name: Make, publish and update a game in the app
         run: |
           cargo build --locked --features drive

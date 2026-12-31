@@ -4,14 +4,19 @@ Slop Maker is a desktop app that makes games for Slop on your own computer. It u
 
 ## Use it
 
-1. Open the app. If it finds Codex on your computer, it uses that and the account it is signed in to. If not, it offers to download Codex from OpenAI and opens OpenAI's own sign-in page. For Claude, install Claude Code from Anthropic. The app finds it and starts its own sign-in.
-2. Describe a game. A **full** game is a whole project with its own pictures, sounds and files. A **big** game gets a plan, a first version, three to six building steps and two rounds of polish. A **quick** one gets a first version and one round. With both AIs connected, you choose who builds it.
-3. Play it at any time, and ask for changes in your own words. Go back a version if you don't like one.
-4. To publish, open **You** on Slop, then **Manage profile** and **Connect Slop Maker**. Type the code into the app.
+1. Open the app and connect your Slop account. **Open Slop** takes you to a code, which you type into the app. If you have no username yet, you choose one there first.
+2. Connect ChatGPT, Claude or both. If the app finds Codex on your computer, it uses that and the account it is signed in to. If not, it offers to download Codex from OpenAI and opens OpenAI's own sign-in page. For Claude, install Claude Code from Anthropic. The app finds it and starts its own sign-in.
+3. Describe a game. You can add pictures, sounds, models and other files, or speak instead of typing. The AI decides how big the game should be and which screens it suits, and says so. Tell it if you want something else.
+4. Play it at any time, and ask for changes in your own words. Go back a version if you don't like one.
+5. Press **Publish**. It goes on Slop under your username.
+
+The layout follows [T3 Code](https://github.com/pingdotgg/t3code). In the message box you choose the model and how hard it thinks, for new games and at any point in a chat. The box also shows how full the AI’s context is. When it is nearly full, the AI compacts it and goes on.
 
 Every step uses your plan. If you reach your plan's limit, the game pauses. You can continue later, or go on with the other AI. Closing the app also pauses it.
 
 ## How a game is made
+
+First the AI decides what to make ([`decide.md`](../maker/rules/decide.md)). A small idea gets a first version and one round of polish. A bigger one gets a plan, three to six building steps and two rounds. Both can be played on phones and computers. Something that needs more becomes a [full game](#full-games): a whole project with its own pictures, sounds and files. If a change you ask for doesn’t fit in a small game, it is built again as a full one, and you can go back.
 
 Each request to the AI is a new conversation with the current game in it. The reply gets the [same checks as any AI game on Slop](generation.md). The app then plays the game in a hidden window, and sends errors and two pictures of it back to the model, which has up to three tries to fix it. A version that is broken, or plays worse than the last one, is thrown away.
 
@@ -20,6 +25,10 @@ Code may be up to 60,000 characters, against 26,000 for games made on the site.
 Codex runs with a read-only sandbox, without its shell, web and browser tools, and without the MCP servers you have set up. It never asks for approval, because there is nothing to approve. The game itself runs in Slop's sandboxed studio frame, in the app as on the site.
 
 Claude Code runs as Anthropic publishes it, once for each request, without its built-in tools, your settings and your MCP servers. Signing in is `claude auth login`, on Anthropic's own page. The app never reads either AI's sign-in.
+
+## Speaking
+
+Dictation runs on your computer, with OpenAI's open Whisper model and [whisper.cpp](https://github.com/ggml-org/whisper.cpp). The app downloads the model the first time, 190 MB from Hugging Face, and checks it. What you say isn’t kept or sent anywhere. Only the text goes to the AI, when you send it.
 
 ## Full games
 
@@ -45,11 +54,11 @@ Deploy it with `npx wrangler deploy` in `host/`. Your own arcade sets `SLOP_FULL
 
 ## Start a game from your phone
 
-In the app, choose **Link** next to **Phone**. Then, on your phone, open Slop signed in to the same profile and choose **Generate**. If your computer is awake and Slop Maker is open, you can have it make the game with your own plan, in any of the three sizes. Follow it under **You**, then **My games**, and press **Publish** there when it is ready. Nobody else can play it before that. If the plan reaches its limit, the game goes on by itself when that resets.
+On your phone, open Slop signed in to the same profile and choose **Generate**. If your computer is awake and Slop Maker is open, it makes the game with your own plan, unless you choose **Let Slop make it instead**. Follow it under **You**, then **My games**, and press **Publish** there when it is ready. Nobody else can play it before that. If the plan reaches its limit, the game goes on by itself when that resets.
 
-If your computer is asleep, Slop makes the game itself, as before. To go on with such a game later, choose **Go on with a game from Slop** in the app. Publishing it updates the same game.
+If your computer is asleep, Slop makes the game itself, as before. To go on with such a game later, choose **Or go on with a game from Slop** under the message box in the app. Publishing it updates the same game.
 
-The phone and the computer never talk directly. The app asks Slop every 25 seconds (`{computer: {…}}`), says how its games are going, and hears which to make or publish. Slop keeps an order for 30 days ([`server/orders.mjs`](../server/orders.mjs)). Linking is off until you choose it, because anyone signed in to your profile can then use your plan. All they can do is ask for games: the AI's tools reach only that game's folder.
+The phone and the computer never talk directly. The app asks Slop every 25 seconds (`{computer: {…}}`), says how its games are going, and hears which to make or publish. Slop keeps an order for 30 days ([`server/orders.mjs`](../server/orders.mjs)). Anyone signed in to your profile can start games this way, which use your plan. The setup page says so, and **Settings** in the app has a switch to turn it off. All they can do is ask for games: the AI's tools reach only that game's folder.
 
 ## What Slop accepts
 
@@ -62,7 +71,7 @@ Everything goes to `POST /api/generation`:
 | `{made: id, part, text}` | The app | Keeps one part of the code |
 | `{made: id, parts, title, …}` | The app | Checks the whole game and publishes it |
 | `{made: id, files: true}`, then `{made: id, full: {…}}` | The app | Publishes a full game, see above |
-| `{orders: true}`, `{order: {id, idea, size}}` | The phone | Shows and starts games on the player's computer. Also `publish: true` and `drop: true` |
+| `{orders: true}`, `{order: {id, idea}}` | The phone | Shows and starts games on the player's computer. Also `publish: true` and `drop: true` |
 | `{computer: {id, able, take, games, gone}}` | The app | Says that it is awake and how games are going, and takes new ones |
 | The same with `replaces: gameId` | The app | Publishes a new version of your own game |
 
@@ -76,7 +85,7 @@ A released app looks for a newer release on GitHub when it opens and every six h
 
 ## Work on it
 
-You need Rust, and Node.js 24 for the tests.
+You need Rust, CMake and a C++ compiler with libclang, and Node.js 24 for the tests. `--no-default-features` leaves dictation out, and then Rust is enough.
 
 ```sh
 cd maker
@@ -84,6 +93,7 @@ cargo run
 cargo test                                        # the parts, without a window
 cargo test --test real -- --ignored               # the real Codex, with a stand-in for the model
 cargo test --test claude -- --ignored             # the real Claude Code, if it is installed
+cargo test --test voice -- --ignored              # real speech through the real model, on Windows or a Mac
 cargo build --features drive
 node test/app.mjs target/debug/slop-maker         # the whole app, with stand-ins for both AIs and a local Slop
 installer/build.sh                                # on Windows: build/Slop-Maker-Setup.exe

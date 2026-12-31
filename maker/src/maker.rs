@@ -2,10 +2,11 @@
 mod phone;
 
 use crate::{
-    ai::{Ai, Limit, Who},
+    ai::{Ai, EFFORTS, Limit, Model, Pick, Who},
     claude::Claude,
     codex::Codex,
-    games::{Game, Games, Held, Published, Version},
+    games::{Game, Games, Held, Published, Version, Wish},
+    given,
     making::{self, Hands, Kit, Note, Question, Tested},
     project::{self, Project},
     rules,
@@ -13,6 +14,7 @@ use crate::{
     system, tools,
     update::Updater,
     util::{Fault, Stop, first, lock, now_millis, uuid, write_whole},
+    voice,
 };
 use serde_json::{Value, json};
 use std::{
@@ -41,6 +43,7 @@ struct Mind {
     state: &'static str,
     plan: Option<String>,
     limits: Vec<Limit>,
+    models: Vec<Model>,
     problem: Option<String>,
     ai: Option<Arc<dyn Ai>>,
 }
@@ -66,14 +69,21 @@ pub struct Maker {
     window: Box<dyn Window>,
     pub updater: Updater,
     downloading: Stop,
+    /// What new games start with.
+    pick: Mutex<Pick>,
+    /// How much of the voice model is here while it downloads.
+    voice: Mutex<Option<f64>>,
 }
 
 fn fault(message: &str) -> Fault {
     Fault::new("FAILED", message)
 }
 
-fn words(value: &Value, most: usize) -> Result<String, Fault> {
+fn words(value: &Value, most: usize, files: bool) -> Result<String, Fault> {
     let text = value.as_str().unwrap_or("").trim();
+    if text.is_empty() && files {
+        return Ok("Use what I added.".into());
+    }
     if text.is_empty() || text.chars().count() > most {
         return Err(fault(&format!("Describe it in 1 to {most} characters.")));
     }
@@ -89,10 +99,10 @@ fn view(game: &Game) -> Value {
     let (last, out) = (game.latest(), game.published.as_ref());
     let mut seen = brief(game);
     let more = json!({
-        "idea": game.idea, "size": game.size, "lead": Who::from(&game.lead).id(), "phone": game.order.is_some(), "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
+        "idea": game.idea, "files": game.files, "size": game.size, "lead": Who::from(&game.pick.lead).id(), "model": game.pick.model, "effort": game.pick.effort, "context": game.context, "phone": game.order.is_some(), "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
         "requests": game.requests, "problem": game.problem, "unfinished": game.unfinished(), "waits": game.waits,
-        "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| if game.size == "full" { json!({ "full": format!("{}.{}", game.id, v.at) }) } else { v.recipe.clone() }),
-        "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url), "screens": out.map(|p| &p.screens),
+        "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| if !v.files.is_empty() { json!({ "full": format!("{}.{}", game.id, v.at) }) } else { v.recipe.clone() }),
+        "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url), "screens": out.map(|p| &p.screens), "meant": game.screens,
     });
     if let (Value::Object(seen), Value::Object(more)) = (&mut seen, more) {
         seen.extend(more);
@@ -103,26 +113,34 @@ fn view(game: &Game) -> Value {
 /// Building one game.
 struct Work {
     maker: Arc<Maker>,
-    lead: Who,
-    ai: Arc<dyn Ai>,
     game: Held,
     id: String,
 }
 
+impl Work {
+    fn lead(&self) -> Who {
+        Who::from(&lock(&self.game).pick.lead)
+    }
+}
+
 impl Kit for Work {
     fn ask(&self, question: &Question, hands: Option<&dyn Hands>, stop: &Stop) -> Result<Value, Fault> {
-        let answer = self.ai.ask(question, hands, &|note| self.note(note), stop);
-        self.maker.look_soon(self.lead);
+        // The person may have chosen another one since the last piece of work.
+        let pick = lock(&self.game).pick.clone();
+        let lead = Who::from(&pick.lead);
+        let ai = self.maker.ready(lead).ok_or_else(|| Fault::new("GONE", format!("{} isn’t connected.", lead.name())))?;
+        let answer = ai.ask(&Question { pick, ..question.clone() }, hands, &|note| self.note(note), stop);
+        self.maker.look_soon(lead);
         answer
     }
     fn partner(&self) -> Option<Who> {
-        let other = self.lead.other();
+        let other = self.lead().other();
         self.maker.ready(other).map(|_| other)
     }
-    fn ask_partner(&self, question: &Question, hands: &dyn Hands, stop: &Stop) -> Result<Value, Fault> {
-        let other = self.lead.other();
+    fn ask_partner(&self, other: Who, question: &Question, hands: &dyn Hands, stop: &Stop) -> Result<Value, Fault> {
         let ai = self.maker.ready(other).ok_or_else(|| Fault::new("GONE", "It isn’t connected."))?;
-        let answer = ai.ask(question, Some(hands), &|note| self.note(note), stop);
+        // Its conversation is its own, so how much that holds is not shown.
+        let answer = ai.ask(question, Some(hands), &|note| if !matches!(note, Note::Context { .. }) { self.note(note) }, stop);
         self.maker.look_soon(other);
         answer
     }
@@ -144,6 +162,13 @@ impl Kit for Work {
             Note::Written(count) => progress["written"] = count.into(),
             Note::Doing(text) => progress["doing"] = text.into(),
             Note::Testing => progress["testing"] = true.into(),
+            Note::Compacting => progress["compacting"] = true.into(),
+            Note::Compacted => return drop(self.change(&mut |g| g.say("work", "Compacted the conversation to make room"))),
+            Note::Context { used, most } => {
+                let context = (used, most.or(lock(&self.game).context.and_then(|c| c.1)));
+                lock(&self.game).context = Some(context);
+                return self.maker.window.tell(json!({ "context": { "id": self.id, "held": context } }));
+            }
         }
         self.maker.window.tell(json!({ "progress": progress }));
     }
@@ -155,13 +180,14 @@ impl Maker {
         let all = games.all().into_iter().map(|g| (g.id.clone(), Arc::new(Mutex::new(g)))).collect();
         let settings: Value = std::fs::read(data.join("settings.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
         let session = system::read_secret(&data.join("slop-session"));
+        let pick = serde_json::from_value(settings["pick"].clone()).unwrap_or_default();
         let username = settings["username"].as_str().filter(|_| session.is_some()).map(Into::into);
         // Tests have a Slop of their own.
         let site = Site::new(&std::env::var("SLOP_MAKER_SITE").unwrap_or_else(|_| SITE.into()));
         let _ = std::fs::create_dir_all(data.join("work"));
         Arc::new(Self {
             games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }), phone: Mutex::new(phone::Phone::read(&data)), asking: Mutex::default(),
-            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), downloading: Stop::default(), data,
+            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), downloading: Stop::default(), pick: Mutex::new(pick), voice: Mutex::default(), data,
         })
     }
 
@@ -170,11 +196,14 @@ impl Maker {
         games.sort_by_key(|g| std::cmp::Reverse(g["created"].as_i64()));
         let mind = |who| {
             let ai = lock(self.mind(who)).clone();
-            json!({ "state": ai.state, "plan": ai.plan, "problem": ai.problem, "limits": ai.limits.iter().map(|l| json!({ "minutes": l.minutes, "used": l.used, "resets": l.resets })).collect::<Vec<_>>() })
+            json!({ "state": ai.state, "plan": ai.plan, "problem": ai.problem, "models": ai.models, "limits": ai.limits.iter().map(|l| json!({ "minutes": l.minutes, "used": l.used, "resets": l.resets })).collect::<Vec<_>>() })
         };
         json!({
             "games": games, "username": lock(&self.person).username, "phone": self.phone_on(), "chatgpt": mind(Who::ChatGpt), "claude": mind(Who::Claude),
-            "update": lock(&self.updater.ready).as_ref().map(|u| &u.version),
+            "update": lock(&self.updater.ready).as_ref().map(|u| &u.version), "version": crate::update::VERSION,
+            // What a release is made with. Without it, the app may be tried without an account.
+            "trial": option_env!("SLOP_MAKER_BUILD").is_none(),
+            "pick": *lock(&self.pick), "voice": match *lock(&self.voice) { Some(_) => "downloading", None if voice::model(&self.data.join("voice")).is_some() => "ready", None => "missing" },
         })
     }
 
@@ -223,6 +252,11 @@ impl Maker {
         match ai.account() {
             Ok(Some(account)) => {
                 self.set_ai(who, "ready", account.plan, None);
+                let models = ai.models();
+                if !models.is_empty() {
+                    lock(self.mind(who)).models = models;
+                    self.tell_state();
+                }
                 self.look_at_limits(who);
             }
             Ok(None) => self.set_ai(who, "signed-out", None, None),
@@ -283,8 +317,10 @@ impl Maker {
     }
 
     fn start(self: &Arc<Self>, game: &Held) -> Result<(), Fault> {
-        let lead = Who::from(&lock(game).lead);
-        let ai = self.ready(lead).ok_or_else(|| fault(&format!("Connect {} first.", lead.name())))?;
+        let lead = Who::from(&lock(game).pick.lead);
+        if self.ready(lead).is_none() {
+            return Err(fault(&format!("Connect {} first.", lead.name())));
+        }
         let (id, stop) = (lock(game).id.clone(), Stop::default());
         {
             let mut running = lock(&self.running);
@@ -296,7 +332,7 @@ impl Maker {
             }
             running.insert(id.clone(), stop.clone());
         }
-        let work = Work { maker: self.clone(), lead, ai, game: game.clone(), id };
+        let work = Work { maker: self.clone(), game: game.clone(), id };
         thread::spawn(move || {
             let _awake = system::Awake::new();
             loop {
@@ -318,55 +354,121 @@ impl Maker {
             }
             let problem = lock(&work.game).problem.as_ref().map(|p| p.code.clone());
             if problem.is_some_and(|code| code == "SIGNED_OUT" || code == "GONE") {
-                work.maker.check(work.lead);
+                work.maker.check(work.lead());
             }
             work.maker.tell_state();
         });
         Ok(())
     }
 
-    fn create(self: &Arc<Self>, idea: &Value, size: &Value, lead: &Value) -> Result<Value, Fault> {
-        self.make(idea, size, Who::from(lead.as_str().unwrap_or("")), None)
+    /// The chosen AI, or the one that is there.
+    fn usual(&self) -> Pick {
+        let pick = lock(&self.pick).clone();
+        let chosen = Who::from(&pick.lead);
+        if self.ready(chosen).is_some() || self.ready(chosen.other()).is_none() {
+            return Pick { lead: chosen.id().into(), ..pick };
+        }
+        Pick { lead: chosen.other().id().into(), ..Default::default() }
     }
 
-    fn make(self: &Arc<Self>, idea: &Value, size: &Value, lead: Who, order: Option<String>) -> Result<Value, Fault> {
-        let mut game = Game::new(&words(idea, 2000)?, match size.as_str() { Some("quick") => "quick", Some("full") => "full", _ => "big" });
-        (game.lead, game.order) = (lead.id().into(), order);
+    fn make(self: &Arc<Self>, idea: &Value, files: &Value, order: Option<String>) -> Result<Value, Fault> {
+        let files = given::read(files)?;
+        let mut game = Game::new(&words(idea, 8000, !files.is_empty())?, "");
+        (game.pick, game.order) = (self.usual(), order);
+        if self.ready(Who::from(&game.pick.lead)).is_none() {
+            return Err(fault("Connect ChatGPT or Claude first."));
+        }
+        game.files = given::keep(&self.games.folder(&game.id)?, files)?;
         let (id, held) = (game.id.clone(), Arc::new(Mutex::new(game)));
         lock(&self.all).insert(id.clone(), held.clone());
         if let Err(why) = self.start(&held) {
             lock(&self.all).remove(&id);
+            let _ = self.games.remove(&id);
             return Err(why);
         }
         Ok(id.into())
     }
 
-    fn ask(self: &Arc<Self>, id: &Value, wish: &Value) -> Result<Value, Fault> {
-        let (game, wish) = (self.find(id)?, words(wish, 1000)?);
+    fn ask(self: &Arc<Self>, id: &Value, wish: &Value, files: &Value) -> Result<Value, Fault> {
+        let (game, folder) = (self.find(id)?, self.games.folder(id.as_str().unwrap_or(""))?);
+        let (mut kept, new) = (given::kept(&folder, files), given::read(files)?);
+        let text = words(wish, 8000, !new.is_empty() || !kept.is_empty())?;
+        kept.extend(given::keep(&folder, new)?);
+        let wish = Wish { text, files: kept };
         // It joins the queue. A game that is being made picks it up after this step.
         self.change(&game, |g| g.requests.push(wish))?;
         self.start(&game)?;
         Ok(view(&lock(&game)))
     }
 
-    /// Lets the other AI go on with a game.
-    fn lead(&self, id: &Value, who: &Value) -> Result<Value, Fault> {
-        let (game, who) = (self.find(id)?, Who::from(who.as_str().unwrap_or("")));
-        if lock(&self.running).contains_key(id.as_str().unwrap_or("")) {
-            return Err(fault("Stop the game first."));
-        }
+    /// Chooses the AI, its model and how hard it thinks: for one game, and for new ones from then on. A game
+    /// that is being made goes on with it at its next question.
+    fn choose(&self, id: &Value, pick: &Value) -> Result<Value, Fault> {
+        let who = Who::from(pick["lead"].as_str().unwrap_or(""));
         if self.ready(who).is_none() {
             return Err(fault(&format!("Connect {} first.", who.name())));
         }
-        self.change(&game, |g| (g.lead, g.problem, g.waits) = (who.id().into(), None, false))?;
+        let (model, effort) = (pick["model"].as_str().unwrap_or(""), pick["effort"].as_str().unwrap_or(""));
+        let known = model.is_empty() || lock(self.mind(who)).models.iter().any(|m| m.id == model);
+        if !known || !(effort.is_empty() || EFFORTS.contains(&effort)) {
+            return Err(fault("That model can’t be used now."));
+        }
+        let pick = Pick { lead: who.id().into(), model: model.into(), effort: effort.into() };
+        *lock(&self.pick) = pick.clone();
+        self.keep_settings()?;
+        self.tell_state();
+        if id.is_null() {
+            return Ok(Value::Null);
+        }
+        let game = self.find(id)?;
+        self.change(&game, |g| {
+            if g.pick.lead != pick.lead {
+                (g.problem, g.waits, g.context) = (None, false, None);
+            }
+            g.pick = pick;
+        })?;
         Ok(view(&lock(&game)))
+    }
+
+    fn keep_settings(&self) -> Result<(), Fault> {
+        let settings = json!({ "username": lock(&self.person).username, "pick": *lock(&self.pick) });
+        Ok(write_whole(&self.data.join("settings.json"), settings.to_string().as_bytes())?)
+    }
+
+    fn get_voice(&self) -> Result<(), Fault> {
+        if lock(&self.voice).replace(0.0).is_some() {
+            return Ok(());
+        }
+        self.tell_state();
+        let progress = |part: f64| {
+            let mut shown = lock(&self.voice);
+            if shown.is_some_and(|s| part - s > 0.01) {
+                *shown = Some(part);
+                self.window.tell(json!({ "voice": part }));
+            }
+        };
+        let got = voice::download(&self.data.join("voice"), &progress, &self.downloading);
+        *lock(&self.voice) = None;
+        self.tell_state();
+        got
+    }
+
+    fn hear(&self, sound: &Value) -> Result<Value, Fault> {
+        use base64::{Engine, prelude::BASE64_STANDARD};
+        let sound = BASE64_STANDARD.decode(sound.as_str().unwrap_or("")).map_err(|_| fault("The recording can’t be read."))?;
+        Ok(voice::hear(&self.data.join("voice"), &sound)?.into())
+    }
+
+    /// A picture the person added to a game.
+    pub fn given(&self, id: &str, name: &str) -> Option<Vec<u8>> {
+        given::seen(&self.games.folder(id).ok()?, name)
     }
 
     /// Takes back a request that has not been started. False when it has been.
     fn unask(&self, id: &Value, place: &Value, wish: &Value) -> Result<Value, Fault> {
         let place = place.as_u64().unwrap_or(u64::MAX) as usize;
         let taken = self.change(&self.find(id)?, |g| {
-            let there = g.requests.get(place).is_some_and(|r| Some(r.as_str()) == wish.as_str());
+            let there = g.requests.get(place).is_some_and(|r| Some(r.text.as_str()) == wish.as_str());
             if there {
                 g.requests.remove(place);
             }
@@ -395,7 +497,7 @@ impl Maker {
                 return None;
             }
             g.say("back", "Went back to an earlier version.");
-            g.latest().filter(|_| g.size == "full").map(|v| v.files.clone())
+            g.latest().filter(|v| !v.files.is_empty()).map(|v| v.files.clone())
         })?;
         if let Some(files) = files {
             Project::new(&self.games.folder(id.as_str().unwrap_or(""))?).restore(&files)?;
@@ -439,8 +541,10 @@ impl Maker {
         let (version, before, sent) = {
             let g = lock(&game);
             // A game made under another username is a new game for this one.
-            let mine = g.published.clone().filter(|p| p.username.as_ref() == Some(&username));
-            (g.latest().cloned().ok_or_else(|| fault("There is no version to publish yet."))?, mine, g.sent.clone())
+            let version = g.latest().cloned().ok_or_else(|| fault("There is no version to publish yet."))?;
+            // So is a full game that was a smaller one when it was published: Slop keeps the two apart.
+            let mine = g.published.clone().filter(|p| p.username.as_ref() == Some(&username) && p.screens.is_empty() == version.files.is_empty());
+            (version, mine, g.sent.clone())
         };
         let id = id.as_str().unwrap_or("").to_string();
         if !lock(&self.publishing).insert(id.clone()) {
@@ -489,9 +593,9 @@ impl Maker {
 
     fn connect(&self, code: &Value) -> Result<Value, Fault> {
         let (username, session) = self.site.connect(code.as_str().unwrap_or(""))?;
-        write_whole(&self.data.join("settings.json"), json!({ "username": username }).to_string().as_bytes())?;
         system::keep_secret(&self.data.join("slop-session"), &session)?;
         *lock(&self.person) = Person { username: Some(username.clone()), session: Some(session) };
+        self.keep_settings()?;
         self.tell_state();
         Ok(username.into())
     }
@@ -540,7 +644,8 @@ impl Maker {
     fn open_link(&self, kind: &Value, id: &Value) -> Result<(), Fault> {
         match kind.as_str() {
             Some("claude") => system::open("https://code.claude.com/docs/en/setup"),
-            Some("site") => system::open(&self.site.origin),
+            // Slop shows the code there.
+            Some("site") => system::open(&format!("{}/#slop-maker", self.site.origin)),
             Some("game") => {
                 let game = self.find(id)?;
                 let page = lock(&game).published.as_ref().map(|p| p.id.clone()).filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
@@ -565,9 +670,11 @@ impl Maker {
         match name {
             "state" => Ok(self.state()),
             "game" => Ok(view(&lock(&*self.find(arg(0))?))),
-            "create" => self.create(arg(0), arg(1), arg(2)),
-            "lead" => self.lead(arg(0), arg(1)),
-            "ask" => self.ask(arg(0), arg(1)),
+            "create" => self.make(arg(0), arg(1), None),
+            "choose" => self.choose(arg(0), arg(1)),
+            "getVoice" => self.get_voice().map(done),
+            "hear" => self.hear(arg(0)),
+            "ask" => self.ask(arg(0), arg(1), arg(2)),
             "resume" => self.start(&self.find(arg(0))?).map(done),
             "stop" => self.stop(arg(0)).map(done),
             "unask" => self.unask(arg(0), arg(1), arg(2)),

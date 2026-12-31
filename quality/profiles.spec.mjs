@@ -112,3 +112,20 @@ test('a signed-in player gets a code that connects Slop Maker',async({page,playw
   await button(dialog,'Done').click()
   await expect(dialog).toHaveCount(0)
 })
+
+test('Slop Maker’s link leads a new player to the code it asks for',async({page,home})=>{
+  await page.goto(home+'/#slop-maker')
+  const dialog=sheet(page)
+  await dialog.getByLabel('Username',{exact:true}).fill('Moon_Pilot')
+  await button(dialog,'Claim username').click()
+  await readCode(page)
+  await button(dialog,'I saved my code').click()
+  await expect(dialog).toHaveAccessibleName('Connect Slop Maker')
+  await expect(dialog.locator('.profile-code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  await button(dialog,'Done').click()
+  await expect(dialog).toHaveCount(0)
+  // Someone who is signed in gets it at once.
+  await page.evaluate(()=>{location.hash='slop-maker'})
+  await expect(dialog.locator('.profile-code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  expect(new URL(page.url()).hash).toBe('')
+})

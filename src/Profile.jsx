@@ -77,7 +77,7 @@ export function ProfileProvider({children}) {
     let done
     const promise=new Promise(resolve=>{done=resolve})
     gate.current={promise,resolve:done}
-    setSheet(current.current?'manage':screen)
+    setSheet(current.current && screen!=='maker'?'manage':screen)
     return promise
   },[])
   const ensureProfile=useCallback(async()=>{
@@ -85,6 +85,19 @@ export function ProfileProvider({children}) {
     if(gate.current) return gate.current.promise
     return current.current || openProfile('claim')
   },[openProfile])
+  // Slop Maker opens Slop at #slop-maker, which goes straight to the code it asks for.
+  useEffect(()=>{
+    async function connect() {
+      if(location.hash!=='#slop-maker')return
+      history.replaceState(history.state,'',location.pathname+location.search)
+      await refreshProfile()
+      if(!await ensureProfile() || gate.current)return
+      openProfile('maker')
+    }
+    connect()
+    window.addEventListener('hashchange',connect)
+    return ()=>window.removeEventListener('hashchange',connect)
+  },[refreshProfile,ensureProfile,openProfile])
   function finish(next,accepted=false) {
     const waiting=gate.current
     gate.current=null
@@ -231,8 +244,11 @@ function ProfileDialog({initial,profile,finish}){
       setBusy(false)
     }
   }
+  // Opened for the code itself.
+  useEffect(()=>{if(initial==='maker')connect()},[])
   function close() {
     if(sending.current)return
+    if(screen==='maker' && initial==='maker')return finish()
     if(screen==='code')return change('leave')
     if(screen==='leave')return change('code')
     if(['rotate','logout','maker'].includes(screen))return change('manage')
@@ -337,8 +353,10 @@ function ProfileDialog({initial,profile,finish}){
     </div>}
     {screen==='maker'&&<div className="sheet-body">
       <p className="body-copy">Slop Maker is an app for your computer that makes bigger games with your own ChatGPT or Claude plan. Type this code into it.</p>
-      <div className="profile-card"><code className="profile-code" translate="no" dir="ltr">{link}</code></div>
-      <p className="profile-warning"><ShieldAlert size={19}/>It works once, for 10 minutes, and lets the app publish as @{profile.username}. To start games on that computer from your phone, choose Link next to Phone in the app. Don’t share it. To disconnect the app later, get a new sign-in code.</p>
+      <div className="profile-card">{link ? <code className="profile-code" translate="no" dir="ltr">{link}</code> : !error && <Spinner label="Getting your code"/>}
+        {link && <button type="button" className="secondary" aria-live="polite" onClick={()=>navigator.clipboard?.writeText(link).then(()=>setShow(true),()=>{})}>{show ? <><Check size={18}/>Copied</> : <><Copy size={17}/>Copy code</>}</button>}</div>
+      <ErrorNote message={error}/>
+      <p className="profile-warning"><ShieldAlert size={19}/>It works once, for 10 minutes, and lets the app publish as @{profile.username}. You can then start games on that computer from your phone, signed in here. Don’t share it. To disconnect the app later, get a new sign-in code.</p>
       <button type="button" className="primary" onClick={()=>finish()}>Done</button>
     </div>}
     {(screen==='rotate'||screen==='logout') && <form className="sheet-body" onSubmit={submit}>

@@ -5,7 +5,7 @@ import {StyleInput} from './CoverInput.jsx'
 import {playtest} from './playtest.js'
 import {Cover, Creator, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
-import {ComputerChoice, ComputerGames, useComputer} from './Computer.jsx'
+import {ComputerNote, ComputerGames, useComputer} from './Computer.jsx'
 import {simpleNumber} from './model.js'
 import {beyondTurns, wantsTwo} from '../server/gen/players.mjs'
 import './generation.css'
@@ -406,7 +406,7 @@ export function PromptDialog({generation,generate,close,change}) {
   const mine=useComputer(!change),works=!!mine.computer?.awake && mine.computer.able
   // Their own plan is the better deal, unless they choose otherwise.
   const [chosen,setHome]=useState(null),home=!change && works && chosen!==false
-  const [size,setSize]=useState('big'),[sent,setSent]=useState(''),[sending,setSending]=useState(false),[refused,setRefused]=useState('')
+  const [sent,setSent]=useState(''),[sending,setSending]=useState(false),[refused,setRefused]=useState('')
   const mostWords=home ? 1000 : 240
   const waiting=running.length>0 && !another && !sent, job=waiting && running.length===1 ? running[0] : null
   const full=creating.length>=mostMaking
@@ -455,7 +455,7 @@ export function PromptDialog({generation,generate,close,change}) {
     setRefused('')
     const id=crypto.randomUUID()
     try {
-      await mine.send({id,idea:idea.trim(),size})
+      await mine.send({id,idea:idea.trim()})
       setSent(id)
       setIdea('')
     } catch(e) {setRefused(e.message)} finally {setSending(false)}
@@ -494,7 +494,7 @@ export function PromptDialog({generation,generate,close,change}) {
           <WandSparkles size={15}/>Use example</button> : <button className="text-link prompt-clear"
             onClick={()=>{edit('');input.current.focus()}}><X size={15}/>Clear</button>}
       </div>
-      {!change && mine.computer && <ComputerChoice computer={mine.computer} {...{home,setHome,size,setSize}}/>}
+      {!change && mine.computer && <ComputerNote computer={mine.computer} {...{home,setHome}}/>}
       {!home && wantsTwo(idea) && <TwoPlayerNote idea={idea}/>}
       {change?.kind!=='improve' && !home && <StyleInput value={style} change={setStyle} onBusy={setPreparing}/>}
       {change?.kind==='remix' && change.game.source!=='ai' && <p className="subtle">AI builds a new game from this one’s idea, so expect it to look different. The original stays as it is.</p>}

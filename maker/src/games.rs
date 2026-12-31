@@ -1,4 +1,5 @@
 //! The games on this computer. Each is a folder with one JSON file and its test pictures.
+use crate::ai::Pick;
 use crate::project;
 use crate::util::{Fault, first, lock, now_millis, uuid, write_whole};
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,20 @@ pub struct Version {
     pub at: i64,
 }
 
+/// Something the person asked for, with the names of the files they added to it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Wish {
+    pub text: String,
+    pub files: Vec<String>,
+}
+
+impl From<&str> for Wish {
+    fn from(text: &str) -> Self {
+        Self { text: text.into(), files: vec![] }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Line {
     pub kind: String,
@@ -51,6 +66,9 @@ pub struct Line {
     /// The version this work ended in, by when it was made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<i64>,
+    /// What the person added to a request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -89,19 +107,26 @@ pub struct Sent {
 pub struct Game {
     pub id: String,
     pub idea: String,
-    /// "full", "big" or "quick".
+    /// The names of the files that came with the idea.
+    pub files: Vec<String>,
+    /// "full", "big" or "quick", and empty until the AI has decided.
     pub size: String,
-    /// The AI that makes it, "chatgpt" or "claude". Older games have none, which is ChatGPT.
-    pub lead: String,
+    /// Where it is meant to be played: "desktop" or "both".
+    pub screens: String,
+    /// The AI that makes it. A `lead` of "chatgpt" or "claude".
+    #[serde(flatten)]
+    pub pick: Pick,
+    /// How much its last conversation held, and how much it could.
+    pub context: Option<(u64, Option<u64>)>,
     pub created: i64,
     pub plan: Option<Plan>,
     /// How many of the plan's steps are done.
     pub step: usize,
     pub polished: usize,
     /// What the person asked for that has not been started.
-    pub requests: Vec<String>,
+    pub requests: Vec<Wish>,
     /// The request that is being worked on.
-    pub now: Option<String>,
+    pub now: Option<Wish>,
     /// Go on without being asked once the plan's limit resets.
     pub waits: bool,
     pub versions: Vec<Version>,
@@ -127,13 +152,27 @@ impl Game {
         made.or(self.plan.as_ref().map(|p| p.title.as_str())).unwrap_or_else(|| first(&self.idea, 40))
     }
     pub fn say(&mut self, kind: &str, text: impl Into<String>) {
-        self.log.push(Line { kind: kind.into(), text: text.into(), at: now_millis(), version: None });
+        self.log.push(Line { kind: kind.into(), text: text.into(), at: now_millis(), version: None, files: vec![] });
     }
     /// Makes an earlier version the latest again.
     pub fn go_back(&mut self, at: i64) -> bool {
         let Some(place) = self.versions.iter().position(|v| v.at == at) else { return false };
         self.versions.truncate(place + 1);
+        // From before it became a full game. That game's plan is no longer its own.
+        if self.size == "full" && self.versions[place].files.is_empty() {
+            self.size = "big".into();
+            self.screens = "both".into();
+            self.step = 0;
+            self.polished = self.rounds();
+            if let Some(plan) = &mut self.plan {
+                plan.steps.clear();
+            }
+        }
         true
+    }
+    /// Whether there is a first version, of the kind of game it is now.
+    pub fn begun(&self) -> bool {
+        self.latest().is_some_and(|v| self.size != "full" || !v.files.is_empty())
     }
     pub fn rounds(&self) -> usize {
         if self.size != "quick" { 2 } else { 1 }
@@ -141,7 +180,7 @@ impl Game {
     /// Whether there is still something to do.
     pub fn unfinished(&self) -> bool {
         let steps = self.plan.as_ref().map_or(0, |p| p.steps.len());
-        self.versions.is_empty() || self.now.is_some() || !self.requests.is_empty() || self.step < steps || self.polished < self.rounds()
+        !self.begun() || self.now.is_some() || !self.requests.is_empty() || self.step < steps || self.polished < self.rounds()
     }
 }
 

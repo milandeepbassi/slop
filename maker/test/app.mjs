@@ -53,13 +53,17 @@ function screen(file) {
 const started=Date.now(),seconds=()=>Math.round((Date.now()-started)/1000)+' s'
 try {
   await api('/profile/claim',{username:'space_fox'})
-  await drive({first:true,link:(await api('/generation',{link:true})).link,pause:shots ? 3000 : 0})
+  await drive({first:true,microphone:process.platform!=='linux',link:(await api('/generation',{link:true})).link,pause:shots ? 3000 : 0})
   const [game]=await mine()
   assert.equal(game.owner,'space_fox')
   assert.match((await api('/games/'+game.id+'/recipe')).recipe.code,/'#c79232', \{ y: -0\.27/)
 
+  // It used the model that was chosen, and was given the file.
+  const asked=(await readFile(log,'utf8')).trim().split('\n').map(line=>JSON.parse(line))
+  assert.ok(asked.every(one=>one.model==='gpt-small' && one.effort==='medium'),JSON.stringify(asked.map(({model,effort})=>[model,effort])))
+  assert.match(asked[0].input[0].text,/Fox, Moon and Lamp/)
   // The model sees real pictures of the game, and none of the person's tools.
-  const last=JSON.parse((await readFile(log,'utf8')).trim().split('\n').at(-1))
+  const last=asked.at(-1)
   assert.equal(last.config['mcp_servers.mine.enabled'],false)
   const pictures=last.input.filter(item=>item.type==='localImage').map(({path})=>path)
   assert.equal(pictures.length,2)
@@ -69,7 +73,7 @@ try {
   for(const {length} of seen)assert.ok(length>8000,'An empty picture: '+length)
   console.log('Made and published after '+seconds())
 
-  await drive({first:false})
+  await drive({first:false,pause:shots ? 3000 : 0})
   const [after,...others]=await mine()
   assert.deepEqual([after.id,others.length],[game.id,0])
   assert.notEqual(after.version,game.version)
@@ -85,7 +89,7 @@ try {
       if(state==='awake' ? seen.computer?.awake && seen.computer.able : one?.state===state)return one
     } throw Error('The phone gave up waiting for: '+state)}
     await until('awake')
-    await api('/generation',{order:{id:order,idea:'A small tent of cards',size:'quick'}})
+    await api('/generation',{order:{id:order,idea:'A small tent of cards'}})
     await until('ready')
     await api('/generation',{order:{id:order,publish:true}})
     return (await until('published')).game
@@ -98,7 +102,7 @@ try {
   assert.equal(now.find(({id})=>id===made).title,'Made on Slop')
   console.log('A phone started and published a game, after '+seconds())
   // Claude builds a full game in a folder with the app's tools, tries it out, and gets a picture from ChatGPT.
-  await drive({full:true,lead:'claude',expect:['Asked ChatGPT: Make a picture','Made a picture','ChatGPT answered'],pause:shots ? 3000 : 0})
+  await drive({full:true,model:['Claude','Haiku 9'],expect:['Asked ChatGPT: Make a picture','Made a picture','ChatGPT answered'],pause:shots ? 3000 : 0})
   const saved=join(folder,'data','games'),full=(await Promise.all((await readdir(saved)).map(async id=>({id,...JSON.parse(await readFile(join(saved,id,'game.json'),'utf8'))})))).find(one=>one.size==='full')
   assert.deepEqual(full.versions.map(version=>version.score),[3,3,3,3,3],JSON.stringify(full.versions.map(version=>version.report)))
   for(const name of ['slop-cover.jpg','slop-clip.jpg']) {

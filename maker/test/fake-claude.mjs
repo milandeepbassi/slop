@@ -9,6 +9,14 @@ if(args[0]==='auth') {
   send({loggedIn:true,authMethod:'claude.ai',subscriptionType:'max'})
   process.exit()
 }
+if(!args.includes('--json-schema')) {
+  // The app asks what there is to choose from.
+  await new Promise(done=>createInterface({input:process.stdin}).once('line',done))
+  const model=(value,resolvedModel,displayName,description)=>({value,resolvedModel,displayName,description,supportedEffortLevels:['low','medium','high','xhigh','max']})
+  send({type:'control_response',response:{subtype:'success',request_id:'models',response:{models:[model('default','claude-o','Default (recommended)','Use the default model · $4/$20 per Mtok'),
+    model('opus','claude-o','Opus','Opus 9 · For complex work · $4/$20 per Mtok'),model('haiku','claude-h','Haiku','Haiku 9 · Fastest for quick answers')]}}})
+  await new Promise(()=>{setInterval(()=>{},1000)})
+}
 if(option('--tools')!=='' || option('--setting-sources')!=='' || !args.includes('--strict-mcp-config'))throw Error('It could use the person’s own things')
 if(!readFileSync(option('--system-prompt-file'),'utf8'))throw Error('No rules')
 const schema=JSON.parse(option('--json-schema'))

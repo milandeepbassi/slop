@@ -9,6 +9,10 @@ const change=(edits,said='It is a little different now.')=>({...details,cover:[]
 export function replyTo(text,schema) {
   if(text.includes('over the limit'))throw Error('usageLimitExceeded')
   if(schema.properties.steps)return plan
+  // What kind of game it will be.
+  if(schema.properties.size)return text.includes('quiet room') ? {size:'full',screens:'desktop',said:'I’ll build this for computers, with a mouse and keyboard. Tell me if you want it on phones too.'}
+    : {size:text.includes('deep') ? 'big' : 'quick',screens:'both',said:'This suits one hand, so I’ll make it for phones and computers.'}
+  if(schema.properties.outgrows && text.split('Do this now:').at(-1).includes('with my mouse'))return {...change([],'That needs more room, so I’m building it again for computers.'),outgrows:true}
   if(!schema.properties.edits)return {...tarot3d,code:code.replace('deck = S.shuffle(DECK);',broken+' deck = S.shuffle(DECK);'),said:'Draw three cards and read them.'}
   if(text.includes('was rejected before anyone') && text.includes(broken))return change([{find:broken+' ',replace:''}])
   if(text.includes('This one always fails') || text.includes('nowhere(')) return change([{find:'function start() {',replace:'function start() { nowhere();'}])
@@ -56,7 +60,7 @@ export async function fullWork(text,use,draw) {
   const said=answer=>(answer.contentItems ?? answer.content)[0].text,about={title:'Knot Works',description:'Turn a golden knot in a quiet room.',controls:'Hold D to turn it faster, click to count',category:'Puzzle',accent:'#ffd27a'}
   if(text.split('Do this now:').at(-1).includes('This one always fails')) {
     await use('edit_file',{path:'src/main.js',find:'Slop.ready()',replace:'nowhere()'})
-    return {...about,said:'Broken.'}
+    return {...about,screens:'desktop',said:'Broken.'}
   }
   if(!said(await use('list_files',{})).includes('src/main.js')) {
     if(draw)draw(png)
@@ -70,5 +74,5 @@ export async function fullWork(text,use,draw) {
   } else await use('edit_file',{path:'src/main.js',find:"Color('#204060')",replace:"Color('#602040')"})
   const report=said(await use('play',{steps:[{do:'click'},{do:'key',key:'KeyD',ms:300},{do:'run',code:'test.turns()'},{do:'picture'}]}))
   if(!report.startsWith('No errors') || !report.includes('run gave: 1') || !(report.includes('.jpg') || report.includes('pictures are in order')))console.error('[fake codex] '+report)
-  return {...about,said:'The knot turns. Hold D to make it faster.'}
+  return {...about,screens:text.split('Do this now:').at(-1).includes('phones too') ? 'both' : 'desktop',said:'The knot turns. Hold D to make it faster.'}
 }

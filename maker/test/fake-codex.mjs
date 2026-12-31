@@ -17,6 +17,8 @@ createInterface({input:process.stdin}).on('line',line=>{
   else if(method==='config/read')answer({config:{mcp_servers:{mine:{}}}})
   else if(method==='account/read')answer({account:signedIn ? {type:'chatgpt',planType:'plus'} : null,requiresOpenaiAuth:true})
   else if(method==='account/rateLimits/read')answer({rateLimits:{primary:{usedPercent:used,windowDurationMins:60,resetsAt:4102444800},secondary:null}})
+  else if(method==='model/list')answer({data:[{model:'gpt-big',displayName:'GPT-Big',description:'For complex work.',hidden:false,isDefault:true,supportedReasoningEfforts:['low','medium','high','max','ultra'].map(reasoningEffort=>({reasoningEffort}))},
+    {model:'gpt-small',displayName:'GPT-Small',description:'Fast.',hidden:false,isDefault:false,supportedReasoningEfforts:['low','medium'].map(reasoningEffort=>({reasoningEffort}))},{model:'secret',displayName:'Secret',hidden:true}]})
   else if(method==='account/login/start') {
     answer({type:'chatgpt',loginId:'l1',authUrl:'https://auth.openai.com/fake'})
     signedIn=true
@@ -27,11 +29,14 @@ createInterface({input:process.stdin}).on('line',line=>{
     answer({thread:{id:thread},sandbox:{type:'readOnly'}})
   } else if(method==='turn/start') {
     const threadId=params.threadId,turn={id:'u'+threads},text=params.input[0].text
-    if(process.env.FAKE_CODEX_LOG)appendFileSync(process.env.FAKE_CODEX_LOG,JSON.stringify({...params,config:bases.get(threadId).config})+'\n')
+    if(process.env.FAKE_CODEX_LOG)appendFileSync(process.env.FAKE_CODEX_LOG,JSON.stringify({...params,config:bases.get(threadId).config,model:bases.get(threadId).model})+'\n')
     answer({turn})
     let reply
     try {if(!params.outputSchema?.properties.report && !params.outputSchema?.properties.accent || params.outputSchema.properties.cover)reply=replyTo(text,params.outputSchema)} catch(error) {reply=error;used=100}
     for(const delta of ['**Looking at ','the table**\n\nIt is purple.'])send({method:'item/reasoning/summaryTextDelta',params:{threadId,turnId:turn.id,itemId:'r1',summaryIndex:0,delta}})
+    send({method:'item/started',params:{threadId,item:{type:'contextCompaction',id:'k1'}}})
+    send({method:'item/completed',params:{threadId,item:{type:'contextCompaction',id:'k1'}}})
+    send({method:'thread/tokenUsage/updated',params:{threadId,turnId:turn.id,tokenUsage:{last:{totalTokens:48200},total:{totalTokens:90000},modelContextWindow:400000}}})
     const full=params.outputSchema?.properties.accent && params.outputSchema.properties.controls && bases.get(threadId).dynamicTools
     setTimeout(async()=>{
       if(params.outputSchema?.properties.report) {

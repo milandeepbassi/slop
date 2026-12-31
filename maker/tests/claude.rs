@@ -1,7 +1,7 @@
 //! The real Claude Code, if it is installed, with a stand-in for the model. It uses no account or plan:
 //! cargo test --test claude -- --ignored
 use serde_json::{Value, json};
-use slop_maker::{ai::Ai, claude::Claude, making::{Answer, Hands, Question}, tools, util::{Stop, test_folder}};
+use slop_maker::{ai::{Ai, Pick}, claude::Claude, making::{Answer, Hands, Note, Question}, tools, util::{Stop, test_folder}};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -90,9 +90,16 @@ fn the_real_claude_code_works_with_the_apps_tools_and_none_of_the_persons() {
     let claude = Claude::new(tools::find_claude().expect("Claude Code"), work.clone());
     assert!(claude.account().unwrap().is_some());
     let schema = json!({ "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"], "additionalProperties": false });
-    let question = Question { instructions: "Only these rules.".into(), text: "Hello".into(), schema, effort: "low", images: vec![] };
-    assert_eq!(claude.ask(&question, Some(&One(picture)), &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));
+    let question = Question { instructions: "Only these rules.".into(), text: "Hello".into(), schema, effort: "low", ..Default::default() };
+    let models = claude.models();
+    assert!(models.len() > 1 && models.iter().filter(|m| m.usual).count() == 1 && models.iter().all(|m| m.efforts.contains(&"high".into()) && !m.about.contains('$')), "{models:?}");
+    let question = Question { pick: Pick { model: models.last().unwrap().id.clone(), effort: "high".into(), ..Default::default() }, ..question };
+    let context = Mutex::new(vec![]);
+    assert_eq!(claude.ask(&question, Some(&One(picture)), &|note| if let Note::Context { used, most } = note { context.lock().unwrap().push((used, most)) }, &Stop::default()).unwrap(), json!({ "ok": true }));
+    println!("{models:?} {context:?}");
+    assert!(!context.lock().unwrap().is_empty());
     let asked = asked.lock().unwrap();
+    println!("{} {}", asked[0]["model"], asked[0]["output_config"]);
     assert!(asked[0]["system"].to_string().contains("Only these rules."));
     assert!(!asked[0].to_string().contains("pirate"));
     assert!(asked.last().unwrap()["messages"].to_string().contains("image/png"), "it sees the pictures");

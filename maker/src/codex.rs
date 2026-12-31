@@ -3,7 +3,7 @@
 //! every answer must fit a JSON schema. For a full game it gets a few tools that are this app's own, which
 //! work on that game's folder and nothing else.
 use crate::{
-    ai::{Account, Ai, Limit, SignIn, over},
+    ai::{Account, Ai, EFFORTS, Limit, Model, SignIn, over},
     making::{Hands, Note, Question},
     tools::Tool,
     util::{Fault, LOOK, Stop, first, lock},
@@ -144,6 +144,15 @@ impl Line {
         let Some(to) = waiting.conversations.get(params["threadId"].as_str().unwrap_or("")) else { return };
         let item = &params["item"];
         let heard = match method {
+            "thread/tokenUsage/updated" => {
+                let usage = &params["tokenUsage"];
+                match usage["last"]["totalTokens"].as_u64() {
+                    Some(used) => Heard::Note(Note::Context { used, most: usage["modelContextWindow"].as_u64() }),
+                    None => return,
+                }
+            }
+            "item/started" if item["type"] == "contextCompaction" => Heard::Note(Note::Compacting),
+            "item/completed" if item["type"] == "contextCompaction" => Heard::Note(Note::Compacted),
             "item/agentMessage/delta" => Heard::Note(Note::Written(params["delta"].as_str().map_or(0, |d| d.chars().count()))),
             "item/reasoning/summaryTextDelta" => Heard::Thinking(format!("{}/{}", params["itemId"], params["summaryIndex"]), params["delta"].as_str().unwrap_or("").into()),
             "item/started" if item["type"] == "reasoning" => Heard::Note(Note::Thinking),
@@ -248,7 +257,7 @@ impl Codex {
     fn answer(&self, line: &Line, id: &str, question: &Question, hands: Option<&dyn Hands>, note: &dyn Fn(Note), stop: &Stop, heard: &Receiver<Heard>) -> Result<Value, Fault> {
         let mut input = vec![json!({ "type": "text", "text": question.text })];
         input.extend(question.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
-        let started = line.request("turn/start", json!({ "threadId": id, "effort": question.effort, "summary": "auto", "outputSchema": question.schema, "input": input }), 60)?;
+        let started = line.request("turn/start", json!({ "threadId": id, "effort": question.effort(), "summary": "auto", "outputSchema": question.schema, "input": input }), 60)?;
         let (mut text, mut written, mut told) = (String::new(), 0, Instant::now() - Duration::from_secs(1));
         // The thought it is having, until its heading is known.
         let (mut thought, mut part) = (String::new(), String::new());
@@ -328,6 +337,18 @@ impl Ai for Codex {
         said.map(|s| limits_in(&s)).unwrap_or_default()
     }
 
+    fn models(&self) -> Vec<Model> {
+        let said = self.line().and_then(|line| line.request("model/list", json!({}), 30)).unwrap_or_default();
+        let read = |m: &Value| {
+            let efforts = m["supportedReasoningEfforts"].as_array().into_iter().flatten().filter_map(|e| e["reasoningEffort"].as_str());
+            Some(Model {
+                id: m["model"].as_str()?.into(), name: m["displayName"].as_str()?.into(), about: m["description"].as_str().unwrap_or("").into(),
+                efforts: efforts.filter(|e| EFFORTS.contains(e)).map(Into::into).collect(), usual: m["isDefault"] == true,
+            })
+        };
+        said["data"].as_array().into_iter().flatten().filter(|m| m["hidden"] != true).filter_map(read).collect()
+    }
+
     /// Gives the page to sign in on, and what says when that is done.
     fn sign_in(&self, _: &str) -> Result<SignIn, Fault> {
         let line = self.line()?;
@@ -347,6 +368,9 @@ impl Ai for Codex {
         config.extend([("web_search".to_string(), json!("disabled")), ("model_verbosity".into(), json!("medium")), ("project_doc_max_bytes".into(), json!(0))]);
         config.extend(lock(&line.servers).iter().map(|name| (format!("mcp_servers.{name}.enabled"), json!(false))));
         let mut wanted = json!({ "cwd": self.cwd, "ephemeral": true, "approvalPolicy": "never", "sandbox": "read-only", "baseInstructions": question.instructions, "config": config });
+        if !question.pick.model.is_empty() {
+            wanted["model"] = question.pick.model.clone().into();
+        }
         if let Some(hands) = hands {
             let mut tools = hands.tools();
             for tool in tools.as_array_mut().into_iter().flatten() {

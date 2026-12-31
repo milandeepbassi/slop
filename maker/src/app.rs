@@ -152,6 +152,9 @@ fn answer(maker: &Arc<Maker>, shared: &Shared, token: &str, request: &Request<Ve
         };
         return reply(200, "application/json", said.to_string().into_bytes());
     }
+    if let Some(picture) = path.strip_prefix("/given/").and_then(|p| p.split_once('/')).and_then(|(id, name)| maker.given(id, name)) {
+        return reply(200, "image/jpeg", picture);
+    }
     let found = match path.strip_prefix("/full/").and_then(|p| p.split_once('/')) {
         // A full game: as it is in its folder while it is tested, or one of its versions.
         Some((game, path)) => match game.strip_prefix("test.") {
@@ -187,6 +190,7 @@ impl Pane {
         let frame = window.build(target)?;
         let answer = answer.clone();
         let own = format!("{ORIGIN}/");
+        let speaks = path.starts_with("/ui/");
         let builder = WebViewBuilder::new_with_web_context(&mut context)
             .with_asynchronous_custom_protocol("maker".into(), move |_, request, responder| {
                 let answer = answer.clone();
@@ -196,6 +200,8 @@ impl Pane {
             // A Mac would slow down or stop the page of a window that is hidden.
             .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)
             .with_navigation_handler(move |url| url.starts_with(&own))
+            // For dictation. The system asks the person itself on a Mac.
+            .with_permission_handler(move |kind| if speaks && kind == wry::PermissionKind::Microphone { wry::PermissionResponse::Allow } else { wry::PermissionResponse::Default })
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
             .with_download_started_handler(|_, _| false)
             .with_background_color((0x0c, 0x0d, 0x0f, 255))

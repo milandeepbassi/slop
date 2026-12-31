@@ -1,5 +1,6 @@
 //! Games that are started on a phone, on Slop, and made here with the person's own plan. The app asks
-//! Slop for them, so nothing can reach this computer by itself. The person switches this on.
+//! Slop for them, so nothing can reach this computer by itself. It comes with the Slop account, and the
+//! person can switch it off.
 use super::*;
 use std::collections::BTreeMap;
 
@@ -20,7 +21,7 @@ impl Phone {
     pub(super) fn read(data: &Path) -> Self {
         let kept: Value = std::fs::read(data.join("phone.json")).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default();
         let gone = kept["gone"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(Into::into)).collect();
-        Self { on: kept["on"] == true, id: kept["id"].as_str().map_or_else(uuid, Into::into), gone, failed: BTreeMap::new() }
+        Self { on: kept["on"] != false, id: kept["id"].as_str().map_or_else(uuid, Into::into), gone, failed: BTreeMap::new() }
     }
     fn write(&self, data: &Path) -> Result<(), Fault> {
         Ok(write_whole(&data.join("phone.json"), json!({ "on": self.on, "id": self.id, "gone": self.gone }).to_string().as_bytes())?)
@@ -46,7 +47,7 @@ fn report(order: &str, game: &Game, failed: Option<&String>) -> Value {
         }),
         _ => failed.cloned(),
     };
-    let mut said = json!({ "id": order, "state": state, "title": first(game.title(), 60), "note": first(&note.unwrap_or_default(), 200) });
+    let mut said = json!({ "id": order, "state": state, "title": first(game.title(), 60), "note": first(&note.unwrap_or_default(), 200), "screens": game.screens });
     if let Some(out) = out {
         said["game"] = out.id.clone().into();
     }
@@ -148,16 +149,15 @@ impl Maker {
             match (mine.get(id), order["state"].as_str()) {
                 // A game that was deleted here a moment ago is not made again.
                 (None, Some("making")) if !lock(&self.phone).gone.iter().any(|g| g == id) => {
-                    let lead = Who::ALL.into_iter().find(|who| self.ready(*who).is_some()).unwrap_or(Who::ChatGpt);
-                    if let Err(why) = self.make(&order["idea"], &order["size"], lead, Some(id.into())) {
+                    if let Err(why) = self.make(&order["idea"], &Value::Null, Some(id.into())) {
                         eprintln!("[phone] {}", why.message);
                     }
                 }
                 (Some(game), Some("publish")) => {
-                    let (maker, order, game) = (self.clone(), id.to_string(), lock(game).id.clone());
+                    let (maker, order, game, screens) = { let g = lock(game); (self.clone(), id.to_string(), g.id.clone(), g.screens.clone()) };
                     if !lock(&self.publishing).contains(&game) {
                         thread::spawn(move || {
-                            if let Err(why) = maker.publish(&game.into(), &"desktop".into()) {
+                            if let Err(why) = maker.publish(&game.into(), &screens.into()) {
                                 lock(&maker.phone).failed.insert(order, why.message);
                             }
                             let _ = maker.ask_phone();
@@ -193,7 +193,7 @@ impl Maker {
         game.say("step", "Brought it from Slop");
         game.say("said", "This is your game as it is on Slop. Ask for a change, and publish when you like it.");
         let at = now_millis();
-        game.lead = Who::ALL.into_iter().find(|who| self.ready(*who).is_some()).unwrap_or(Who::ChatGpt).id().into();
+        (game.pick, game.screens) = (self.usual(), "both".into());
         (game.state, game.polished) = ("ready".into(), game.rounds());
         game.versions.push(Version { source: made["source"].take(), recipe: made["recipe"].take(), score: 3, name: "From Slop".into(), at, ..Default::default() });
         game.published = Some(Published { id: id.into(), title: title.into(), url: format!("{}/g/{id}", self.site.origin), username: lock(&self.person).username.clone(), screens: String::new(), at });

@@ -26,6 +26,10 @@ fn file(path: &str) -> Option<&'static [u8]> {
         "/ui/bridge.js" => include_bytes!("../ui/bridge.js"),
         "/ui/frame.js" => include_bytes!("../ui/frame.js"),
         "/ui/app.js" => include_bytes!("../ui/app.js"),
+        "/ui/bits.js" => include_bytes!("../ui/bits.js"),
+        "/ui/composer.js" => include_bytes!("../ui/composer.js"),
+        "/ui/voice.js" => include_bytes!("../ui/voice.js"),
+        "/ui/setup.js" => include_bytes!("../ui/setup.js"),
         "/ui/mark.svg" => include_bytes!("../ui/mark.svg"),
         "/ui/inter.woff2" => include_bytes!("../ui/inter.woff2"),
         "/ui/archivo.woff2" => include_bytes!("../ui/archivo.woff2"),
@@ -67,7 +71,7 @@ pub fn page(path: &str, token: &str) -> Option<Page> {
         format!("default-src 'none'; script-src {own} 'unsafe-inline' blob:; style-src {own} 'unsafe-inline'; font-src {own} data: blob:; img-src {own} data: blob:; \
                  media-src {own} data: blob:; connect-src {own} data: blob:; worker-src {own} blob:; base-uri 'none'; form-action 'none'; sandbox allow-scripts")
     } else {
-        format!("default-src 'none'; script-src {ORIGIN}/ui/ {ORIGIN}/tester/; style-src {ORIGIN}/ui/ 'unsafe-inline'; img-src {ORIGIN}/ui/; font-src {ORIGIN}/ui/; \
+        format!("default-src 'none'; script-src {ORIGIN}/ui/ {ORIGIN}/tester/; style-src {ORIGIN}/ui/ 'unsafe-inline'; img-src {ORIGIN}/ui/ {ORIGIN}/given/ blob: data:; font-src {ORIGIN}/ui/; \
                  connect-src {ORIGIN}/do/ {ORIGIN}/test/; frame-src {ORIGIN}/games/ {ORIGIN}/full/; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     };
     Some(Page { kind, body, policy, game })

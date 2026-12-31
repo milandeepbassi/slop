@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use slop_maker::{
     ai::{Account, Ai, Limit},
     codex::Codex,
-    games::{Game, Games, Held},
+    games::{Game, Games, Held, Wish},
+    given,
     making::{Hands, Kit, Note, Question, Tested, build},
     project::Project,
     tools::Tool,
@@ -68,6 +69,46 @@ impl Kit for Bench {
         self.games.change(&self.game, change)
     }
     fn note(&self, _: Note) {}
+}
+
+#[test]
+fn the_ai_decides_what_kind_of_game_it_is_and_says_so() {
+    for (idea, size, screens) in [("a tarot reading", "quick", "both"), ("a deep tarot story", "big", "both")] {
+        let bench = Bench::new("");
+        bench.game.lock().unwrap().idea = idea.into();
+        let game = bench.build();
+        assert_eq!((game.state.as_str(), game.size.as_str(), game.screens.as_str()), ("ready", size, screens));
+        assert!(game.log[1].kind == "said" && game.log[1].text.contains("for phones and computers"));
+        assert_eq!(game.plan.is_some(), size == "big");
+    }
+}
+
+#[test]
+fn a_request_can_turn_a_small_game_into_a_full_one_and_back() {
+    let bench = Bench::new("quick");
+    let small = bench.build();
+    bench.game.lock().unwrap().requests.push(Wish { text: "I want to fly it with my mouse".into(), files: vec![] });
+    let mut game = bench.build();
+    assert_eq!((game.state.as_str(), game.size.as_str(), game.screens.as_str()), ("ready", "full", "desktop"), "{:?}", game.problem);
+    assert!(!game.latest().unwrap().files.is_empty() && game.now.is_none() && game.requests.is_empty() && !game.unfinished());
+    let asked = bench.asked.lock().unwrap();
+    let plan = asked.iter().find(|q| q.text.contains("There is a smaller version already")).unwrap();
+    assert!(plan.text.contains("fly it with my mouse"));
+    assert!(Kit::project(&bench).unwrap().root().join("new/smaller-version.js").exists());
+    assert!(game.go_back(small.versions[0].at));
+    assert_eq!((game.size.as_str(), game.screens.as_str(), game.unfinished()), ("big", "both", false));
+}
+
+#[test]
+fn what_a_person_adds_reaches_the_ai_with_the_request() {
+    let bench = Bench::new("quick");
+    let folder = Kit::project(&bench).unwrap().root().parent().unwrap().to_path_buf();
+    let files = given::keep(&folder, vec![("levels.txt".into(), b"three rooms".to_vec())]).unwrap();
+    bench.game.lock().unwrap().requests.push(Wish { text: "Use these levels".into(), files: files.clone() });
+    let game = bench.build();
+    assert_eq!(game.log.iter().find(|l| l.kind == "you").unwrap().files, files);
+    let asked = bench.asked.lock().unwrap();
+    assert_eq!(asked.iter().filter(|q| q.text.contains("three rooms")).count(), 1);
 }
 
 fn names(game: &Game) -> Vec<&str> {
@@ -152,6 +193,11 @@ fn codex_answers_with_json_and_says_who_is_signed_in() {
     assert_eq!(done.recv().unwrap(), Ok(()));
     let question = Question { schema: json!({ "properties": { "steps": {} } }), effort: "low", ..Default::default() };
     assert_eq!(codex.ask(&question, None, &|_| {}, &Stop::default()).unwrap()["title"], "Velvet Tarot");
+    let models = codex.models();
+    assert_eq!(models.iter().map(|m| (m.name.as_str(), m.usual, m.efforts.len())).collect::<Vec<_>>(), [("GPT-Big", true, 4), ("GPT-Small", false, 2)]);
+    let context = Mutex::new(vec![]);
+    codex.ask(&question, None, &|note| if matches!(note, Note::Context { .. } | Note::Compacting | Note::Compacted) { context.lock().unwrap().push(note) }, &Stop::default()).unwrap();
+    assert_eq!(*context.lock().unwrap(), [Note::Compacting, Note::Compacted, Note::Context { used: 48_200, most: Some(400_000) }]);
     let thoughts = Mutex::new(vec![]);
     codex.ask(&question, None, &|note| if let Note::Thought(text) = note { thoughts.lock().unwrap().push(text) }, &Stop::default()).unwrap();
     assert_eq!(*thoughts.lock().unwrap(), ["Looking at the table"]);

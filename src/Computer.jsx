@@ -47,24 +47,16 @@ export function useComputer(wanted=true,published) {
   return {computer:seen?.computer ?? null,orders:seen?.orders.filter(live) ?? [],send}
 }
 
-const sizes=[['full','Full game','For a computer screen. Takes hours'],['big','Big game','For phones too. Built in stages'],['quick','Quick game','For phones too. One version']]
-const choice=(name,value,title,about,chosen,choose,disabled)=><label key={value}>
-  <input type="radio" name={name} value={value} checked={chosen===value} disabled={disabled} onChange={()=>choose(value)}/>
-  <span><strong>{title}</strong><small>{about}</small></span></label>
-
-export function ComputerChoice({computer:{awake,able},home,setHome,size,setSize}) {
+// Who makes the game, in one line. The player's own computer does whenever it can.
+export function ComputerNote({computer:{awake,able},home,setHome}) {
   const works=awake && able
-  return <>
-    <fieldset className="computer-choice"><legend>Who makes it?</legend>
-      {choice('home','home','Your computer',works ? 'With your own AI plan, in Slop Maker' : awake ? 'Slop Maker isn’t signed in to ChatGPT or Claude' : 'Asleep, or Slop Maker isn’t open',home ? 'home' : 'slop',()=>setHome(true),!works)}
-      {choice('home','slop','Slop',works ? 'In a few minutes' : 'In a few minutes. You can go on with it in Slop Maker later',home ? 'home' : 'slop',()=>setHome(false))}
-    </fieldset>
-    {home && <fieldset className="computer-choice"><legend>How big?</legend>{sizes.map(([value,title,about])=>choice('size',value,title,about,size,setSize))}</fieldset>}
-  </>
+  return <p className="computer-note"><Laptop size={18}/><span>{home ? 'Your computer makes this with your own AI plan. The AI decides how big it is, and whether it’s for phones too.'
+    : works ? 'Slop makes this one, in a few minutes.' : (awake ? 'Slop Maker isn’t signed in to ChatGPT or Claude' : 'Your computer is asleep, or Slop Maker isn’t open')+', so Slop makes this one. You can go on with it in Slop Maker later.'}
+    {works && <> <button type="button" className="text-link" onClick={()=>setHome(!home)}>{home ? 'Let Slop make it instead' : 'Use my computer'}</button></>}</span></p>
 }
 
 const says={waiting:'Waiting for your computer',making:'Your computer is making it',paused:'Paused',ready:'Ready to publish',publish:'Publishing'}
-function ComputerGame({order:{id,idea,title,state,note,size,game},send}) {
+function ComputerGame({order:{id,idea,title,state,note,screens,game},send}) {
   const [busy,setBusy]=useState(false),[sure,setSure]=useState(false),[error,setError]=useState('')
   async function act(what) {
     setBusy(true)
@@ -75,7 +67,7 @@ function ComputerGame({order:{id,idea,title,state,note,size,game},send}) {
     <div><Laptop size={18}/><strong className="one-line">{title || idea}</strong></div>
     <p className="subtle" role="status">{['making','publish'].includes(state) && <Spinner/>}<span>{says[state]}{state==='making' && note && ': '+note}</span></p>
     {state!=='making' && <ErrorNote message={note}/>}
-    {state==='ready' && !game && <p className="subtle">Slop Maker has test-played it. Once you publish it, everyone can play it{size==='full' ? ' on a computer. You can add phones in Slop Maker' : ''}.</p>}
+    {state==='ready' && !game && <p className="subtle">Slop Maker has test-played it. Once you publish it, everyone can play it{screens==='desktop' ? ' on a computer. You can add phones in Slop Maker' : ''}.</p>}
     <ErrorNote message={error}/>
     <div>
       {state==='ready' && <button className="primary" disabled={busy} onClick={()=>act('publish')}>{game ? 'Publish the update' : 'Publish'}</button>}

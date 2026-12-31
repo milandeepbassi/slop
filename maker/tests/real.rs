@@ -83,7 +83,7 @@ fn the_real_codex_answers_with_none_of_the_persons_tools() {
     let codex = Codex::new(tool, work);
     assert!(codex.account().unwrap().is_some());
     let schema = json!({ "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"], "additionalProperties": false });
-    let question = Question { instructions: "Only these rules.".into(), text: "Hello".into(), schema: schema.clone(), effort: "low", images: vec![] };
+    let question = Question { instructions: "Only these rules.".into(), text: "Hello".into(), schema: schema.clone(), effort: "low", ..Default::default() };
     assert_eq!(codex.ask(&question, None, &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));
     let first = asked.lock().unwrap().len();
     assert_eq!(codex.ask(&question, Some(&One(dir.join("seen.jpg"))), &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));

@@ -15,6 +15,9 @@ name = "slop-maker"
 path = "src/main.rs"
 
 [features]
+default = ["voice"]
+# Turns speech into text. It is C++, so checking the code for another system goes without.
+voice = ["dep:whisper-rs"]
 # Lets test/app.mjs press the app's buttons. Never in a release.
 drive = []
 
@@ -34,6 +37,7 @@ rquickjs = { version = "0.9", features = ["loader"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 wry = "0.58"
 tao = "0.38"
+whisper-rs = { version = "0.16", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.17", default-features = false }

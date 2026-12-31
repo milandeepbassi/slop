@@ -2,7 +2,7 @@
 //! app never sees or stores the sign-in: `claude auth` does all of it. For making games it runs without
 //! its built-in tools, the person's settings and their own servers. It only gets this app's tools.
 use crate::{
-    ai::{Account, Ai, Limit, SignIn, over},
+    ai::{Account, Ai, EFFORTS, Limit, Model, SignIn, over},
     bridge::{Bridge, Call},
     making::{Hands, Note, Question},
     tools::Tool,
@@ -28,6 +28,8 @@ pub struct Claude {
     tool: Tool,
     cwd: PathBuf,
     limits: Mutex<HashMap<String, Limit>>,
+    /// How much each model can hold, which it only says once it is done.
+    windows: Mutex<HashMap<String, u64>>,
 }
 
 enum Heard {
@@ -62,9 +64,34 @@ fn limit_in(info: &Value) -> Option<(String, Limit)> {
     Some((name, Limit { minutes, used, resets: info["resetsAt"].as_i64().map(|s| s * 1000) }))
 }
 
+/// The models in what Claude Code says when it starts, each by the name it is known by.
+fn models_in(said: &Value) -> Vec<Model> {
+    let all = said["models"].as_array().cloned().unwrap_or_default();
+    let usual = all.iter().find(|m| m["value"] == "default").map(|m| m["resolvedModel"].clone());
+    let read = |m: &Value| {
+        // "Opus 5.6 · For complex work · $4/$20 per Mtok". A plan is not billed by what follows.
+        let mut parts = m["description"].as_str().unwrap_or("").split(" · ");
+        let (first, about) = (parts.next().unwrap_or("").trim(), parts.next().unwrap_or("").trim());
+        let short = m["displayName"].as_str().unwrap_or("");
+        Some(Model {
+            id: m["value"].as_str().filter(|v| *v != "default")?.into(),
+            name: if !short.is_empty() && first.starts_with(short) && first.len() < 40 { first.into() } else { short.into() },
+            about: if about.contains('$') { String::new() } else { about.into() },
+            efforts: m["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|e| EFFORTS.contains(e)).map(Into::into).collect(),
+            usual: usual.as_ref().is_some_and(|u| u == &m["resolvedModel"]),
+        })
+    };
+    all.iter().filter_map(read).filter(|m| !m.name.is_empty()).collect()
+}
+
+/// What was read and written for one answer, which is what its context holds.
+fn held(usage: &Value) -> u64 {
+    ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"].iter().filter_map(|k| usage[*k].as_u64()).sum()
+}
+
 impl Claude {
     pub fn new(tool: Tool, cwd: PathBuf) -> Self {
-        Self { tool, cwd, limits: Mutex::default() }
+        Self { tool, cwd, limits: Mutex::default(), windows: Mutex::default() }
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -119,6 +146,25 @@ impl Ai for Claude {
         limits
     }
 
+    /// It says so itself when it starts, before anything is asked.
+    fn models(&self) -> Vec<Model> {
+        let look = || -> Option<Vec<Model>> {
+            let child = self.command(&["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--tools", "", "--setting-sources", "", "--strict-mcp-config"]).stderr(Stdio::null()).spawn().ok()?;
+            let mut running = Running { child, files: vec![] };
+            let (mut input, output) = (running.child.stdin.take()?, running.child.stdout.take()?);
+            input.write_all(b"{\"type\":\"control_request\",\"request_id\":\"models\",\"request\":{\"subtype\":\"initialize\"}}\n").ok()?;
+            let (to, said) = mpsc::channel();
+            thread::spawn(move || {
+                let lines = BufReader::new(output).split(b'\n').map_while(Result::ok);
+                let found = lines.filter_map(|l| serde_json::from_slice::<Value>(&l).ok()).find(|m| m["type"] == "control_response");
+                let _ = to.send(found);
+            });
+            let said = said.recv_timeout(Duration::from_secs(30)).ok()??;
+            Some(models_in(&said["response"]["response"]))
+        };
+        look().unwrap_or_default()
+    }
+
     /// Claude Code's own sign-in. It opens the browser itself and ends when that is done.
     fn sign_in(&self, how: &str) -> Result<SignIn, Fault> {
         let how = match how { "console" => "--console", "sso" => "--sso", _ => "--claudeai" };
@@ -151,7 +197,10 @@ impl Ai for Claude {
         let mut args = vec!["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence",
             // Nothing of its own, and nothing of the person's.
             "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome", "--permission-mode", "dontAsk",
-            "--system-prompt-file", &rules, "--json-schema", &schema, "--effort", question.effort];
+            "--system-prompt-file", &rules, "--json-schema", &schema, "--effort", question.effort()];
+        if !question.pick.model.is_empty() {
+            args.extend(["--model", &question.pick.model]);
+        }
         let config = self.cwd.join(format!("{name}.json"));
         let config_path = config.display().to_string();
         let mut _bridge = None;
@@ -192,6 +241,8 @@ impl Ai for Claude {
         let asked = json!({ "type": "user", "message": { "role": "user", "content": content } }).to_string() + "\n";
         thread::spawn(move || input.write_all(asked.as_bytes()));
         let (mut written, mut told) = (0, Instant::now());
+        // What the context held before this answer, and the model that gives it.
+        let (mut before, mut used, mut model) = (0, 0, String::new());
         loop {
             stop.check()?;
             match heard.recv_timeout(LOOK) {
@@ -201,8 +252,20 @@ impl Ai for Claude {
                     note(Note::Thinking);
                 }
                 Ok(Heard::Said(said)) => match said["type"].as_str().unwrap_or("") {
+                    "system" if said["subtype"] == "status" && said["status"] == "compacting" => note(Note::Compacting),
+                    "system" if said["subtype"] == "compact_boundary" => note(Note::Compacted),
                     "stream_event" => {
                         let (event, delta) = (&said["event"], &said["event"]["delta"]);
+                        if event["type"] == "message_start" {
+                            let usage = &event["message"]["usage"];
+                            before = held(usage) - usage["output_tokens"].as_u64().unwrap_or(0);
+                            model = event["message"]["model"].as_str().unwrap_or("").into();
+                        }
+                        let usage = &event["usage"];
+                        if event["type"] == "message_delta" && usage.is_object() {
+                            used = before + usage["output_tokens"].as_u64().unwrap_or(0);
+                            note(Note::Context { used, most: lock(&self.windows).get(&model).copied() });
+                        }
                         if event["type"] == "content_block_start" && event["content_block"]["type"] == "thinking" {
                             note(Note::Thinking);
                         }
@@ -214,6 +277,14 @@ impl Ai for Claude {
                     }
                     "rate_limit_event" => if let Some((name, limit)) = limit_in(&said["rate_limit_info"]) { lock(&self.limits).insert(name, limit); },
                     "result" => {
+                        for (name, usage) in said["modelUsage"].as_object().into_iter().flatten() {
+                            if let Some(most) = usage["contextWindow"].as_u64().filter(|m| *m > 0) {
+                                lock(&self.windows).insert(name.clone(), most);
+                            }
+                        }
+                        if let Some(most) = lock(&self.windows).get(&model).copied().filter(|_| used > 0) {
+                            note(Note::Context { used, most: Some(most) });
+                        }
                         if said["is_error"] == true || said["subtype"] != "success" {
                             return Err(self.failure(&said));
                         }
