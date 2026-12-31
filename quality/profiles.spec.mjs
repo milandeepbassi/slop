@@ -11,6 +11,7 @@ const test=base.extend({
 test.use({viewport:{width:320,height:568},isMobile:true,hasTouch:true,screenshot:'off',trace:'off'})
 
 const button=(scope,name)=>scope.getByRole('button',{name,exact:true})
+const heading=page=>page.locator('.library-head h1')
 const sheet=page=>page.locator('dialog.profile-sheet[open]')
 const enter=async(page,code)=>{
   const dialog=sheet(page)
@@ -50,19 +51,19 @@ test('save a username, sign in elsewhere, replace a lost code and log out',async
   await button(dialog,'Back to my code').click()
   expect(await readCode(page)===first).toBe(true)
   await button(dialog,'I saved my code').click()
-  await expect(page.locator('.profile-panel')).toContainText('@moon_pilot')
+  await expect(heading(page)).toHaveText('@moon_pilot')
   await expect(page.locator('.profile-code')).toHaveCount(0)
   expect(await page.evaluate(value=>JSON.stringify([localStorage,sessionStorage,location.href,history.state])
     .replace(/[\s-]/g,'').includes(value),first)).toBe(false)
   await page.reload()
-  await expect(page.locator('.profile-panel')).toContainText('@moon_pilot')
+  await expect(heading(page)).toHaveText('@moon_pilot')
 
   const other=await browser.newPage()
   try{
     await other.goto(home+'/me')
     await button(other,'Sign in').click()
     await enter(other,first.toLowerCase())
-    await expect(other.locator('.profile-panel')).toContainText('@moon_pilot')
+    await expect(heading(other)).toHaveText('@moon_pilot')
     await expect(other.locator('.profile-code')).toHaveCount(0)
 
     await button(page,'Manage profile').click()
@@ -78,7 +79,7 @@ test('save a username, sign in elsewhere, replace a lost code and log out',async
     await enter(other,first)
     await expect(sheet(other).getByRole('alert')).toBeVisible()
     await enter(other,replacement)
-    await expect(other.locator('.profile-panel')).toContainText('@moon_pilot')
+    await expect(heading(other)).toHaveText('@moon_pilot')
   }finally{await other.close()}
 
   await button(page,'Manage profile').click()
@@ -87,4 +88,45 @@ test('save a username, sign in elsewhere, replace a lost code and log out',async
   await expect(button(page,'Claim username')).toBeVisible()
   await page.reload()
   await expect(button(page,'Sign in')).toBeVisible()
+})
+
+test('a signed-in player gets a code that connects Slop Maker',async({page,playwright,home})=>{
+  await page.goto(home+'/me')
+  await button(page,'Claim username').click()
+  const dialog=sheet(page)
+  await dialog.getByLabel('Username',{exact:true}).fill('Moon_Pilot')
+  await button(dialog,'Claim username').click()
+  await readCode(page)
+  await button(dialog,'I saved my code').click()
+  await button(page,'Manage profile').click()
+  await button(dialog,'Connect Slop Maker').click()
+  await expect(dialog).toHaveAccessibleName('Connect Slop Maker')
+  const code=await dialog.locator('.profile-code').innerText()
+  expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true)
+  await expect(button(dialog,'Done')).toBeInViewport({ratio:1})
+  const app=await playwright.request.newContext()
+  try {
+    const answer=await app.post(home+'/api/generation',{headers:{origin:home},data:{connect:code}})
+    expect((await answer.json()).username).toBe('moon_pilot')
+  } finally {await app.dispose()}
+  await button(dialog,'Done').click()
+  await expect(dialog).toHaveCount(0)
+})
+
+test('Slop Maker’s link leads a new player to the code it asks for',async({page,home})=>{
+  await page.goto(home+'/#slop-maker')
+  const dialog=sheet(page)
+  await dialog.getByLabel('Username',{exact:true}).fill('Moon_Pilot')
+  await button(dialog,'Claim username').click()
+  await readCode(page)
+  await button(dialog,'I saved my code').click()
+  await expect(dialog).toHaveAccessibleName('Connect Slop Maker')
+  await expect(dialog.locator('.profile-code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  await button(dialog,'Done').click()
+  await expect(dialog).toHaveCount(0)
+  // Someone who is signed in gets it at once.
+  await page.evaluate(()=>{location.hash='slop-maker'})
+  await expect(dialog.locator('.profile-code')).toHaveText(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  expect(new URL(page.url()).hash).toBe('')
 })

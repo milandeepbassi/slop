@@ -45,7 +45,7 @@ function locate(source,find) {
   return [match.index,match[0].length]
 }
 
-function applyEdits(code,edits) {
+export function applyEdits(code,edits) {
   for(const edit of edits) {
     if(typeof edit?.replace!=='string')fail('replace')
     const [at,length]=locate(code,edit.find)

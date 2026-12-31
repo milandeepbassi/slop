@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="token" content="{token}">
+  <title>Slop Maker</title>
+  <link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+  <aside>
+    <div class="brand"><img src="/ui/mark.svg" alt=""><span>Slop</span><b>Maker</b></div>
+    <button id="new" class="primary">New game</button>
+    <nav id="games" aria-label="Your games"></nav>
+    <div id="foot"></div>
+  </aside>
+  <main id="main"></main>
+  <section id="stage" aria-label="Preview"></section>
+  <dialog id="dialog"></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="/ui/bridge.js"></script>
+  <script src="/ui/frame.js"></script>
+  <script src="/ui/bits.js"></script>
+  <script src="/ui/voice.js"></script>
+  <script src="/ui/composer.js"></script>
+  <script src="/ui/setup.js"></script>
+  <script src="/ui/app.js"></script>
+</body>
+</html>

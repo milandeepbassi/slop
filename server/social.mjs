@@ -15,7 +15,8 @@ function challenge(requestTarget) {
 
 function imageFor(game) {
   if (game?.source === 'ai' && isGeneratedId(game.id) && game.shareArt === `/api/games/${game.id}/share.svg`) {
-    return { path: game.shareArt, type: 'image/svg+xml', width: 1200, height: 630 };
+    return game.screens ? { path: game.shareArt, type: 'image/jpeg', width: 960, height: 540 }
+      : { path: game.shareArt, type: 'image/svg+xml', width: 1200, height: 630 };
   }
   if (game?.source === 'mix' && /^\/games\/mix-[a-z]+\/share[012]\.jpg$/.test(game.shareArt)) {
     return { path: game.shareArt, type: 'image/jpeg', width: 1200, height: 630 };

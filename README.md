@@ -80,6 +80,8 @@ Slop Mix has retired from the feed. Old links and bookmarks still load the same 
 
 **[Slop AI](docs/generation.md)** is live on the public arcade. Try its first game, [Candy Panda Hunt](https://slop.tradingstack.co.uk/g/ai-021a2f6e144715d449f61e12). Shoot cherries, survive for 12 seconds, then collect eight stars.
 
+**[Slop Maker](docs/slop-maker.md)** is an app for Windows and Mac that makes bigger games on your own computer, with your own ChatGPT plan, and publishes them to your Slop profile.
+
 The model designs stages, hazards and goals in the background. You can also type a prompt like “Make me a space shooter where I’m a bunny blasting stars, dodging meteors and fighting a giant bat at the end.” Studio adapts your idea to the available characters and controls. The server checks each design against a fixed set of rules and saves it as data. Slop plays it with built-in controls, artwork and sounds. The same game is then available to everyone by link. Swiping never calls a model. On your own server this feature starts switched off.
 
 The AI counter shows how many games have been created and how much of the arcade’s budget remains. Open it for today’s and this month’s totals. Generation stops if the next request could exceed either allowance. You can still play the existing games for free.

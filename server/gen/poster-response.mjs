@@ -5,11 +5,12 @@ export const posterPath = /^\/api\/games\/(ai-[0-9a-f]{24})\/(poster|share)\.svg
 
 export async function posterResponse(studio, [, id, kind], method, ifNoneMatch) {
   // Recheck moderation and the stored recipe even for conditional requests.
-  const { recipe } = await studio.recipe(id);
-  const bytes = new TextEncoder().encode(studioPoster(recipe, kind === 'share'));
+  // A full game has a photo of itself instead of a drawn poster.
+  const photo = await studio.fullCover(id);
+  const bytes = photo ?? new TextEncoder().encode(studioPoster((await studio.recipe(id)).recipe, kind === 'share'));
   const etag = '"' + createHash('sha256').update(bytes).digest('hex') + '"';
   const headers = {
-    'Content-Type': 'image/svg+xml',
+    'Content-Type': photo ? 'image/jpeg' : 'image/svg+xml',
     'Cache-Control': 'public, no-cache',
     'Cross-Origin-Resource-Policy': 'cross-origin',
     'Access-Control-Allow-Origin': '*',

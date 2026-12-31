@@ -1,0 +1,1 @@
+This game is built in several steps, so the code may grow to {most} characters in total. That replaces the length limits above. Structure it so more can be added: data tables for levels and enemies, small functions, no repeated blocks.

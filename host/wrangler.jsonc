@@ -1,0 +1,11 @@
+// The Worker that holds full games. It shares the database and bucket of the site.
+{
+  "name": "slop-games",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-07-30",
+  "workers_dev": true,
+  "vars": {"SITE": "https://slop.tradingstack.co.uk"},
+  "rules": [{"type": "Text", "globs": ["**/kit/slop.js"], "fallthrough": false}],
+  "d1_databases": [{"binding": "DB", "database_name": "slop-arcade", "database_id": "783520a3-b931-4582-8553-72abbf853e9a"}],
+  "r2_buckets": [{"binding": "GAME_FILES", "bucket_name": "slop-game-assets"}]
+}
