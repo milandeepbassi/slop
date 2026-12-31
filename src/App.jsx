@@ -219,10 +219,10 @@ export default function App() {
     else move(game.id)
   }
   async function generate(idea,changing) {
-    const made=await generation.requestGame(idea,changing)
-    if(made)arrive(made.game,changing,made.watched)
+    const entry=await generation.requestGame(idea,changing)
+    if(entry)arrive(entry,changing)
   }
-  function arrive(entry,changing,watched) {
+  function arrive(entry,changing) {
     // A catalog request started before publication may still be in flight.
     epoch.current++
     setGames(old=>{
@@ -233,8 +233,7 @@ export default function App() {
       next.splice(firstAI<0?next.length:firstAI,0,entry)
       return next
     })
-    // Somebody who is typing their next idea should not lose it.
-    if(promptVisible.current && watched)move(entry.id)
+    if(promptVisible.current)move(entry.id)
     else setReadyGame({game:entry,kind:changing?.kind})
   }
   const resuming=useRef(false)
@@ -242,7 +241,7 @@ export default function App() {
   useEffect(()=>{
     if(!profile || !canMake || loading || resuming.current)return
     resuming.current=true
-    generation.resume(made=>arrive(made.game,made,made.watched))
+    generation.resume().then(made=>made && arrive(made.game,made))
   },[profile,canMake,loading])
   function navigate(next, mode) {
     setModal(null)
@@ -345,7 +344,7 @@ export default function App() {
     keep(entry)
     move(entry.id)
   }
-  const prompt=budget?.prompts || generation.creating.length ? ()=>open('prompt') : null
+  const prompt=budget?.prompts || generation.creating ? ()=>open('prompt') : null
   // Without AI generation there's only one way to add a game.
   const create=budget===null ? null : ()=>open('create')
   const homeScreen=useHomeScreen(open)

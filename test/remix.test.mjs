@@ -16,7 +16,7 @@ const better={...tarot,title:'Another Name',description:'Draw five cards for a l
 function simulation() {
   const sim={
     clock:Date.UTC(2028,0,1,12),runs:0,craft:()=>tarot,objects:new Map(),schedule:false,
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'1'},
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'31'},
     now:()=>sim.clock,
     assets:{
       // Like the live bucket, refuse to replace a stored file.
@@ -158,7 +158,7 @@ test('older and scheduled designs can be rebuilt as code',async t=>{
   assert.deepEqual(store.getGame(original.id),before)
 })
 
-test('new games and edits have separate hourly allowances, and failures leave the game alone',async t=>{
+test('changes share the hourly allowance, and failures leave the game alone',async t=>{
   const {sim,store,studio,fox,frog,id}=await fixture(t)
   const before=store.getGame(id)
   sim.craft=()=>({...tarot,code:'return {start('})
@@ -166,12 +166,8 @@ test('new games and edits have separate hourly allowances, and failures leave th
   assert.deepEqual(store.getGame(id),before)
   sim.craft=()=>tarot
   await studio.prompt('Better',fox,{kind:'improve',id})
-  // Fox made the original, so four remixes reach five new games.
-  for(let i=0;i<4;i++)await studio.prompt('Better',fox,{kind:'remix',id})
-  await assert.rejects(studio.prompt('Better',fox,{kind:'remix',id}),{status:429,code:'PLAYER_LIMIT',message:/5 new games/})
-  await assert.rejects(studio.prompt('A new game',fox),{status:429,code:'PLAYER_LIMIT'})
-  for(let i=0;i<14;i++)await studio.prompt('Better',fox,{kind:'improve',id})
-  await assert.rejects(studio.prompt('Better',fox,{kind:'improve',id}),{status:429,code:'EDIT_LIMIT',message:/15 edits/})
+  for(let i=0;i<3;i++)await studio.prompt('Better',fox,{kind:'remix',id})
+  await assert.rejects(studio.prompt('Better',fox,{kind:'improve',id}),{status:429,code:'PLAYER_LIMIT'})
   await studio.prompt('Better',frog,{kind:'remix',id})
 })
 
