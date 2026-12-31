@@ -4,6 +4,35 @@ const live = g => g.source==='ai' || g.source==='community' || /^(ai|g|community
 const added = id => id.startsWith('fest-')
 const catalogued = id => !parseMix(id)
 
+// How much somebody enjoys each category, from -6 to 6. Older signals fade, so
+// the feed follows a change of mood.
+const scoreOf = (taste, category) => category && category!=='Other' && Number.isFinite(taste?.[category]) ? taste[category] : 0
+export function learn(taste, category, amount) {
+  if(!category || category==='Other')return taste
+  const next={}
+  for(const key of Object.keys(taste||{})){
+    const value=scoreOf(taste,key)*.98
+    if(Math.abs(value)>.1)next[key]=value
+  }
+  next[category]=Math.max(-6,Math.min(6,(next[category]||0)+amount))
+  return next
+}
+export function worth({played,seconds,rounds}) {
+  if(!played)return seconds<4 ? -.4 : 0
+  return (seconds>=60 ? 2 : seconds>=20 ? 1 : 0) + (rounds>1 ? 1 : 0)
+}
+export function voteChange(field, entry) {
+  if(field==='saved')return entry?.saved ? -2 : 2
+  const vote=entry?.vote ?? (entry?.liked ? 1 : 0), wanted=field==='up' ? 1 : -1
+  return 3*((vote===wanted ? 0 : wanted)-vote)
+}
+// Pick one of the liked categories, more often the ones they like most.
+function favourite(taste, random, allowed) {
+  const liked=Object.keys(taste||{}).filter(key=>scoreOf(taste,key)>=1 && allowed(key))
+  let left=random()*liked.reduce((sum,key)=>sum+scoreOf(taste,key),0)
+  return liked.find(key=>(left-=scoreOf(taste,key))<0) || null
+}
+
 // Only the home route rotates. A direct link, a score challenge and an
 // invitation must always start on their own game.
 export function openingGame(items, history, played) {
@@ -21,11 +50,16 @@ export function openingGame(items, history, played) {
 // Only a handful of games ship with the page, so every visit used to start on
 // one of them. Once the whole catalogue is here, choose the next visit's first
 // game from it, leaving out what this player has already been shown.
-export function nextOpening(items, shown, random=Math.random) {
+export function nextOpening(items, shown, random=Math.random, taste) {
   const seen=new Set(shown)
   const strong=items.filter(g=>added(g.id) && g.render==='webgl' && !g.liteMode && !g.turns)
   const fresh=strong.filter(g=>!seen.has(g.id))
-  const picks=fresh.length ? fresh : strong
+  let picks=fresh.length ? fresh : strong
+  if(taste) {
+    const liked=random()<2/3 && favourite(taste,random,key=>picks.some(g=>g.category===key))
+    const fit=picks.filter(g=>liked ? g.category===liked : scoreOf(taste,g.category)>-1)
+    if(fit.length)picks=fit
+  }
   return picks[Math.floor(random()*picks.length)] || null
 }
 // The choice is kept on the device, so check it before showing it.
@@ -101,6 +135,34 @@ export class Journey {
       if(!group.list.length) groups.splice(next,1)
     }
     this.pool=[...order,...this.shuffle(later)].reverse()
+    this.rank=new Map(this.pool.map((id,i)=>[id,i]))
+    this.old=recent
+  }
+  // About two cards in three come from categories the player likes. The rest
+  // follow the usual order, so there is always something new to find.
+  drawLiked(path) {
+    if(!this.taste || this.cycle || !this.random(3))return null
+    const before=path.slice(-3).map(id=>this.games.get(id)).filter(Boolean)
+    const liked=favourite(this.taste,()=>this.random(1e6)/1e6,key=>key!==before.at(-1)?.category)
+    if(!liked)return null
+    for(let i=this.pool.length-1;i>=0;i--){
+      const g=this.games.get(this.pool[i])
+      if(g?.category!==liked || this.old?.has(g.id) || (live(g) && before.some(live)))continue
+      return this.pool.splice(i,1)[0]
+    }
+    return null
+  }
+  // A new like should show within a few swipes. Put the cards further ahead
+  // back where they were in the pass, and let them be chosen again.
+  retune(taste) {
+    if(taste===this.taste)return
+    this.taste=taste
+    if(!this.expanded || this.cycle || !this.rank)return
+    const keep=Math.max(4,this.forward)
+    const back=this.ahead.slice(keep).filter(id=>this.rank.has(id))
+    if(!back.length)return
+    this.ahead=this.ahead.filter((id,i)=>i<keep || !this.rank.has(id))
+    this.pool=[...this.pool,...back].sort((a,b)=>(this.rank.get(a)??-1)-(this.rank.get(b)??-1))
   }
   draw() {
     if(!this.expanded && !this.cycle && this.pool.length)return this.pool.pop()
@@ -109,6 +171,8 @@ export class Journey {
       this.cycle++
       this.deal(this.all,new Set(path.slice(-Math.min(24,Math.max(1,this.all.length-3)))))
     }
+    const liked=this.drawLiked(path)
+    if(liked)return liked
     const recent=path.slice(-Math.min(22,Math.max(1,this.all.length-2)))
     const games=path.slice(-5).map(id=>this.games.get(id)).filter(Boolean)
     let best=Infinity, choice=this.pool.length-1
@@ -118,11 +182,13 @@ export class Journey {
       const position=recent.lastIndexOf(key)
       // Don't bury a featured game or the first invitation just because a
       // nearby title uses the same genre. Keep existing history intact.
-      if(i===this.pool.length-1 && position<0 && ((g.spotlight && path.length<3) ||
+      const dislike=Math.max(0,-scoreOf(this.taste,g.category))
+      if(i===this.pool.length-1 && position<0 && !dislike && ((g.spotlight && path.length<3) ||
         (g.turns && !g.liteMode && !games.at(-1)?.turns)))break
       const genre=g.category ? games.map(entry=>entry.category).lastIndexOf(g.category) : -1
       const cost=(position<0 ? 0 : 100+position*10)
         + (genre<0 ? 0 : (genre+1)*2)
+        + dislike*4
         + (live(g) && games.slice(-3).some(live) ? 12 : 0)
         + (g.input && games.slice(-2).length===2 && games.slice(-2).every(h=>h.input===g.input) ? 1 : 0)
         + (this.pool.length-i-1)*.45
@@ -180,7 +246,7 @@ export class Journey {
     }
     this.current=id
   }
-  seek(items,id,recent=[],byId,earlier=[]) {
+  seek(items,id,recent=[],byId,earlier=[],taste) {
     if(!id||!items.length)return {ids:[]}
     if(items!==this.items)this.refresh(items,id,byId)
     if(!this.games.has(id) && !parseMix(id))id=this.all[0]
@@ -200,6 +266,7 @@ export class Journey {
         this.pool=[...rotated.filter(k=>!seen.has(k)),...rotated.filter(k=>seen.has(k))].reverse()
       }
     }
+    this.retune(taste)
     this.past=this.past.slice(-80)
     if(this.ahead.length>110){
       this.ahead.length=110
