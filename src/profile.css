@@ -11,7 +11,7 @@
 .profile-panel.signed strong,.profile-manage strong {overflow-wrap:anywhere}
 .profile-panel .secondary {flex-shrink:0}
 .profile-panel button,.profile-sheet button {white-space:nowrap}
-.profile-sheet .sheet-head h2 {min-width:0;overflow-wrap:anywhere}
+.profile-sheet .sheet-head h2 {min-width:0;overflow-wrap:anywhere;outline:none}
 .profile-sheet .sheet-head .small-icon {flex:none}
 .profile-sheet .sheet-body {gap:17px}
 .profile-sheet .profile-entry {display:grid;gap:16px}
