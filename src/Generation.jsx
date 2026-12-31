@@ -31,7 +31,8 @@ const lost='Slop couldn’t confirm the result. Check My games before trying aga
 const rest=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const isId=id=>/^ai-[a-f0-9]{24}$/.test(id)
 const newId=()=>'ai-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('')
-// The server can still be writing a game when a phone locks or a page reloads.
+// The server keeps writing a game when a phone locks or a page reloads. When the
+// maker stays away it finishes the game too, and answers FINISHING until it is out.
 const longestWrite=5*60_000
 const ask=data=>api('/generation',{method:'POST',data,timeout:300000})
 // The generator can be full for a moment.
@@ -61,11 +62,33 @@ let testing=Promise.resolve()
 const taketurn=recipe=>testing=testing.then(()=>playtest(recipe))
 async function waitForDraft(id,since) {
   for(;;) {
+    let finishing
     try {return await ask({draft:id})} catch(error) {
-      if((error.status && error.code!=='NO_DRAFT') || !(Date.now()-since<longestWrite))throw error
+      finishing=error.code==='FINISHING'
+      if(!finishing && ((error.status && error.code!=='NO_DRAFT') || !(Date.now()-since<longestWrite)))throw error
     }
-    await rest(15000)
+    await rest(finishing ? 30000 : 15000)
   }
+}
+
+// The test stands still while Slop is hidden. Someone who comes back after a
+// while may find that the server finished their game, so ask before going on.
+function comingBack(key) {
+  let left=document.hidden ? Date.now() : 0,stop
+  const game=new Promise(resolve=>{
+    async function look() {
+      if(document.hidden) {left=Date.now();return}
+      if(!left || Date.now()-left<60_000)return
+      left=0
+      try {
+        const made=await ask({draft:key})
+        if(made.game)resolve(made)
+      } catch(error) {if(error.code==='FINISHING')resolve(waitForDraft(key,Date.now()))}
+    }
+    document.addEventListener('visibilitychange',look)
+    stop=()=>document.removeEventListener('visibilitychange',look)
+  })
+  return {game,stop}
 }
 
 /* A new game is written, played by a test in this browser, improved with what
@@ -74,7 +97,9 @@ async function finishDraft(key,draft,prompt,show,style) {
   let best,score=-1
   for(let reviewed=draft.round>0;;reviewed=true) {
     show(reviewed ? 'check' : 'test')
-    const result=await taketurn(draft.recipe)
+    const back=comingBack(key)
+    const result=await Promise.race([taketurn(draft.recipe),back.game]).finally(back.stop)
+    if(result?.game)return result
     // Without a result, trust the newer version.
     const now=result ? result.score : 2
     if(now>=score || (now===2 && score>0)) {best=draft;score=now}
@@ -86,11 +111,19 @@ async function finishDraft(key,draft,prompt,show,style) {
       // A long report leaves no room for the picture. The draft already follows it.
       const styled={...data,...(style && {style})}
       draft=(await patiently(new Blob([JSON.stringify(styled)]).size>16000 ? data : styled)).draft
-    } catch {break}
+    } catch(error) {
+      if(error.code==='FINISHING')return waitForDraft(key,Date.now())
+      break
+    }
   }
+  // Otherwise the server would publish it later.
+  if(!score)await patiently({drop:key}).catch(()=>{})
   if(!score)throw Object.assign(Error('That game didn’t come out right, so it wasn’t published. Please try again.'),{status:503})
   show('publish')
-  return patiently({publish:best.id})
+  return patiently({publish:best.id}).catch(error=>{
+    if(error.code==='FINISHING')return waitForDraft(key,Date.now())
+    throw error
+  })
 }
 
 const hourly='Each player can make 5 new games and 15 edits an hour, with up to 3 on the go at once. A remix counts as a new game.'
@@ -213,8 +246,8 @@ export function useGeneration(load) {
         let made
         showJobs([...jobs.current,{key,kind,step:'write'}])
         try {
-          const {draft}=await waitForDraft(id,at)
-          const {id:done,game,budget:next}=await finishDraft(key,draft,undefined,step=>setJob(key,{step}))
+          const found=await waitForDraft(id,at)
+          const {id:done,game,budget:next}=found.draft ? await finishDraft(key,found.draft,undefined,step=>setJob(key,{step})) : found
           dropDraft(key)
           if(!isId(done) || game?.id!==done || game.source!=='ai')return
           if(validBudget(next))setBudget(next)
@@ -245,7 +278,7 @@ function Steps({now}) {
 export function MakingCard({job:{kind,step,game},brief}) {
   return <section className="making" role="status" aria-label="Being made">
     <div><Sparkles size={18}/><strong>{step ? kind==='remix' ? 'Your remix is being made' : 'Your new game is being made' : kind==='undo' ? 'Going back…' : 'Improving '+game.title}</strong></div>
-    {step ? <><Steps now={step}/>{!brief && <p className="subtle">This usually takes 2 to 4 minutes. Keep Slop open. It will appear here when it’s ready.</p>}</>
+    {step ? <><Steps now={step}/>{!brief && <p className="subtle">This usually takes 2 to 4 minutes. If you leave Slop, it finishes your game without you, which can take about 15 minutes. It will appear here when it’s ready.</p>}</>
       : <p className="subtle">{changes[kind]?.done || 'This only takes a moment.'}</p>}
   </section>
 }
@@ -400,10 +433,10 @@ export function PromptDialog({generation,generate,close,change}) {
       {job ? <>
         {!job.step && <Spinner label="Generating"/>}<h3>{job.kind==='undo' ? 'Going back…' : copy?.busy || 'Making your game…'}</h3>
         {job.step && <Steps now={job.step}/>}
-        {job.kind!=='undo' && <p className="body-copy">This usually takes {job.step ? '2 to 4 minutes' : 'a minute or two'}. Leave this open to play as soon as it’s ready, or keep browsing Slop. {copy?.done || 'You’ll find it under You → My games.'}</p>}
+        {job.kind!=='undo' && <p className="body-copy">This usually takes {job.step ? '2 to 4 minutes' : 'a minute or two'}. Leave this open to play as soon as it’s ready, or keep browsing Slop. {job.step && 'If you leave Slop, it finishes your game without you, which can take about 15 minutes. '}{copy?.done || 'You’ll find it under You → My games.'}</p>}
       </> : <>
         {running.map(one=><MakingCard key={one.key} job={one} brief/>)}
-        <p className="body-copy">Keep Slop open. Each game appears under You → My games when it’s ready.</p>
+        <p className="body-copy">Each game appears under You → My games when it’s ready. It’s quickest if you keep Slop open. If you leave, Slop finishes it for you.</p>
       </>}
       <ErrorNote message={error}/>
       {!full && (!change || change.kind==='remix') && <button className="primary" onClick={()=>{if(!error){setIdea('');setStyle(null)}clearError();setAnother(true)}}><Sparkles size={18}/>Make another</button>}

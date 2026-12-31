@@ -412,7 +412,9 @@ test('a new game stays a private draft until its maker has tested and published 
   assert.equal(asked[1].effort,'medium')
   assert.ok(asked[1].brief.includes(idea))
   assert.match(JSON.parse(asked[1].source).report,/boom/)
-  await assert.rejects(studio.review(first.id,'No errors.',idea,profile),{code:'NO_DRAFT'})
+  // Asking again after a lost connection finds the same review, unpaid.
+  assert.equal((await studio.review(first.id,'No errors.',idea,profile)).id,second.id)
+  assert.equal(asked.length,2)
 
   assert.equal(await studio.publishDraft(second.id,profile),second.id)
   assert.equal(await studio.publishDraft(second.id,profile),second.id)

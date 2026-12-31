@@ -32,7 +32,9 @@ In the app, a new game or remix takes several steps, and **My games** shows whic
 
 A draft has no page or listing. Only its maker can review or publish it, for 24 hours. The browser remembers its ID, so a reload continues the work, but never the idea. It can work on three games at once, and tests them one at a time. A test cannot judge whether a game is fun, and random play rarely wins. Each review is a paid request of its own, and the whole game counts once towards the player's hourly limit.
 
-The app sends `{prompt, test: draftId}` with a new random ID, then `{draft: id, report, prompt}` for a review and `{publish: id}` at the end. `{draft: id}` alone reads a draft again. The first two also accept `style`, the picture as a JPEG data URL. Without `test`, a request publishes the first version directly.
+With OpenAI, replies for new games are [written in the background](https://developers.openai.com/api/docs/guides/background), because a host may stop a request as soon as its player leaves. OpenAI then keeps the reply for about ten minutes. [One row per game](../server/gen/work.mjs) says which reply it is waiting for, so any later request collects it and it is paid for once. If a player has been gone for three minutes, or one while a reply is being written, the scheduled job finishes the game: it reviews the draft without a browser test and publishes it. From then on the app's own requests for that game answer `FINISHING`. Improvements to a published game still need the player to stay.
+
+The app sends `{prompt, test: draftId}` with a new random ID, then `{draft: id, report, prompt}` for a review and `{publish: id}` at the end, or `{drop: id}` if no version works. `{draft: id}` alone reads a draft again. The first two also accept `style`, the picture as a JPEG data URL. Without `test`, a request publishes the first version directly.
 
 ## Improve and remix
 
