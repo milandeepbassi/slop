@@ -19,6 +19,18 @@ export function routeFrom(path, query = '') {
   }
 }
 
+// Back within a few minutes, a player carries on where they left off. Later
+// than that, opening Slop from the Home Screen starts on a fresh game.
+export const awayFor = 15*60*1000
+export const wasAway = (left, now = Date.now()) => !(now - left < awayFor)
+
+// An iPhone reopens a Home Screen app on its last address, or on the address it
+// was added from, so a plain game address there isn't a link somebody followed.
+export function launchRoute(route, iosApp, left, now) {
+  return iosApp && route.page === 'feed' && route.id && !route.invite && !route.target && wasAway(left, now)
+    ? routeFrom('/') : route
+}
+
 export function around(games, current, by) {
   if (!games.length) return null
   const i = Math.max(0, games.findIndex(g => g.id === current))

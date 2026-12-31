@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
 import {openingGame} from './order.js'
 import { api, availableGames, loadCatalog, post, read, sessionId, write } from './api.js'
-import { routeFrom } from './model.js'
+import { launchRoute, routeFrom, wasAway } from './model.js'
 import { mixGame, parseMix } from '../mix/index.mjs'
 import { useFeed } from './useFeed.js'
 import { Empty, FollowContext, OpenPlayer, Spinner, TopBar } from './ui.jsx'
@@ -19,11 +19,13 @@ import Leaderboard from './Leaderboard.jsx'
 import { rankRun } from './scores.js'
 import Submit from './Submit.jsx'
 import {CreateDialog, GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
-import {HomeScreenCard, HomeScreenSteps, useHomeScreen} from './HomeScreen.jsx'
+import {HomeScreenCard, HomeScreenSteps, standalone, useHomeScreen} from './HomeScreen.jsx'
 import Match, {Invite, MatchCard} from './Match.jsx'
 import {matchId, matchPath, rememberMatch, twoPlayer} from './matches.js'
 
-const initial = routeFrom(location.pathname, location.search)
+const linked = routeFrom(location.pathname, location.search)
+const initial = launchRoute(linked, navigator.standalone===true, read('left',0,true))
+if(initial!==linked) history.replaceState({},'','/')
 if(location.pathname==='/mix') history.replaceState({},'','/')
 const initialPage = initial.modal ? 'feed' : initial.page
 const getRoute = () => routeFrom(location.pathname, location.search)
@@ -195,6 +197,23 @@ export default function App() {
     if (location.pathname === '/' || location.pathname.startsWith('/g/')) history.replaceState({},'',link('feed',id))
     else history.pushState({},'',link('feed',id))
   },[])
+  // Phones keep a Home Screen app asleep instead of closing it, so coming back
+  // much later moves on to the next game. The last one is a swipe back.
+  const upNext = useRef(null)
+  upNext.current = page==='feed' && !modal && !invite.id && !target ? feed[feed.findIndex(g=>g.id===game?.id)+1]?.id : null
+  useEffect(() => {
+    const leave = () => write('left',Date.now(),true)
+    const change = () => {
+      if (document.hidden) leave()
+      else if (standalone && wasAway(read('left',Date.now(),true))) move(upNext.current)
+    }
+    document.addEventListener('visibilitychange',change)
+    window.addEventListener('pagehide',leave)
+    return () => {
+      document.removeEventListener('visibilitychange',change)
+      window.removeEventListener('pagehide',leave)
+    }
+  },[move])
   function visitMatch(gameId,id,created) {
     if(!matchId.test(id)||!games.some(g=>g.id===gameId && twoPlayer(g)))return
     if(created)rememberMatch(created)

@@ -37,6 +37,40 @@ test.use({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
 
 test.describe('iPhone',()=>{
   test.use({userAgent:iphone})
+  test('the Home Screen app opens a fresh game after a long break',async({page,home})=>{
+    const showing=page.locator('.slide.live')
+    const leave=minutes=>page.evaluate(minutes=>{
+      Object.defineProperty(document,'hidden',{configurable:true,value:true})
+      document.dispatchEvent(new Event('visibilitychange'))
+      sessionStorage.setItem('slop.v1.left',JSON.stringify(Date.now()-minutes*60000))
+    },minutes)
+    const comeBack=()=>page.evaluate(()=>{
+      delete document.hidden
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await page.addInitScript(()=>Object.defineProperty(navigator,'standalone',{value:true}))
+    // The icon was added from a game's own address.
+    await page.goto(home+'/g/putt')
+    await expect(showing).toHaveAttribute('data-game','rush')
+    await expect(page).toHaveURL(home+'/')
+    // Asleep in the background, then opened again.
+    await swipe(page,1)
+    const last=await showing.getAttribute('data-game')
+    await leave(2)
+    await comeBack()
+    await page.waitForTimeout(300)
+    await expect(showing).toHaveAttribute('data-game',last)
+    await leave(20)
+    await comeBack()
+    await expect(showing).not.toHaveAttribute('data-game',last)
+    // A quick reload keeps the game, and so does a challenge from a friend.
+    const next=await showing.getAttribute('data-game')
+    await page.reload()
+    await expect(showing).toHaveAttribute('data-game',next)
+    await page.evaluate(()=>sessionStorage.clear())
+    await page.goto(home+'/g/putt?beat=12')
+    await expect(showing).toHaveAttribute('data-game','putt')
+  })
   test('asks after three swipes, and closing it lasts 14 days',async({page,home})=>{
     await page.goto(home)
     await swipe(page,2)

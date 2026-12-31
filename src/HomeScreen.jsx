@@ -12,7 +12,7 @@ const android = /Android/.test(agent)
 // Browsers inside other apps can't add a site to the Home Screen.
 const embedded = /FBAN|FBAV|Instagram|Twitter|LinkedInApp|Snapchat|Pinterest|TikTok|musical_ly|BytedanceWebview|\bLine\//i.test(agent) || (ios && !/Safari\//.test(agent))
 const safari = ios && !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|GSA\//.test(agent)
-const standalone = navigator.standalone===true || matchMedia('(display-mode: standalone)').matches
+export const standalone = navigator.standalone===true || matchMedia('(display-mode: standalone)').matches
 
 // Chrome can offer its install prompt before React mounts.
 let install = null
