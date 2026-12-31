@@ -54,11 +54,12 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
   const [lite,setLite] = useState(!!game.liteMode)
   const canRetryLite = game.render==='webgl' && game.fallback && !lite
   const [bridged, setBridged] = useState(false)
+  const [left, setLeft] = useState(false)
   const builtin = game.source !== 'community'
   const active = slot === 0
   const [remote,setRemote] = useState('cover')
   const [activated,setActivated] = useState(false)
-  const showFrame = play && (builtin || (active && !blocked && remote === 'allowed'))
+  const showFrame = play && !left && (builtin || (active && !blocked && remote === 'allowed'))
   const launch = active && !builtin && !blocked && activated
   useLayoutEffect(() => {
     if (!active) setActivated(false)
@@ -108,6 +109,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     return () => closeSound(el)
   },[showFrame,cycle,game.id,lite])
 
+  useLayoutEffect(() => setLeft(false),[cycle,game.id])
   useLayoutEffect(() => {
     if (!showFrame) return
     setReady(false)
@@ -117,6 +119,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     let seen = false
     let disposed = false
     let focusTimer
+    let loads = 0
     const fail = window.setTimeout(() => {
       if(seen)return
       if(canRetryLite)setLite(true)
@@ -165,6 +168,14 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       latest.current.onEvent(msg)
     }
     function loaded() {
+      // Slop's own frame loads once. After that, the game's code has opened
+      // another page in it, which nobody has reviewed.
+      if (game.source==='ai' && ++loads>1) {
+        setError('The game tried to open another page')
+        setBroken('crashed')
+        setLeft(true)
+        return
+      }
       toFrame(frame.current,'hello')
       configure()
       if (!builtin) {

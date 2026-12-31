@@ -44,6 +44,7 @@
 !server/follows.mjs
 !server/index.mjs
 !server/insights.mjs
+!server/links.mjs
 !server/schema.sql
 !server/scores.mjs
 !server/social.mjs

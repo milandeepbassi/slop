@@ -88,3 +88,27 @@ test('save a username, sign in elsewhere, replace a lost code and log out',async
   await page.reload()
   await expect(button(page,'Sign in')).toBeVisible()
 })
+
+test('a signed-in player gets a code that connects Slop Maker',async({page,playwright,home})=>{
+  await page.goto(home+'/me')
+  await button(page,'Claim username').click()
+  const dialog=sheet(page)
+  await dialog.getByLabel('Username',{exact:true}).fill('Moon_Pilot')
+  await button(dialog,'Claim username').click()
+  await readCode(page)
+  await button(dialog,'I saved my code').click()
+  await button(page,'Manage profile').click()
+  await button(dialog,'Connect Slop Maker').click()
+  await expect(dialog).toHaveAccessibleName('Connect Slop Maker')
+  const code=await dialog.locator('.profile-code').innerText()
+  expect(code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/)
+  expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true)
+  await expect(button(dialog,'Done')).toBeInViewport({ratio:1})
+  const app=await playwright.request.newContext()
+  try {
+    const answer=await app.post(home+'/api/generation',{headers:{origin:home},data:{connect:code}})
+    expect((await answer.json()).username).toBe('moon_pilot')
+  } finally {await app.dispose()}
+  await button(dialog,'Done').click()
+  await expect(dialog).toHaveCount(0)
+})

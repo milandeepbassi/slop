@@ -116,6 +116,18 @@ export function profileStore(db,{now=Date.now}={}) {
       if(!opened.results.length)throw incorrect()
       return {profile:{username,key},cookie:cookie(value,secure)}
     },
+    // For Slop Maker, which keeps its session itself instead of in a cookie.
+    async open(key) {
+      const value=token(),ms=now()
+      const [opened,,named]=await db.batch([
+        query('INSERT INTO profile_sessions(session_hash,profile_key,created_ms,expires_ms) SELECT ?,profile_key,?,? FROM profiles WHERE profile_key=? RETURNING profile_key',
+          sessionHash(value),ms,ms+lifetime*1000,key),
+        clean(ms),
+        query('SELECT username FROM profiles WHERE profile_key=?',key)
+      ])
+      if(!opened.results.length)throw signedOut()
+      return {username:named.results[0].username,session:value}
+    },
     async logout(header,secure=true) {
       const hash=session(header)
       if(hash)await query('DELETE FROM profile_sessions WHERE session_hash=?',hash).run()

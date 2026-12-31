@@ -1,4 +1,5 @@
 import {profileStore} from './profiles.mjs'
+import {linkStore} from './links.mjs'
 import {ApiError,invalid,isGameId,isGeneratedId,text} from './validation.mjs'
 
 const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
@@ -8,7 +9,7 @@ const who=p=>p?{username:p.username}:null
 // A profile session is independent of the anonymous visitor cookie. In
 // particular, presenting a guest cookie never proves a creator's identity.
 export function accountSession(db,headers,secure) {
-  const profiles=profileStore(db)
+  const profiles=profileStore(db),links=linkStore(db)
   const cookie=headers||''
   let active
   const current=()=>active??=profiles.current(cookie)
@@ -34,7 +35,10 @@ export function accountSession(db,headers,secure) {
     setCookie(result.cookie)
     return [{profile:who(result.profile),...(result.code?{code:result.code}:{})},action==='claim'?201:200]
   }
-  return {route,current,requireProfile}
+  // A short code for Slop Maker, and the session it trades it for.
+  const link=async()=>links.create(await requireProfile())
+  const connect=async code=>profiles.open(await links.take(code))
+  return {route,current,requireProfile,link,connect}
 }
 
 export async function requestGame(context,studio,store,body,consume,browser) {
@@ -48,7 +52,29 @@ export async function requestGame(context,studio,store,body,consume,browser) {
     await studio.crashed(input.crash,error,input.version)
     return {ok:true}
   }
+  if(Object.hasOwn(input,'connect')) {
+    if(Object.keys(input).length>1)throw invalid('Send only the code.')
+    await consume('login')
+    return context.connect(input.connect)
+  }
   const profile=await context.requireProfile()
+  if(Object.hasOwn(input,'link')) {
+    if(Object.keys(input).length>1 || input.link!==true)throw invalid('Unexpected field.')
+    await consume('login')
+    return context.link()
+  }
+  // Slop Maker sends the code in parts, because hosts limit a request's size.
+  if(Object.hasOwn(input,'made')) {
+    await consume('draft')
+    const {made,...rest}=input
+    if(!isGeneratedId(made))throw invalid('Send one game.')
+    if(Object.hasOwn(rest,'part')) {
+      await studio.receivePart(made,rest,profile)
+      return {ok:true}
+    }
+    const id=await studio.publishMade(made,rest,profile)
+    return {id,game:await store.getGame(id,browser())}
+  }
   // A new game waits as a draft while its maker's browser tests it.
   if(Object.hasOwn(input,'drop')) {
     if(Object.keys(input).length>1 || !isGeneratedId(input.drop))throw invalid('Choose one draft.')

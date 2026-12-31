@@ -1,0 +1,51 @@
+name: Slop Maker
+on:
+  pull_request:
+    branches: [main]
+    paths: ['maker/**', 'server/gen/**', 'public/games/studio/**', '.github/workflows/maker.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maker-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows app
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: maker
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm test
+      - name: Download the real Codex and ask it a question
+        run: node test/codex.mjs
+      - name: Build the installer
+        run: npm run pack
+      - name: Install it, then make and publish a game in it
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          powershell -Command "Start-Process -Wait (Get-Item dist/Slop-Maker-Setup-*.exe).FullName -ArgumentList '/S'"
+          app="$(find "$LOCALAPPDATA/Programs" -name 'Slop Maker.exe' | head -1)"
+          SLOP_MAKER_APP="$(cygpath -w "$app")" node test/app.mjs "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: slop-maker-windows
+          path: |
+            maker/dist/Slop-Maker-Setup-*.exe
+            ${{ runner.temp }}/shots
+          if-no-files-found: warn
