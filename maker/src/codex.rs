@@ -1,8 +1,10 @@
 //! Talks to `codex app-server`, the interface OpenAI's own Codex apps use. The sign-in stays with Codex:
-//! this app never sees it. Codex only writes text here. It has no shell, no files, no web and none of the
-//! person's own tools, and every answer must fit a JSON schema.
+//! this app never sees it. Codex has no shell, no files, no web and none of the person's own tools here, and
+//! every answer must fit a JSON schema. For a full game it gets a few tools that are this app's own, which
+//! work on that game's folder and nothing else.
 use crate::{
-    making::{Note, Question},
+    ai::{Account, Ai, Limit, SignIn, over},
+    making::{Hands, Note, Question},
     tools::Tool,
     util::{Fault, LOOK, Stop, first, lock},
 };
@@ -20,10 +22,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-const OFF: [&str; 17] = [
-    "shell_tool", "unified_exec", "apps", "plugins", "browser_use", "computer_use", "image_generation", "multi_agent", "multi_agent_v2", "sleep_tool",
-    "skill_mcp_dependency_install", "tool_suggest", "hooks", "memories", "code_mode_host", "view_image", "goals",
+const OFF: [&str; 15] = [
+    "shell_tool", "unified_exec", "apps", "plugins", "browser_use", "computer_use", "multi_agent", "multi_agent_v2", "sleep_tool",
+    "skill_mcp_dependency_install", "tool_suggest", "hooks", "memories", "code_mode_host", "goals",
 ];
+/// Off unless it works on a full game.
+const PICTURES: [&str; 2] = ["image_generation", "view_image"];
 
 fn failure(error: &Value) -> Fault {
     let known = match error["codexErrorInfo"].as_str() {
@@ -36,18 +40,16 @@ fn failure(error: &Value) -> Fault {
     Fault::new(known.0, known.1)
 }
 
-/// How much of the person's plan is used, for one stretch of time.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Limit {
-    pub minutes: i64,
-    pub used: i64,
-    /// In milliseconds.
-    pub resets: Option<i64>,
-}
-
 fn limits_in(said: &Value) -> Vec<Limit> {
     let read = |w: &Value| Some(Limit { minutes: w["windowDurationMins"].as_i64()?, used: w["usedPercent"].as_f64()?.round() as i64, resets: w["resetsAt"].as_i64().map(|s| s * 1000) });
     ["primary", "secondary"].iter().filter_map(|name| read(&said["rateLimits"][name])).collect()
+}
+
+/// A picture Codex made: the file it saved, or the picture itself.
+fn picture(item: &Value) -> Option<Vec<u8>> {
+    use base64::{Engine, prelude::BASE64_STANDARD};
+    let saved = item["savedPath"].as_str().and_then(|path| std::fs::read(path).ok());
+    saved.or_else(|| BASE64_STANDARD.decode(item["result"].as_str()?.trim()).ok()).filter(|b| !b.is_empty() && b.len() < 40 << 20)
 }
 
 /// The heading of a thought, once it is complete. Codex writes it first, between two pairs of stars.
@@ -62,6 +64,9 @@ enum Heard {
     /// A piece of a thought, and which one.
     Thinking(String, String),
     Text(String),
+    /// It uses a tool: the request to answer, the tool's name and what it is given.
+    Call(Value, String, Value),
+    Picture(Vec<u8>),
     Done(Result<(), Fault>),
 }
 
@@ -120,8 +125,12 @@ impl Line {
             }
             return;
         };
-        // Codex may ask for permission to do something. Making a game needs none.
         if !id.is_null() {
+            let to = (method == "item/tool/call").then(|| lock(&self.waiting).conversations.get(params["threadId"].as_str().unwrap_or("")).cloned()).flatten();
+            if to.is_some_and(|to| to.send(Heard::Call(id.clone(), params["tool"].as_str().unwrap_or("").into(), params["arguments"].clone())).is_ok()) {
+                return;
+            }
+            // Codex may ask for permission to do something. Making a game needs none.
             return self.send(&json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "Not available in Slop Maker." } }));
         }
         let mut waiting = lock(&self.waiting);
@@ -138,6 +147,10 @@ impl Line {
             "item/agentMessage/delta" => Heard::Note(Note::Written(params["delta"].as_str().map_or(0, |d| d.chars().count()))),
             "item/reasoning/summaryTextDelta" => Heard::Thinking(format!("{}/{}", params["itemId"], params["summaryIndex"]), params["delta"].as_str().unwrap_or("").into()),
             "item/started" if item["type"] == "reasoning" => Heard::Note(Note::Thinking),
+            "item/completed" if item["type"] == "imageGeneration" => match picture(item) {
+                Some(bytes) => Heard::Picture(bytes),
+                None => return,
+            },
             "item/completed" if item["type"] == "agentMessage" => Heard::Text(item["text"].as_str().unwrap_or("").into()),
             "turn/completed" => Heard::Done(match params["turn"]["status"].as_str() {
                 Some("completed") => Ok(()),
@@ -174,14 +187,8 @@ impl Drop for Line {
     }
 }
 
-/// Who is signed in. The plan is not known for other providers.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Account {
-    pub plan: Option<String>,
-}
-
 pub struct Codex {
-    pub tool: Tool,
+    tool: Tool,
     cwd: PathBuf,
     line: Mutex<Option<Arc<Line>>>,
 }
@@ -227,7 +234,8 @@ impl Codex {
                 line.gone(Fault::new("GONE", format!("Codex closed unexpectedly{}.", said.unwrap_or_default())));
             }
         });
-        let hello = json!({ "clientInfo": { "name": "slop_maker", "title": "Slop Maker", "version": env!("CARGO_PKG_VERSION") } });
+        let hello = json!({ "clientInfo": { "name": "slop_maker", "title": "Slop Maker", "version": env!("CARGO_PKG_VERSION") },
+            "capabilities": { "experimentalApi": true } });
         line.request("initialize", hello, 30)?;
         line.send(&json!({ "jsonrpc": "2.0", "method": "initialized" }));
         let config = line.request("config/read", json!({}), 30).unwrap_or_default();
@@ -236,60 +244,8 @@ impl Codex {
         Ok(line)
     }
 
-    pub fn stop(&self) {
-        if let Some(line) = lock(&self.line).take() {
-            line.close();
-        }
-    }
-
-    /// Who is signed in, or None. Codex set up with another provider needs nobody.
-    pub fn account(&self) -> Result<Option<Account>, Fault> {
-        let said = self.line()?.request("account/read", json!({ "refreshToken": false }), 60)?;
-        if said["account"].is_object() {
-            return Ok(Some(Account { plan: said["account"]["planType"].as_str().map(Into::into) }));
-        }
-        Ok((said["requiresOpenaiAuth"] != true).then_some(Account { plan: None }))
-    }
-
-    /// How much of the plan is used. Empty when Codex doesn't say.
-    pub fn limits(&self) -> Vec<Limit> {
-        let said = self.line().and_then(|line| line.request("account/rateLimits/read", Value::Null, 30));
-        said.map(|s| limits_in(&s)).unwrap_or_default()
-    }
-
-    /// Gives the page to sign in on, and what says when that is done.
-    pub fn sign_in(&self) -> Result<(String, Receiver<Result<(), Fault>>), Fault> {
-        let line = self.line()?;
-        let said = line.request("account/login/start", json!({ "type": "chatgpt" }), 60)?;
-        let (to, done) = mpsc::channel();
-        lock(&line.waiting).logins.insert(said["loginId"].as_str().unwrap_or("").into(), to);
-        Ok((said["authUrl"].as_str().unwrap_or("").into(), done))
-    }
-
-    /// One question, one JSON answer. Each has a conversation of its own, because it holds the whole game
-    /// and old versions would only use up the plan.
-    pub fn ask(&self, question: &Question, note: &dyn Fn(Note), stop: &Stop) -> Result<Value, Fault> {
-        stop.check()?;
-        let line = self.line()?;
-        let mut config = Map::from_iter(OFF.map(|name| (format!("features.{name}"), json!(false))));
-        config.extend([("web_search".to_string(), json!("disabled")), ("model_verbosity".into(), json!("medium")), ("project_doc_max_bytes".into(), json!(0))]);
-        config.extend(lock(&line.servers).iter().map(|name| (format!("mcp_servers.{name}.enabled"), json!(false))));
-        let opened = line.request("thread/start", json!({ "cwd": self.cwd, "ephemeral": true, "approvalPolicy": "never", "sandbox": "read-only",
-            "baseInstructions": question.instructions, "config": config }), 60)?;
-        let id = opened["thread"]["id"].as_str().ok_or_else(|| Fault::new("FAILED", "This version of Codex can’t be used. Update Codex."))?.to_string();
-        let (to, heard) = mpsc::channel();
-        lock(&line.waiting).conversations.insert(id.clone(), to);
-        let answer = self.answer(&line, &id, question, note, stop, &heard);
-        lock(&line.waiting).conversations.remove(&id);
-        answer.map_err(|mut why| {
-            if why.code == "LIMIT" {
-                why.until = self.limits().iter().filter(|l| l.used >= 100).filter_map(|l| l.resets).max();
-            }
-            why
-        })
-    }
-
-    fn answer(&self, line: &Line, id: &str, question: &Question, note: &dyn Fn(Note), stop: &Stop, heard: &Receiver<Heard>) -> Result<Value, Fault> {
+    #[allow(clippy::too_many_arguments)]
+    fn answer(&self, line: &Line, id: &str, question: &Question, hands: Option<&dyn Hands>, note: &dyn Fn(Note), stop: &Stop, heard: &Receiver<Heard>) -> Result<Value, Fault> {
         let mut input = vec![json!({ "type": "text", "text": question.text })];
         input.extend(question.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
         let started = line.request("turn/start", json!({ "threadId": id, "effort": question.effort, "summary": "auto", "outputSchema": question.schema, "input": input }), 60)?;
@@ -323,6 +279,18 @@ impl Codex {
                     }
                 }
                 Ok(Heard::Text(said)) => text = said,
+                Ok(Heard::Call(call, tool, args)) => {
+                    let said = hands.map_or(Err("There are no tools here.".into()), |h| h.call(&tool, &args));
+                    let (success, text) = match said {
+                        Ok(answer) if answer.pictures.is_empty() => (true, answer.text),
+                        Ok(answer) => (true, format!("{}\nOpen each of these with view_image:\n{}", answer.text, answer.pictures.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))),
+                        Err(why) => (false, why),
+                    };
+                    line.send(&json!({ "jsonrpc": "2.0", "id": call, "result": { "success": success, "contentItems": [{ "type": "inputText", "text": text }] } }));
+                    written = 0;
+                    note(Note::Thinking);
+                }
+                Ok(Heard::Picture(bytes)) => if let Some(hands) = hands { hands.picture(&bytes) },
                 Ok(Heard::Done(how)) => {
                     how?;
                     return serde_json::from_str(&text).ok().filter(Value::is_object).ok_or_else(|| Fault::new("UNREADABLE", "Codex gave an answer that isn’t a game."));
@@ -331,5 +299,72 @@ impl Codex {
                 Err(RecvTimeoutError::Disconnected) => return Err(Fault::new("GONE", "Codex closed unexpectedly.")),
             }
         }
+    }
+}
+
+impl Ai for Codex {
+    fn tool(&self) -> &Tool {
+        &self.tool
+    }
+
+    fn stop(&self) {
+        if let Some(line) = lock(&self.line).take() {
+            line.close();
+        }
+    }
+
+    /// Who is signed in, or None. Codex set up with another provider needs nobody.
+    fn account(&self) -> Result<Option<Account>, Fault> {
+        let said = self.line()?.request("account/read", json!({ "refreshToken": false }), 60)?;
+        if said["account"].is_object() {
+            return Ok(Some(Account { plan: said["account"]["planType"].as_str().map(Into::into) }));
+        }
+        Ok((said["requiresOpenaiAuth"] != true).then_some(Account { plan: None }))
+    }
+
+    /// How much of the plan is used. Empty when Codex doesn't say.
+    fn limits(&self) -> Vec<Limit> {
+        let said = self.line().and_then(|line| line.request("account/rateLimits/read", Value::Null, 30));
+        said.map(|s| limits_in(&s)).unwrap_or_default()
+    }
+
+    /// Gives the page to sign in on, and what says when that is done.
+    fn sign_in(&self, _: &str) -> Result<SignIn, Fault> {
+        let line = self.line()?;
+        let said = line.request("account/login/start", json!({ "type": "chatgpt" }), 60)?;
+        let (to, done) = mpsc::channel();
+        lock(&line.waiting).logins.insert(said["loginId"].as_str().unwrap_or("").into(), to);
+        Ok((said["authUrl"].as_str().map(Into::into), done))
+    }
+
+    /// One question, one JSON answer. Each has a conversation of its own, because it holds the whole game
+    /// and old versions would only use up the plan.
+    fn ask(&self, question: &Question, hands: Option<&dyn Hands>, note: &dyn Fn(Note), stop: &Stop) -> Result<Value, Fault> {
+        stop.check()?;
+        let line = self.line()?;
+        let mut config = Map::from_iter(OFF.map(|name| (format!("features.{name}"), json!(false))));
+        config.extend(PICTURES.map(|name| (format!("features.{name}"), json!(hands.is_some()))));
+        config.extend([("web_search".to_string(), json!("disabled")), ("model_verbosity".into(), json!("medium")), ("project_doc_max_bytes".into(), json!(0))]);
+        config.extend(lock(&line.servers).iter().map(|name| (format!("mcp_servers.{name}.enabled"), json!(false))));
+        let mut wanted = json!({ "cwd": self.cwd, "ephemeral": true, "approvalPolicy": "never", "sandbox": "read-only", "baseInstructions": question.instructions, "config": config });
+        if let Some(hands) = hands {
+            let mut tools = hands.tools();
+            for tool in tools.as_array_mut().into_iter().flatten() {
+                tool["type"] = "function".into();
+            }
+            wanted["dynamicTools"] = tools;
+        }
+        let opened = line.request("thread/start", wanted, 60)?;
+        let id = opened["thread"]["id"].as_str().ok_or_else(|| Fault::new("FAILED", "This version of Codex can’t be used. Update Codex."))?.to_string();
+        let (to, heard) = mpsc::channel();
+        lock(&line.waiting).conversations.insert(id.clone(), to);
+        let answer = self.answer(&line, &id, question, hands, note, stop, &heard);
+        lock(&line.waiting).conversations.remove(&id);
+        answer.map_err(|mut why| {
+            if why.code == "LIMIT" {
+                why.until = over(&self.limits());
+            }
+            why
+        })
     }
 }

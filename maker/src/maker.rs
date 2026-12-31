@@ -1,8 +1,11 @@
 //! What the window can do: make games, change them, and publish them.
 use crate::{
-    codex::{Codex, Limit},
+    ai::{Ai, Limit, Who},
+    claude::Claude,
+    codex::Codex,
     games::{Game, Games, Held},
-    making::{self, Kit, Note, Question, Tested},
+    making::{self, Hands, Kit, Note, Question, Tested},
+    project::Project,
     site::Site,
     system, tools,
     update::Updater,
@@ -24,18 +27,19 @@ const AT_ONCE: usize = 2;
 pub trait Window: Send + Sync {
     fn tell(&self, change: Value);
     /// Plays a game where nobody sees it.
-    fn play(&self, recipe: &Value, folder: &Path, stop: &Stop) -> Result<Tested, Fault>;
+    /// `root` is the folder of a full game. Pictures go into `folder`.
+    fn play(&self, recipe: &Value, root: Option<&Path>, folder: &Path, stop: &Stop) -> Result<Tested, Fault>;
     fn quit(&self);
 }
 
 #[derive(Clone, Default)]
-struct Ai {
+struct Mind {
     /// "checking", "missing", "downloading", "signed-out", "ready" or "failed".
     state: &'static str,
     plan: Option<String>,
     limits: Vec<Limit>,
     problem: Option<String>,
-    codex: Option<Arc<Codex>>,
+    ai: Option<Arc<dyn Ai>>,
 }
 
 #[derive(Default)]
@@ -51,7 +55,7 @@ pub struct Maker {
     running: Mutex<HashMap<String, Stop>>,
     publishing: Mutex<HashSet<String>>,
     person: Mutex<Person>,
-    ai: Mutex<Ai>,
+    minds: [Mutex<Mind>; 2],
     site: Site,
     window: Box<dyn Window>,
     pub updater: Updater,
@@ -79,9 +83,9 @@ fn view(game: &Game) -> Value {
     let (last, out) = (game.latest(), game.published.as_ref());
     let mut seen = brief(game);
     let more = json!({
-        "idea": game.idea, "size": game.size, "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
+        "idea": game.idea, "size": game.size, "lead": Who::from(&game.lead).id(), "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
         "requests": game.requests, "problem": game.problem, "unfinished": game.unfinished(), "waits": game.waits,
-        "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| &v.recipe),
+        "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| if game.size == "full" { json!({ "full": format!("{}.{}", game.id, v.at) }) } else { v.recipe.clone() }),
         "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url),
     });
     if let (Value::Object(seen), Value::Object(more)) = (&mut seen, more) {
@@ -93,20 +97,34 @@ fn view(game: &Game) -> Value {
 /// Building one game.
 struct Work {
     maker: Arc<Maker>,
-    codex: Arc<Codex>,
+    lead: Who,
+    ai: Arc<dyn Ai>,
     game: Held,
     id: String,
 }
 
 impl Kit for Work {
-    fn ask(&self, question: &Question, stop: &Stop) -> Result<Value, Fault> {
-        let answer = self.codex.ask(question, &|note| self.note(note), stop);
-        let maker = self.maker.clone();
-        thread::spawn(move || maker.look_at_limits());
+    fn ask(&self, question: &Question, hands: Option<&dyn Hands>, stop: &Stop) -> Result<Value, Fault> {
+        let answer = self.ai.ask(question, hands, &|note| self.note(note), stop);
+        self.maker.look_soon(self.lead);
         answer
     }
-    fn play(&self, recipe: &Value, stop: &Stop) -> Result<Tested, Fault> {
-        self.maker.window.play(recipe, &self.maker.games.folder(&self.id)?.join("shots"), stop)
+    fn partner(&self) -> Option<Who> {
+        let other = self.lead.other();
+        self.maker.ready(other).map(|_| other)
+    }
+    fn ask_partner(&self, question: &Question, hands: &dyn Hands, stop: &Stop) -> Result<Value, Fault> {
+        let other = self.lead.other();
+        let ai = self.maker.ready(other).ok_or_else(|| Fault::new("GONE", "It isn’t connected."))?;
+        let answer = ai.ask(question, Some(hands), &|note| self.note(note), stop);
+        self.maker.look_soon(other);
+        answer
+    }
+    fn project(&self) -> Result<Project, Fault> {
+        Ok(Project::new(&self.maker.games.folder(&self.id)?))
+    }
+    fn play(&self, recipe: &Value, root: Option<&Path>, stop: &Stop) -> Result<Tested, Fault> {
+        self.maker.window.play(recipe, root, &self.maker.games.folder(&self.id)?.join("shots"), stop)
     }
     fn change(&self, change: &mut dyn FnMut(&mut Game)) -> Result<(), Fault> {
         self.maker.change(&self.game, change)
@@ -118,6 +136,7 @@ impl Kit for Work {
             Note::Thought(text) => return drop(self.change(&mut |g| g.say("thought", text.clone()))),
             Note::Thinking => progress["thinking"] = true.into(),
             Note::Written(count) => progress["written"] = count.into(),
+            Note::Doing(text) => progress["doing"] = text.into(),
             Note::Testing => progress["testing"] = true.into(),
         }
         self.maker.window.tell(json!({ "progress": progress }));
@@ -136,17 +155,19 @@ impl Maker {
         let _ = std::fs::create_dir_all(data.join("work"));
         Arc::new(Self {
             games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }),
-            ai: Mutex::new(Ai { state: "checking", ..Default::default() }), site, window, updater: Updater::new(&data), downloading: Stop::default(), data,
+            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), downloading: Stop::default(), data,
         })
     }
 
     pub fn state(&self) -> Value {
         let mut games: Vec<Value> = lock(&self.all).values().map(|g| brief(&lock(g))).collect();
         games.sort_by_key(|g| std::cmp::Reverse(g["created"].as_i64()));
-        let ai = lock(&self.ai).clone();
+        let mind = |who| {
+            let ai = lock(self.mind(who)).clone();
+            json!({ "state": ai.state, "plan": ai.plan, "problem": ai.problem, "limits": ai.limits.iter().map(|l| json!({ "minutes": l.minutes, "used": l.used, "resets": l.resets })).collect::<Vec<_>>() })
+        };
         json!({
-            "games": games, "username": lock(&self.person).username, "codex": { "state": ai.state, "plan": ai.plan, "problem": ai.problem,
-                "limits": ai.limits.iter().map(|l| json!({ "minutes": l.minutes, "used": l.used, "resets": l.resets })).collect::<Vec<_>>() },
+            "games": games, "username": lock(&self.person).username, "chatgpt": mind(Who::ChatGpt), "claude": mind(Who::Claude),
             "update": lock(&self.updater.ready).as_ref().map(|u| &u.version),
         })
     }
@@ -155,9 +176,19 @@ impl Maker {
         self.window.tell(json!({ "state": self.state() }));
     }
 
-    fn set_ai(&self, state: &'static str, plan: Option<String>, problem: Option<String>) {
+    fn mind(&self, who: Who) -> &Mutex<Mind> {
+        &self.minds[who as usize]
+    }
+
+    /// The AI, if it can be used now.
+    fn ready(&self, who: Who) -> Option<Arc<dyn Ai>> {
+        let mind = lock(self.mind(who));
+        mind.ai.clone().filter(|_| mind.state == "ready")
+    }
+
+    fn set_ai(&self, who: Who, state: &'static str, plan: Option<String>, problem: Option<String>) {
         {
-            let mut ai = lock(&self.ai);
+            let mut ai = lock(self.mind(who));
             (ai.state, ai.plan, ai.problem) = (state, plan, problem);
         }
         self.tell_state();
@@ -171,32 +202,39 @@ impl Maker {
         Ok(result)
     }
 
-    pub fn check_codex(&self) {
-        self.set_ai("checking", None, None);
-        let Some(tool) = tools::find(&self.data.join("codex")) else { return self.set_ai("missing", None, None) };
-        let codex = {
-            let mut ai = lock(&self.ai);
-            let same = ai.codex.as_ref().filter(|c| c.tool == tool).cloned();
-            let codex = same.unwrap_or_else(|| Arc::new(Codex::new(tool, self.data.join("work"))));
-            ai.codex = Some(codex.clone());
-            codex
+    pub fn check(&self, who: Who) {
+        self.set_ai(who, "checking", None, None);
+        let found = match who { Who::ChatGpt => tools::find(&self.data.join("codex")), Who::Claude => tools::find_claude() };
+        let Some(tool) = found else { return self.set_ai(who, "missing", None, None) };
+        let ai = {
+            let mut mind = lock(self.mind(who));
+            let same = mind.ai.as_ref().filter(|c| *c.tool() == tool).cloned();
+            let work = self.data.join("work");
+            let ai = same.unwrap_or_else(|| match who { Who::ChatGpt => Arc::new(Codex::new(tool, work)), Who::Claude => Arc::new(Claude::new(tool, work)) });
+            mind.ai = Some(ai.clone());
+            ai
         };
-        match codex.account() {
+        match ai.account() {
             Ok(Some(account)) => {
-                self.set_ai("ready", account.plan, None);
-                self.look_at_limits();
+                self.set_ai(who, "ready", account.plan, None);
+                self.look_at_limits(who);
             }
-            Ok(None) => self.set_ai("signed-out", None, None),
-            Err(why) => self.set_ai("failed", None, Some(why.message)),
+            Ok(None) => self.set_ai(who, "signed-out", None, None),
+            Err(why) => self.set_ai(who, "failed", None, Some(why.message)),
         }
     }
 
-    fn look_at_limits(&self) {
-        let Some(codex) = lock(&self.ai).codex.clone() else { return };
-        let limits = codex.limits();
-        if !limits.is_empty() && std::mem::replace(&mut lock(&self.ai).limits, limits.clone()) != limits {
+    fn look_at_limits(&self, who: Who) {
+        let Some(ai) = lock(self.mind(who)).ai.clone() else { return };
+        let limits = ai.limits();
+        if !limits.is_empty() && std::mem::replace(&mut lock(self.mind(who)).limits, limits.clone()) != limits {
             self.tell_state();
         }
+    }
+
+    fn look_soon(self: &Arc<Self>, who: Who) {
+        let maker = self.clone();
+        thread::spawn(move || maker.look_at_limits(who));
     }
 
     /// Goes on with games that wait for the plan's limit to reset, for as long as the app runs.
@@ -226,9 +264,11 @@ impl Maker {
     pub fn close(&self) {
         lock(&self.running).values().for_each(Stop::now);
         self.downloading.now();
-        let codex = lock(&self.ai).codex.take();
-        if let Some(codex) = codex {
-            codex.stop();
+        for mind in &self.minds {
+            let ai = lock(mind).ai.take();
+            if let Some(ai) = ai {
+                ai.stop();
+            }
         }
     }
 
@@ -237,10 +277,8 @@ impl Maker {
     }
 
     fn start(self: &Arc<Self>, game: &Held) -> Result<(), Fault> {
-        let codex = {
-            let ai = lock(&self.ai);
-            ai.codex.clone().filter(|_| ai.state == "ready").ok_or_else(|| fault("Connect ChatGPT first."))?
-        };
+        let lead = Who::from(&lock(game).lead);
+        let ai = self.ready(lead).ok_or_else(|| fault(&format!("Connect {} first.", lead.name())))?;
         let (id, stop) = (lock(game).id.clone(), Stop::default());
         {
             let mut running = lock(&self.running);
@@ -252,7 +290,7 @@ impl Maker {
             }
             running.insert(id.clone(), stop.clone());
         }
-        let work = Work { maker: self.clone(), codex, game: game.clone(), id };
+        let work = Work { maker: self.clone(), lead, ai, game: game.clone(), id };
         thread::spawn(move || {
             let _awake = system::Awake::new();
             loop {
@@ -269,15 +307,16 @@ impl Maker {
             }
             let problem = lock(&work.game).problem.as_ref().map(|p| p.code.clone());
             if problem.is_some_and(|code| code == "SIGNED_OUT" || code == "GONE") {
-                work.maker.check_codex();
+                work.maker.check(work.lead);
             }
             work.maker.tell_state();
         });
         Ok(())
     }
 
-    fn create(self: &Arc<Self>, idea: &Value, size: &Value) -> Result<Value, Fault> {
-        let game = Game::new(&words(idea, 2000)?, if size == "quick" { "quick" } else { "big" });
+    fn create(self: &Arc<Self>, idea: &Value, size: &Value, lead: &Value) -> Result<Value, Fault> {
+        let mut game = Game::new(&words(idea, 2000)?, match size.as_str() { Some("quick") => "quick", Some("full") => "full", _ => "big" });
+        game.lead = Who::from(lead.as_str().unwrap_or("")).id().into();
         let (id, held) = (game.id.clone(), Arc::new(Mutex::new(game)));
         lock(&self.all).insert(id.clone(), held.clone());
         if let Err(why) = self.start(&held) {
@@ -292,6 +331,19 @@ impl Maker {
         // It joins the queue. A game that is being made picks it up after this step.
         self.change(&game, |g| g.requests.push(wish))?;
         self.start(&game)?;
+        Ok(view(&lock(&game)))
+    }
+
+    /// Lets the other AI go on with a game.
+    fn lead(&self, id: &Value, who: &Value) -> Result<Value, Fault> {
+        let (game, who) = (self.find(id)?, Who::from(who.as_str().unwrap_or("")));
+        if lock(&self.running).contains_key(id.as_str().unwrap_or("")) {
+            return Err(fault("Stop the game first."));
+        }
+        if self.ready(who).is_none() {
+            return Err(fault(&format!("Connect {} first.", who.name())));
+        }
+        self.change(&game, |g| (g.lead, g.problem, g.waits) = (who.id().into(), None, false))?;
         Ok(view(&lock(&game)))
     }
 
@@ -323,12 +375,25 @@ impl Maker {
         if lock(&self.running).contains_key(id.as_str().unwrap_or("")) {
             return Err(fault("Stop the game first."));
         }
-        self.change(&game, |g| {
-            if g.go_back(at.as_i64().unwrap_or(0)) {
-                g.say("back", "Went back to an earlier version.");
+        let files = self.change(&game, |g| {
+            if !g.go_back(at.as_i64().unwrap_or(0)) {
+                return None;
             }
+            g.say("back", "Went back to an earlier version.");
+            g.latest().filter(|_| g.size == "full").map(|v| v.files.clone())
         })?;
+        if let Some(files) = files {
+            Project::new(&self.games.folder(id.as_str().unwrap_or(""))?).restore(&files)?;
+        }
         Ok(view(&lock(&game)))
+    }
+
+    /// A file of one version of a full game. `game` is its ID and when that version was made.
+    pub fn file(&self, game: &str, path: &str) -> Option<Vec<u8>> {
+        let (id, at) = game.split_once('.')?;
+        let (held, at) = (self.find(&id.into()).ok()?, at.parse::<i64>().ok()?);
+        let hash = lock(&held).versions.iter().find(|v| v.at == at)?.files.iter().find(|f| f.path == path)?.hash.clone();
+        Project::new(&self.games.folder(id).ok()?).read(&hash)
     }
 
     fn remove(&self, id: &Value) -> Result<(), Fault> {
@@ -400,7 +465,7 @@ impl Maker {
     }
 
     fn get_codex(&self) {
-        self.set_ai("downloading", None, None);
+        self.set_ai(Who::ChatGpt, "downloading", None, None);
         let shown = Mutex::new(0.0);
         let progress = |part: f64| {
             let mut shown = lock(&shown);
@@ -410,34 +475,44 @@ impl Maker {
             }
         };
         match tools::download(&self.data.join("codex"), &progress, &self.downloading) {
-            Ok(()) => self.check_codex(),
-            Err(why) => self.set_ai("missing", None, Some(why.message)),
+            Ok(()) => self.check(Who::ChatGpt),
+            Err(why) => self.set_ai(Who::ChatGpt, "missing", None, Some(why.message)),
         }
     }
 
-    fn sign_in(self: &Arc<Self>) -> Result<(), Fault> {
-        let codex = lock(&self.ai).codex.clone().ok_or_else(|| fault("Set up Codex first."))?;
-        let (page, done) = codex.sign_in()?;
-        let host = page.strip_prefix("https://").and_then(|p| p.split('/').next()).unwrap_or("");
-        if !["openai.com", "chatgpt.com"].iter().any(|ours| host == *ours || host.ends_with(&format!(".{ours}"))) {
-            return Err(fault("Codex gave an unexpected sign-in page."));
+    fn sign_in(self: &Arc<Self>, who: Who, how: &str) -> Result<(), Fault> {
+        let ai = lock(self.mind(who)).ai.clone().ok_or_else(|| fault(&format!("Set up {} first.", who.name())))?;
+        let (page, done) = ai.sign_in(how)?;
+        if let Some(page) = page {
+            let host = page.strip_prefix("https://").and_then(|p| p.split('/').next()).unwrap_or("");
+            if !["openai.com", "chatgpt.com"].iter().any(|ours| host == *ours || host.ends_with(&format!(".{ours}"))) {
+                return Err(fault("Codex gave an unexpected sign-in page."));
+            }
+            system::open(&page);
         }
-        system::open(&page);
         let maker = self.clone();
         thread::spawn(move || {
             let _ = done.recv_timeout(Duration::from_secs(1800));
-            maker.check_codex();
+            maker.check(who);
         });
         Ok(())
     }
 
     fn open_link(&self, kind: &Value, id: &Value) -> Result<(), Fault> {
         match kind.as_str() {
+            Some("claude") => system::open("https://code.claude.com/docs/en/setup"),
             Some("site") => system::open(&self.site.origin),
             Some("game") => {
                 let game = self.find(id)?;
                 let page = lock(&game).published.as_ref().map(|p| p.id.clone()).filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
                 system::open(&format!("{}/g/{}", self.site.origin, page.ok_or_else(|| fault("That game isn’t on Slop."))?));
+            }
+            // For adding pictures, sounds and models of one's own.
+            Some("folder") => {
+                self.find(id)?;
+                let project = Project::new(&self.games.folder(id.as_str().unwrap_or(""))?);
+                std::fs::create_dir_all(project.root())?;
+                system::open(&project.root().display().to_string());
             }
             _ => {}
         }
@@ -451,7 +526,8 @@ impl Maker {
         match name {
             "state" => Ok(self.state()),
             "game" => Ok(view(&lock(&*self.find(arg(0))?))),
-            "create" => self.create(arg(0), arg(1)),
+            "create" => self.create(arg(0), arg(1), arg(2)),
+            "lead" => self.lead(arg(0), arg(1)),
             "ask" => self.ask(arg(0), arg(1)),
             "resume" => self.start(&self.find(arg(0))?).map(done),
             "stop" => self.stop(arg(0)).map(done),
@@ -462,9 +538,9 @@ impl Maker {
             "publish" => self.publish(arg(0)),
             "connect" => self.connect(arg(0)),
             "disconnect" => self.disconnect().map(done),
-            "checkCodex" => Ok(done(self.check_codex())),
+            "check" => Ok(done(self.check(Who::from(arg(0).as_str().unwrap_or(""))))),
             "getCodex" => Ok(done(self.get_codex())),
-            "signIn" => self.sign_in().map(done),
+            "signIn" => self.sign_in(Who::from(arg(0).as_str().unwrap_or("")), arg(1).as_str().unwrap_or("")).map(done),
             "openLink" => self.open_link(arg(0), arg(1)).map(done),
             "update" => {
                 self.updater.install(true)?;
@@ -479,18 +555,19 @@ impl Maker {
 /// How long a test may take before the game counts as stuck.
 pub const TEST_LIMIT: Duration = Duration::from_secs(95);
 
+/// A picture as a page gives it. A game draws these, so look that they are what they say.
+pub fn jpeg(picture: &Value) -> Option<Vec<u8>> {
+    use base64::{Engine, prelude::BASE64_STANDARD};
+    let bytes = BASE64_STANDARD.decode(picture.as_str()?.strip_prefix("data:image/jpeg;base64,")?).ok()?;
+    (bytes.starts_with(&[0xff, 0xd8, 0xff]) && bytes.len() <= 4 << 20).then_some(bytes)
+}
+
 /// Saves the pictures a test took.
 pub fn save_shots(folder: &Path, shots: &Value) -> Vec<PathBuf> {
-    use base64::{Engine, prelude::BASE64_STANDARD};
     let save = |(n, shot): (usize, &Value)| {
-        let bytes = BASE64_STANDARD.decode(shot.as_str()?.strip_prefix("data:image/jpeg;base64,")?).ok()?;
-        // A game draws these, so look that they are what they say.
-        if !bytes.starts_with(&[0xff, 0xd8, 0xff]) || bytes.len() > 4 << 20 {
-            return None;
-        }
         let file = folder.join(format!("{}-{n}.jpg", now_millis()));
-        write_whole(&file, &bytes).ok()?;
+        write_whole(&file, &jpeg(shot)?).ok()?;
         Some(file)
     };
-    shots.as_array().into_iter().flatten().take(4).enumerate().filter_map(save).collect()
+    shots.as_array().into_iter().flatten().take(6).enumerate().filter_map(save).collect()
 }

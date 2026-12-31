@@ -4,7 +4,7 @@
 //   node test/app.mjs <the app> [folder for pictures]
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
-import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises'
+import {copyFile,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -30,10 +30,10 @@ async function drive(plan) {
   const script=join(folder,'drive.js'),driven=join(folder,'driven.json')
   await rm(driven,{force:true})
   await writeFile(script,'const plan='+JSON.stringify(plan)+'\n'+await readFile(join(here,'drive.js'),'utf8'))
-  const app=spawn(program,[],{stdio:'inherit',env:{...process.env,SLOP_MAKER_DATA:join(folder,'data'),SLOP_MAKER_SITE:origin,SLOP_MAKER_CODEX:join(here,'fake-codex.mjs'),
+  const app=spawn(program,[],{stdio:'inherit',env:{...process.env,SLOP_MAKER_DATA:join(folder,'data'),SLOP_MAKER_SITE:origin,SLOP_MAKER_CODEX:join(here,'fake-codex.mjs'),SLOP_MAKER_CLAUDE:join(here,'fake-claude.mjs'),
     SLOP_MAKER_DRIVE:script,SLOP_MAKER_DRIVEN:driven,FAKE_CODEX_LOG:log,FAKE_CODEX_SIGNED_OUT:'0',FAKE_CODEX_DELAY:'300'}})
   const timer=setTimeout(()=>app.kill(),500_000)
-  if(shots)for(const [n,at] of [2000,8000,16000,24000].entries())setTimeout(()=>screen(join(shots,(plan.first ? 'first' : 'second')+'-'+n+'.png')),at).unref()
+  if(shots)for(const [n,at] of [2000,8000,16000,24000].entries())setTimeout(()=>screen(join(shots,(plan.full ? 'full' : plan.first ? 'first' : 'second')+'-'+n+'.png')),at).unref()
   const code=await new Promise((done,failed)=>app.on('exit',done).on('error',failed))
   clearTimeout(timer)
   const {error,steps}=JSON.parse(await readFile(driven,'utf8').catch(()=>JSON.stringify({error:'The app closed by itself, code '+code,steps:[]})))
@@ -70,6 +70,17 @@ try {
   const [after,...others]=await mine()
   assert.deepEqual([after.id,others.length],[game.id,0])
   assert.notEqual(after.version,game.version)
+  // Claude builds a full game in a folder with the app's tools, tries it out, and gets a picture from ChatGPT.
+  await drive({full:true,lead:'claude',expect:['Asked ChatGPT: Make a picture','Made a picture','ChatGPT answered'],pause:shots ? 3000 : 0})
+  const saved=join(folder,'data','games'),full=(await Promise.all((await readdir(saved)).map(async id=>({id,...JSON.parse(await readFile(join(saved,id,'game.json'),'utf8'))})))).find(one=>one.size==='full')
+  assert.deepEqual(full.versions.map(version=>version.score),[3,3,3,3,3],JSON.stringify(full.versions.map(version=>version.report)))
+  for(const name of ['slop-cover.jpg','slop-clip.jpg']) {
+    const file=full.versions.at(-1).files.find(({path})=>path===name)
+    assert.ok(file?.size>8000,name+' is empty')
+    if(shots)await copyFile(join(saved,full.id,'files',file.hash),join(shots,name))
+  }
+  if(shots)await Promise.all(full.versions.at(-1).shots.map((path,n)=>copyFile(path,join(shots,'full-seen-'+n+'.jpg'))))
+  console.log('A full game was built and tested, after '+seconds())
   console.log('The app works from idea to published update, in '+seconds())
 } finally {
   await arcade.close()

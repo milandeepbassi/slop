@@ -29,7 +29,19 @@
   let error=null
   try {
     await says('Plus plan',30)
-    if(plan.first) {
+    if(plan.full) {
+      type(await until('the idea',()=>$('idea')),'A golden knot in a quiet room')
+      ;[...document.querySelectorAll('input[name=size]')].find(i=>i.value==='full').click()
+      ;(await until('the choice of Claude',()=>document.querySelector('input[name=lead][value='+plan.lead+']'))).click()
+      await press('Make it')
+      await says('Your game is ready to play.',420)
+      for(const text of ['Tried it out: no problems',...plan.expect])if(!game.log.some(line=>line.text.startsWith(text)))throw Error('Never happened: '+text+'\n'+game.log.map(line=>line.text).join('\n'))
+      await until('the game itself',()=>document.querySelector('.screen iframe') && heard.includes('slop:ready'))
+      await press('Fill the window')
+      await wait(plan.pause)
+      await press('Smaller')
+      steps.push('versions '+game.versions.length)
+    } else if(plan.first) {
       type(await until('the idea',()=>$('idea')),'A tarot reader in a candle-lit tent')
       ;[...document.querySelectorAll('input[name=size]')].find(i=>i.value==='quick').click()
       await press('Make it')

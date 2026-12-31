@@ -135,6 +135,15 @@ pub fn find(own: &Path) -> Option<Tool> {
     search("codex", &dirs).or_else(own)
 }
 
+/// The Claude Code the person installed. This app never installs or changes it.
+pub fn find_claude() -> Option<Tool> {
+    let dirs = folders();
+    match env::var_os("SLOP_MAKER_CLAUDE") {
+        Some(chosen) => start_with(Path::new(&chosen), &dirs),
+        None => search("claude", &dirs),
+    }
+}
+
 /// Passes on what it reads, counting and fingerprinting it.
 struct Watched<'a, R> {
     from: R,

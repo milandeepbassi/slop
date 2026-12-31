@@ -31,6 +31,7 @@ tar = { version = "0.4", default-features = false }
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 # Runs Slop's own checks (server/gen), so the app and the site never disagree about a game.
 rquickjs = { version = "0.9", features = ["loader"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 wry = "0.58"
 tao = "0.38"
 

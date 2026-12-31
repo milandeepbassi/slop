@@ -1,4 +1,5 @@
 //! The games on this computer. Each is a folder with one JSON file and its test pictures.
+use crate::project;
 use crate::util::{Fault, first, lock, now_millis, uuid, write_whole};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -30,6 +31,9 @@ pub struct Version {
     pub source: Value,
     /// As it is played.
     pub recipe: Value,
+    /// The files of a full game.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<project::Held>,
     /// 3 for a clean run, 1 when it skipped errors.
     pub score: u8,
     pub report: String,
@@ -82,8 +86,10 @@ pub struct Sent {
 pub struct Game {
     pub id: String,
     pub idea: String,
-    /// "big" or "quick".
+    /// "full", "big" or "quick".
     pub size: String,
+    /// The AI that makes it, "chatgpt" or "claude". Older games have none, which is ChatGPT.
+    pub lead: String,
     pub created: i64,
     pub plan: Option<Plan>,
     /// How many of the plan's steps are done.
@@ -125,7 +131,7 @@ impl Game {
         true
     }
     pub fn rounds(&self) -> usize {
-        if self.size == "big" { 2 } else { 1 }
+        if self.size != "quick" { 2 } else { 1 }
     }
     /// Whether there is still something to do.
     pub fn unfinished(&self) -> bool {

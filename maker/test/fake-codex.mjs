@@ -2,13 +2,16 @@
 // Stands in for `codex app-server` with canned answers, so tests cost nothing.
 import {createInterface} from 'node:readline'
 import {appendFileSync} from 'node:fs'
-import {replyTo} from './replies.mjs'
+import {fullWork,png,replyTo} from './replies.mjs'
 
 const send=message=>process.stdout.write(JSON.stringify(message)+'\n')
 let signedIn=process.env.FAKE_CODEX_SIGNED_OUT!=='1',threads=0,used=42
-const bases=new Map()
+const bases=new Map(),calls=new Map()
+let asks=1000
 createInterface({input:process.stdin}).on('line',line=>{
-  const {id,method,params}=JSON.parse(line)
+  const {id,method,params,result:given}=JSON.parse(line)
+  // The app's answer to a tool.
+  if(!method) {calls.get(id)?.(given);calls.delete(id);return}
   const answer=result=>send({id,result})
   if(method==='initialize')answer({userAgent:'fake'})
   else if(method==='config/read')answer({config:{mcp_servers:{mine:{}}}})
@@ -27,9 +30,17 @@ createInterface({input:process.stdin}).on('line',line=>{
     if(process.env.FAKE_CODEX_LOG)appendFileSync(process.env.FAKE_CODEX_LOG,JSON.stringify({...params,config:bases.get(threadId).config})+'\n')
     answer({turn})
     let reply
-    try {reply=replyTo(text,params.outputSchema)} catch(error) {reply=error;used=100}
+    try {if(!params.outputSchema?.properties.report && !params.outputSchema?.properties.accent || params.outputSchema.properties.cover)reply=replyTo(text,params.outputSchema)} catch(error) {reply=error;used=100}
     for(const delta of ['**Looking at ','the table**\n\nIt is purple.'])send({method:'item/reasoning/summaryTextDelta',params:{threadId,turnId:turn.id,itemId:'r1',summaryIndex:0,delta}})
-    setTimeout(()=>{
+    const full=params.outputSchema?.properties.accent && params.outputSchema.properties.controls && bases.get(threadId).dynamicTools
+    setTimeout(async()=>{
+      if(params.outputSchema?.properties.report) {
+        send({method:'item/completed',params:{threadId,item:{type:'imageGeneration',id:'i1',status:'completed',result:png}}})
+        reply={report:'I made new/picture-1.png, a warm panel.'}
+      } else if(full)reply=await fullWork(text,(tool,args)=>new Promise(resolve=>{
+        calls.set(++asks,resolve)
+        send({id:asks,method:'item/tool/call',params:{threadId,turnId:turn.id,callId:'c'+asks,tool,arguments:args}})
+      }),picture=>send({method:'item/completed',params:{threadId,item:{type:'imageGeneration',id:'i1',status:'completed',result:picture}}}))
       if(reply instanceof Error)return send({method:'turn/completed',params:{threadId,turn:{...turn,status:'failed',error:{message:'limit',codexErrorInfo:reply.message}}}})
       const said=typeof reply==='string' ? reply : JSON.stringify(reply)
       send({method:'item/agentMessage/delta',params:{threadId,delta:said.slice(0,500)}})

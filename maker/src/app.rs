@@ -1,15 +1,17 @@
 //! The window, and the hidden one that games are tested in.
 use crate::{
-    maker::{Maker, TEST_LIMIT, Window, save_shots},
+    ai::Who,
+    maker::{Maker, TEST_LIMIT, Window, jpeg, save_shots},
     making::Tested,
-    pages::{ORIGIN, page},
+    pages::{ORIGIN, full_page, page},
+    project,
     system,
     util::{Fault, LOOK, Stop, hex, lock, random},
 };
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
         mpsc::{self, RecvTimeoutError, Sender},
@@ -42,6 +44,8 @@ enum Ui {
 /// A game being tested: what its page asks for, and where it says how that went.
 struct Job {
     recipe: String,
+    /// The folder of a full game.
+    root: Option<PathBuf>,
     to: Sender<Value>,
 }
 
@@ -69,7 +73,7 @@ impl Window for Desk {
         self.0.send(Ui::Quit);
     }
 
-    fn play(&self, recipe: &Value, folder: &Path, stop: &Stop) -> Result<Tested, Fault> {
+    fn play(&self, recipe: &Value, root: Option<&Path>, folder: &Path, stop: &Stop) -> Result<Tested, Fault> {
         let _turn = loop {
             stop.check()?;
             match self.0.turn.try_lock() {
@@ -81,7 +85,7 @@ impl Window for Desk {
         #[cfg(feature = "drive")]
         let began = Instant::now();
         let (token, (to, said)) = (hex(&random::<16>()), mpsc::channel());
-        lock(&self.0.jobs).insert(token.clone(), Job { recipe: recipe.to_string(), to });
+        lock(&self.0.jobs).insert(token.clone(), Job { recipe: recipe.to_string(), root: root.map(Into::into), to });
         self.0.send(Ui::Test(token.clone()));
         let wait = |limit: Duration| {
             let end = Instant::now() + limit;
@@ -94,15 +98,19 @@ impl Window for Desk {
                 }
             }
         };
-        let result = wait(TEST_LIMIT).and_then(|result| {
+        let result = wait(if root.is_some() { TEST_LIMIT + Duration::from_secs(30) } else { TEST_LIMIT }).and_then(|result| {
             // A game that never yields blocks its page, which then says nothing.
             let Some(result) = result else { return Ok(Tested { report: "The game did not respond. A loop may never end.".into(), ..Default::default() }) };
             if let Some(why) = result["failed"].as_str() {
                 return Err(Fault::new("FAILED", format!("The game could not be tested: {why}")));
             }
             let score = result["score"].as_u64().unwrap_or(0).min(3) as u8;
+            if root.is_some() {
+                let pictures = [(project::COVER, &result["cover"]), (project::CLIP, &result["clip"])].into_iter().filter_map(|(name, p)| Some((name, jpeg(p)?))).collect();
+                return Ok(Tested { score, report: result["report"].as_str().unwrap_or("").chars().take(6000).collect(), shots: save_shots(folder, &result["shots"]), pictures });
+            }
             let shots = if score > 0 { wait(Duration::from_secs(40))?.map(|s| save_shots(folder, &s["shots"])).unwrap_or_default() } else { vec![] };
-            Ok(Tested { score, report: result["report"].as_str().unwrap_or("").chars().take(1000).collect(), shots })
+            Ok(Tested { score, report: result["report"].as_str().unwrap_or("").chars().take(1000).collect(), shots, ..Default::default() })
         });
         #[cfg(feature = "drive")]
         eprintln!("[test] after {:.1} s: {result:?}", began.elapsed().as_secs_f32());
@@ -144,7 +152,18 @@ fn answer(maker: &Arc<Maker>, shared: &Shared, token: &str, request: &Request<Ve
         };
         return reply(200, "application/json", said.to_string().into_bytes());
     }
-    let Some(page) = page(path, token).filter(|_| !post) else { return missing() };
+    let found = match path.strip_prefix("/full/").and_then(|p| p.split_once('/')) {
+        // A full game: as it is in its folder while it is tested, or one of its versions.
+        Some((game, path)) => match game.strip_prefix("test.") {
+            Some(token) => {
+                let root = lock(&shared.jobs).get(token).and_then(|job| job.root.clone());
+                full_page(game, path, true, |path| root.filter(|_| project::valid(path)).and_then(|root| std::fs::read(root.join(path)).ok()))
+            }
+            None => full_page(game, path, false, |path| maker.file(game, path)),
+        },
+        None => page(path, token),
+    };
+    let Some(page) = found.filter(|_| !post) else { return missing() };
     let mut made = reply(200, page.kind, page.body);
     made.headers_mut().insert("Content-Security-Policy", page.policy.parse().expect("a plain policy"));
     if page.game {
@@ -247,8 +266,11 @@ pub fn run() -> ! {
     #[cfg(windows)]
     system::own_icon(tao::platform::windows::WindowExtWindows::hwnd(&main.frame));
 
-    let (checking, updating, going) = (maker.clone(), maker.clone(), maker.clone());
-    thread::spawn(move || checking.check_codex());
+    let (updating, going) = (maker.clone(), maker.clone());
+    for who in Who::ALL {
+        let checking = maker.clone();
+        thread::spawn(move || checking.check(who));
+    }
     thread::spawn(move || updating.keep_updated());
     thread::spawn(move || going.keep_going());
     #[cfg(feature = "drive")]
@@ -267,7 +289,9 @@ pub fn run() -> ! {
             }
             Event::UserEvent(Ui::Test(token)) => {
                 // Linux gives a page no size until its window shows. Only tests run there.
-                let look = WindowBuilder::new().with_title("Slop Maker test").with_inner_size(LogicalSize::new(390.0, 760.0)).with_visible(cfg!(target_os = "linux"));
+                let full = lock(&shared.jobs).get(&token).is_some_and(|job| job.root.is_some());
+                let size = if full { LogicalSize::new(1280.0, 720.0) } else { LogicalSize::new(390.0, 760.0) };
+                let look = WindowBuilder::new().with_title("Slop Maker test").with_inner_size(size).with_visible(cfg!(target_os = "linux"));
                 // A browser of its own, so a game that hangs cannot hold up the window.
                 match Pane::new(target, WebContext::new(Some(data.join("test"))), &answer, look, &format!("/tester/index.html#{token}")) {
                     Ok(pane) => tester = Some((token, pane)),

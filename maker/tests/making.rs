@@ -2,9 +2,11 @@
 //! (`test/fake-codex.mjs`, which needs Node.js).
 use serde_json::{Value, json};
 use slop_maker::{
-    codex::{Account, Codex, Limit},
+    ai::{Account, Ai, Limit},
+    codex::Codex,
     games::{Game, Games, Held},
-    making::{Kit, Note, Question, Tested, build},
+    making::{Hands, Kit, Note, Question, Tested, build},
+    project::Project,
     tools::Tool,
     util::{Fault, Stop, test_folder},
 };
@@ -29,14 +31,14 @@ struct Bench {
 }
 
 fn good(_: usize) -> Tested {
-    Tested { score: 3, report: "No errors.".into(), shots: vec!["a.jpg".into()] }
+    Tested { score: 3, report: "No errors.".into(), shots: vec!["a.jpg".into()], ..Default::default() }
 }
 
 impl Bench {
     fn new(size: &str) -> Self {
         Self {
             codex: codex(), games: Games::new(test_folder()), game: Arc::new(Mutex::new(Game::new("a tarot reading", size))), asked: Mutex::default(), played: AtomicUsize::new(0),
-            ask: Box::new(|_, bench, question, stop| bench.codex.ask(question, &|_| {}, stop)), play: Box::new(good),
+            ask: Box::new(|_, bench, question, stop| bench.codex.ask(question, None, &|_| {}, stop)), play: Box::new(good),
         }
     }
     fn build(&self) -> Game {
@@ -52,11 +54,14 @@ impl Bench {
 }
 
 impl Kit for Bench {
-    fn ask(&self, question: &Question, stop: &Stop) -> Result<Value, Fault> {
+    fn ask(&self, question: &Question, hands: Option<&dyn Hands>, stop: &Stop) -> Result<Value, Fault> {
         let count = { let mut asked = self.asked.lock().unwrap(); asked.push(question.clone()); asked.len() };
-        (self.ask)(count, self, question, stop)
+        if hands.is_some() { self.codex.ask(question, hands, &|_| {}, stop) } else { (self.ask)(count, self, question, stop) }
     }
-    fn play(&self, _: &Value, _: &Stop) -> Result<Tested, Fault> {
+    fn project(&self) -> Result<Project, Fault> {
+        Ok(Project::new(&self.games.folder(&self.game.lock().unwrap().id)?))
+    }
+    fn play(&self, _: &Value, _: Option<&std::path::Path>, _: &Stop) -> Result<Tested, Fault> {
         Ok((self.play)(self.played.fetch_add(1, Ordering::SeqCst) + 1))
     }
     fn change(&self, change: &mut dyn FnMut(&mut Game)) -> Result<(), Fault> {
@@ -108,7 +113,7 @@ fn a_request_goes_before_the_rest_of_the_plan_and_a_finished_game_takes_more() {
 #[test]
 fn a_limit_pauses_the_game_and_continuing_picks_up_where_it_stopped() {
     let mut bench = Bench::new("big");
-    bench.ask = Box::new(|count, bench, question, stop| if count == 4 { Err(Fault::new("LIMIT", "Limit reached")) } else { bench.codex.ask(question, &|_| {}, stop) });
+    bench.ask = Box::new(|count, bench, question, stop| if count == 4 { Err(Fault::new("LIMIT", "Limit reached")) } else { bench.codex.ask(question, None, &|_| {}, stop) });
     let game = bench.build();
     assert_eq!((game.state.as_str(), game.problem.unwrap().code.as_str(), game.versions.len()), ("paused", "LIMIT", 1));
     // As it is after a restart.
@@ -123,7 +128,7 @@ fn a_limit_pauses_the_game_and_continuing_picks_up_where_it_stopped() {
 #[test]
 fn a_version_that_plays_worse_never_replaces_a_clean_one() {
     let mut bench = Bench::new("quick");
-    bench.play = Box::new(|count| if count == 1 { good(1) } else { Tested { score: 1, report: "Error after 3 seconds".into(), shots: vec![] } });
+    bench.play = Box::new(|count| if count == 1 { good(1) } else { Tested { score: 1, report: "Error after 3 seconds".into(), ..Default::default() } });
     let game = bench.build();
     assert_eq!((game.state.as_str(), game.versions.len()), ("ready", 1));
 }
@@ -142,24 +147,47 @@ fn stopping_keeps_what_is_there() {
 fn codex_answers_with_json_and_says_who_is_signed_in() {
     let codex = codex();
     assert_eq!(codex.account(), Ok(Some(Account { plan: Some("plus".into()) })));
-    let (page, done) = codex.sign_in().unwrap();
-    assert!(page.starts_with("https://auth.openai.com/"));
+    let (page, done) = codex.sign_in("").unwrap();
+    assert!(page.unwrap().starts_with("https://auth.openai.com/"));
     assert_eq!(done.recv().unwrap(), Ok(()));
     let question = Question { schema: json!({ "properties": { "steps": {} } }), effort: "low", ..Default::default() };
-    assert_eq!(codex.ask(&question, &|_| {}, &Stop::default()).unwrap()["title"], "Velvet Tarot");
+    assert_eq!(codex.ask(&question, None, &|_| {}, &Stop::default()).unwrap()["title"], "Velvet Tarot");
     let thoughts = Mutex::new(vec![]);
-    codex.ask(&question, &|note| if let Note::Thought(text) = note { thoughts.lock().unwrap().push(text) }, &Stop::default()).unwrap();
+    codex.ask(&question, None, &|note| if let Note::Thought(text) = note { thoughts.lock().unwrap().push(text) }, &Stop::default()).unwrap();
     assert_eq!(*thoughts.lock().unwrap(), ["Looking at the table"]);
     assert_eq!(codex.limits(), [Limit { minutes: 60, used: 42, resets: Some(4_102_444_800_000) }]);
-    let why = codex.ask(&Question { text: "over the limit".into(), ..question.clone() }, &|_| {}, &Stop::default()).unwrap_err();
+    let why = codex.ask(&Question { text: "over the limit".into(), ..question.clone() }, None, &|_| {}, &Stop::default()).unwrap_err();
     assert_eq!((why.code.as_str(), why.until), ("LIMIT", Some(4_102_444_800_000)));
     let stop = Stop::default();
     let stopper = stop.clone();
-    assert_eq!(codex.ask(&question, &|note| if matches!(note, Note::Written(_)) { stopper.now() }, &stop).unwrap_err().code, "STOPPED");
-    assert_eq!(codex.ask(&question, &|_| {}, &stop).unwrap_err().code, "STOPPED");
+    assert_eq!(codex.ask(&question, None, &|note| if matches!(note, Note::Written(_)) { stopper.now() }, &stop).unwrap_err().code, "STOPPED");
+    assert_eq!(codex.ask(&question, None, &|_| {}, &stop).unwrap_err().code, "STOPPED");
     // It starts again after it was closed.
     codex.stop();
     assert!(codex.account().is_ok());
     let missing = Codex::new(Tool { program: "no-such-codex".into(), before: vec![] }, std::env::temp_dir());
     assert_eq!(missing.account().unwrap_err().code, "GONE");
+}
+
+#[test]
+fn a_full_game_is_a_folder_and_a_step_that_breaks_it_is_undone() {
+    let mut bench = Bench::new("full");
+    // The app's own window looks at the folder in test/app.mjs. Here, a game that calls `nowhere` is broken.
+    let folder = Kit::project(&bench).unwrap().root().to_path_buf();
+    let main = folder.join("src/main.js");
+    let look = main.clone();
+    bench.play = Box::new(move |_| if std::fs::read_to_string(&look).unwrap().contains("nowhere") { Tested { report: "nowhere is not defined".into(), ..Default::default() } } else { good(1) });
+    let mut game = bench.build();
+    assert_eq!(game.state, "ready", "{:?}", game.problem);
+    assert_eq!(names(&game), ["First version", "A darker sky", "Warmer cards", "Playing it and polishing", "Final polish"]);
+    assert_eq!(game.title(), "Knot Works");
+    let text = std::fs::read_to_string(&main).unwrap();
+    assert!(text.contains("#602040") && !text.contains("nowhere"));
+    let first: Vec<_> = game.versions[0].files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(first, ["art/panel.jpg", "index.html", "lib/three.js", "notes.md", "src/main.js", "src/speed.js"]);
+    assert!(game.log.iter().any(|l| l.text == "Made a picture"));
+    let at = game.versions[0].at;
+    assert!(game.go_back(at));
+    Kit::project(&bench).unwrap().restore(&game.versions[0].files).unwrap();
+    assert!(std::fs::read_to_string(&main).unwrap().contains("#204060"));
 }

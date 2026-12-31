@@ -15,7 +15,9 @@ function el(tag,props={},...children) {
 let state=null,current=null,game=null,preview=null,shownAt=null,progress={},download=0,muted=true
 // Games that finished while another was open.
 const fresh=new Set()
-const draft={idea:'',size:'big'}
+const draft={idea:'',size:'big',lead:null}
+const names={chatgpt:'ChatGPT',claude:'Claude'},others={chatgpt:'claude',claude:'chatgpt'}
+const works=who=>state[who].state==='ready'
 
 let toastTimer
 function toast(text) {
@@ -43,40 +45,62 @@ function side() {
   $('games').replaceChildren(...state.games.map(item=>el('button',{'aria-current':String(item.id===current),onclick:()=>open(item.id)},
     el('i',{class:'dot '+item.state}),el('span',{},item.title),
       el('small',{class:fresh.has(item.id) ? 'fresh' : item.problem ? 'error' : 'muted'},fresh.has(item.id) ? 'Done' : item.state==='working' ? 'Making' : item.problem ? 'Needs you' : item.state==='paused' ? 'Paused' : ago(item.changed)))))
-  const {codex,username}=state,plan=codex.plan ? codex.plan[0].toUpperCase()+codex.plan.slice(1) : ''
+  const {username}=state
+  const account=who=>{
+    const {state:now,plan}=state[who],name=plan && plan[0].toUpperCase()+plan.slice(1)
+    const act={missing:'Set up','signed-out':'Sign in',failed:'Look'}[now]
+    return [el('div',{class:'account'},el('div',{},el('span',{class:'muted'},names[who]),
+      el('strong',{},{ready:name ? name+' plan' : 'Connected',missing:'Not set up',downloading:'Setting up…',checking:'Checking…','signed-out':'Signed out',failed:'Not working'}[now])),
+      act && el('button',{class:'link',onclick:()=>setupDialog(who)},act)),...now==='ready' ? limits(state[who]) : []]
+  }
   $('accounts').replaceChildren(...state.update ? [el('button',{class:'secondary',onclick:attempt(()=>maker.update())},'Restart to update')] : [],
-    el('div',{class:'account'},el('div',{},el('span',{class:'muted'},'ChatGPT'),
-      el('strong',{},{ready:plan ? plan+' plan' : 'Connected',missing:'Needs setup',downloading:'Setting up…',checking:'Checking…','signed-out':'Signed out',failed:'Not working'}[codex.state]))),
-    ...codex.state==='ready' ? limits(codex) : [],
+    ...account('chatgpt'),...account('claude'),
     el('div',{class:'account'},el('div',{},el('span',{class:'muted'},'Slop'),el('strong',{},username ? '@'+username : 'Not connected')),
       username ? el('button',{class:'link',onclick:attempt(()=>maker.disconnect())},'Disconnect') : el('button',{class:'link',onclick:()=>connectDialog()},'Connect')))
 }
 
-function setup() {
-  const {state:now,problem}=state.codex
+function setup(who) {
+  const {state:now,problem}=state[who]
   const card=(title,text,...rest)=>el('div',{class:'card'},el('h2',{},title),el('p',{class:'muted'},text),problem && el('p',{class:'error'},problem),...rest)
-  const again=el('button',{class:'secondary',onclick:attempt(()=>maker.checkCodex())},'Check again')
-  if(now==='missing')return card('Set up ChatGPT','Slop Maker makes games with your own ChatGPT plan, through OpenAI’s Codex. It isn’t on this computer yet. Slop Maker can download it from OpenAI, about 200 MB.',
-    el('div',{class:'row'},el('button',{class:'primary',onclick:attempt(()=>maker.getCodex())},'Download Codex'),again))
+  const again=el('button',{class:'secondary',type:'button',onclick:attempt(()=>maker.check(who))},'Check again')
+  const signIn=(name,how,kind='primary')=>el('button',{class:kind,type:'button',onclick:attempt(()=>maker.signIn(who,how))},name)
+  if(who==='claude') {
+    if(now==='missing')return card('Set up Claude','Slop Maker runs Claude Code, Anthropic’s own app, with your account. It isn’t on this computer yet. Install it from Anthropic, then check again.',
+      el('div',{class:'row'},el('button',{class:'primary',type:'button',onclick:attempt(()=>maker.openLink('claude'))},'Get Claude Code'),again))
+    if(now==='signed-out')return card('Sign in to Claude','Claude Code opens Anthropic’s own page in your browser. Slop Maker never sees your sign-in.',
+      el('div',{class:'row'},signIn('Claude subscription','claudeai'),signIn('Anthropic Console','console','secondary'),signIn('Single sign-on','sso','link'),again))
+    if(now==='failed')return card('Claude Code isn’t working','Slop Maker found Claude Code but couldn’t use it. Updating it often fixes this.',el('div',{class:'row'},again))
+    return null
+  }
+  if(now==='missing')return card('Set up ChatGPT','Slop Maker runs Codex, OpenAI’s own app, with your ChatGPT plan. It isn’t on this computer yet. Slop Maker can download it from OpenAI, about 200 MB.',
+    el('div',{class:'row'},el('button',{class:'primary',type:'button',onclick:attempt(()=>maker.getCodex())},'Download Codex'),again))
   if(now==='downloading')return card('Downloading Codex','This takes a few minutes. You only need to do it once.',el('progress',{id:'download',max:1,value:download}))
   if(now==='signed-out')return card('Sign in to ChatGPT','Sign in with the account that has your plan. Your browser opens OpenAI’s own page, and Slop Maker never sees your password.',
-    el('div',{class:'row'},el('button',{class:'primary',onclick:attempt(()=>maker.signIn())},'Sign in to ChatGPT'),again))
+    el('div',{class:'row'},signIn('Sign in to ChatGPT','chatgpt'),again))
   if(now==='failed')return card('Codex isn’t working','Slop Maker found Codex but couldn’t use it. Updating Codex often fixes this.',el('div',{class:'row'},again))
   return null
 }
+function setupDialog(who) {
+  dialog(setup(who) ?? el('p',{},names[who]+' is connected.'),el('div',{class:'row'},closing('Close')))
+  $('dialog').dataset.who=who
+}
 
 function startPage() {
-  const ready=state.codex.state==='ready'
+  const able=['chatgpt','claude'].filter(works),ready=able.length>0
+  const lead=able.includes(draft.lead) ? draft.lead : able[0]
   const text=el('textarea',{rows:4,maxLength:2000,id:'idea',placeholder:'A lighthouse keeper who steers ships through a storm with the beam. Each night brings new ships and stranger weather.',value:draft.idea,
     oninput:()=>{draft.idea=text.value;go.disabled=!ready || !text.value.trim()},onkeydown:event=>{if(event.key==='Enter' && (event.ctrlKey || event.metaKey) && !go.disabled)form.requestSubmit()}})
   const size=(value,title,about)=>el('label',{},el('input',{type:'radio',name:'size',value,checked:draft.size===value,onchange:()=>{draft.size=value}}),el('strong',{},title),el('span',{class:'muted small'},about))
   const go=el('button',{class:'primary',type:'submit',disabled:!ready || !draft.idea.trim()},'Make it')
   const form=el('form',{class:'start',onsubmit:attempt(async()=>{
-    const id=await maker.create(draft.idea,draft.size)
+    const id=await maker.create(draft.idea,draft.size,draft.lead ?? lead)
     draft.idea=''
     await open(id)
-  })},el('h1',{},'What do you want to play?'),setup(),el('label',{for:'idea',class:'muted'},'Describe your game. The more you say, the closer it gets.'),text,
-    el('div',{class:'sizes'},size('big','Big game','Planned, then built in stages with levels and an ending. Uses more of your plan.'),size('quick','Quick game','One version, tested and polished once.')),
+  })},el('h1',{},'What do you want to play?'),!ready && [setup('chatgpt'),setup('claude')],el('label',{for:'idea',class:'muted'},'Describe your game. The more you say, the closer it gets.'),text,
+    el('div',{class:'sizes'},size('full','Full game','For a computer screen, with its own pictures and sound. Built over hours, and uses a lot of your plan.'),
+      size('big','Big game','For phones too. Planned, then built in stages with levels and an ending.'),size('quick','Quick game','One version, tested and polished once.')),
+    able.length>1 && el('fieldset',{class:'lead'},el('legend',{class:'muted'},'Who builds it? A full game can also get help from the other one.'),
+      able.map(who=>el('label',{},el('input',{type:'radio',name:'lead',value:who,checked:who===lead,onchange:()=>{draft.lead=who}}),names[who]))),
     el('div',{class:'row'},go))
   return form
 }
@@ -129,8 +153,8 @@ function pieceView(piece,open) {
     old && el('button',{class:'link small',onclick:()=>backDialog(version,text)},'Go back to this version'))
 }
 function doing() {
-  const {testing,written}=progress
-  return testing ? 'Playing it to find problems' : written ? 'Writing, '+written.toLocaleString()+' characters' : 'Thinking'
+  const {testing,written,doing:what}=progress
+  return what ? what : testing ? 'Playing it to find problems' : written ? 'Writing, '+written.toLocaleString()+' characters' : 'Thinking'
 }
 
 let page=null,follow=true
@@ -217,20 +241,23 @@ function tick() {
 setInterval(tick,1000)
 // What stands between the person and a finished game, if anything.
 function note() {
-  const {problem,waits,unfinished,state:now}=game
+  const {problem,waits,unfinished,state:now,lead}=game,other=others[lead]
   if(now!=='paused')return []
-  if(state.codex.state!=='ready')return [setup() ?? el('p',{class:'muted'},'Checking ChatGPT…')]
+  const swap=unfinished && works(other) && el('button',{class:'secondary',onclick:attempt(async()=>{await maker.lead(game.id,other);await maker.resume(game.id)})},'Continue with '+names[other])
+  if(!works(lead))return [setup(lead) ?? el('p',{class:'muted'},'Checking '+names[lead]+'…'),swap]
   const resets=problem?.until>Date.now() && clock(problem.until)
   const more=(name,kind)=>unfinished && el('button',{class:kind,onclick:attempt(()=>maker.resume(game.id))},name)
-  if(!problem)return unfinished ? [el('span',{class:'muted'},'Paused'),more('Continue','primary')] : []
-  if(!resets)return [el('span',{},problem.message),more('Try again','secondary')]
-  return [el('span',{},'Your ChatGPT plan has reached its Codex limit. It resets '+resets+(waits ? ', and your game goes on by itself then, if Slop Maker is open.' : '.')),
-    el('button',{class:'secondary',onclick:attempt(()=>maker.wait(game.id,!waits))},waits ? 'Don’t continue automatically' : 'Continue automatically'),more('Try now','link')]
+  if(!problem)return unfinished ? [el('span',{class:'muted'},'Paused'),more('Continue','primary'),swap] : []
+  if(!resets)return [el('span',{},problem.message),more('Try again','secondary'),swap]
+  return [el('span',{},'Your '+names[lead]+' plan has reached its limit. It resets '+resets+(waits ? ', and your game goes on by itself then, if Slop Maker is open.' : '.')),
+    el('button',{class:'secondary',onclick:attempt(()=>maker.wait(game.id,!waits))},waits ? 'Don’t continue automatically' : 'Continue automatically'),swap,more('Try now','link')]
 }
 function drawGame() {
   if(page?.id!==game.id) {page=makePage(game.id);follow=true}
   const {head,log,queue,seen}=page
-  head.replaceChildren(el('h2',{},game.title),el('button',{class:'link',onclick:()=>removeDialog()},'Delete'))
+  head.replaceChildren(el('h2',{},game.title),el('div',{class:'row'},el('span',{class:'muted small'},'Built by '+names[game.lead]),
+    game.size==='full' && el('button',{class:'link',title:'Add pictures, sounds or models of your own, then ask for them to be used',onclick:attempt(()=>maker.openLink('folder',game.id))},'Open folder'),
+    el('button',{class:'link',onclick:()=>removeDialog()},'Delete')))
   const list=[{kind:'you',text:game.idea},...pieces(game)]
   list.forEach((piece,n)=>{
     const {from,...rest}=piece,print=JSON.stringify([rest,piece.lines && [game.versions.at(-1),game.versions.includes(piece.version)],piece.text==='Planning your game' && [game.plan,game.step,game.versions.length>0]])
@@ -250,12 +277,12 @@ function drawGame() {
   if(follow)toEnd()
 }
 
-function closePreview() {preview?.close();preview=null;shownAt=null}
+function closePreview() {document.body.classList.remove('large');preview?.close();preview=null;shownAt=null}
 function stage() {
   if(!game) {closePreview();$('stage').replaceChildren();return}
   if(!game.recipe) {
     closePreview()
-    $('stage').replaceChildren(el('div',{class:'phone'},el('div',{class:'wait'},'You can play here as soon as the first version works.')))
+    $('stage').replaceChildren(el('div',{class:game.size==='full' ? 'screen' : 'phone'},el('div',{class:'wait'},'You can play here as soon as the first version works.')))
     return
   }
   const key=game.id+game.made
@@ -263,14 +290,19 @@ function stage() {
   if(shownAt!==key) {
     closePreview()
     shownAt=key
-    preview=gameFrame(game.recipe,{title:'Play '+game.title,onEvent({type}) {
+    const {full}=game.recipe,saves='save-'+game.id
+    preview=gameFrame(game.recipe,{title:'Play '+game.title,src:full && '/full/'+full+'/index.html',onEvent({type,data}) {
       if(type==='slop:ready')preview.send('mute',{muted})
+      if(type==='slop:load')preview.send('saved',{data:localStorage.getItem(saves)})
+      if(type==='slop:save' && typeof data==='string' && data.length<=200_000)localStorage.setItem(saves,data)
       if(type==='slop:failed')toast('This version stopped with an error. Ask for a fix below.')
     }})
-    $('stage').replaceChildren(el('div',{class:'phone'},preview.frame),el('div',{class:'row',id:'actions'}))
+    $('stage').replaceChildren(el('div',{class:full ? 'screen' : 'phone'},preview.frame),el('div',{class:'row',id:'actions'}))
   }
   const changed=game.publishedAt!==game.made
+  const full=game.size==='full',large=document.body.classList.contains('large')
   $('actions').replaceChildren(...[
+    full && el('button',{class:'secondary',onclick:()=>{document.body.classList.toggle('large');preview.frame.focus();stage()}},large ? 'Smaller' : 'Fill the window'),
     el('button',{class:'secondary',onclick:()=>{muted=!muted;preview.send('mute',{muted});stage()}},muted ? 'Sound on' : 'Sound off'),
     game.url && el('button',{class:'secondary',onclick:attempt(()=>maker.openLink('game',game.id))},'Open on Slop'),
     el('button',{class:'primary',disabled:!changed || game.state==='working',onclick:()=>state.username ? publishDialog() : connectDialog(publishDialog)},
@@ -303,10 +335,11 @@ async function open(id) {
 function dialog(...content) {
   const box=$('dialog')
   box.replaceChildren(...content)
+  delete box.dataset.who
   if(!box.open)box.showModal()
   return box
 }
-const closing=()=>el('button',{class:'secondary',type:'button',onclick:()=>$('dialog').close()},'Cancel')
+const closing=(name='Cancel')=>el('button',{class:'secondary',type:'button',onclick:()=>$('dialog').close()},name)
 function form(run,...content) {
   const problem=el('p',{class:'error',role:'alert'})
   return el('form',{onsubmit:async event=>{
@@ -359,7 +392,7 @@ function removeDialog() {
 $('new').onclick=()=>open(null)
 maker.onChange(change=>{
   if(change.state) {
-    const before=state?.codex
+    const before=state && [state.chatgpt.state,state.claude.state].join()
     for(const {id,state:now} of change.state.games) {
       const was=state?.games.find(item=>item.id===id)?.state
       if(was==='working' && now==='ready' && id!==current)fresh.add(id)
@@ -367,8 +400,11 @@ maker.onChange(change=>{
     }
     state=change.state
     // Typing an idea should not be interrupted by another game's progress.
-    if(before && before.state!==state.codex.state)show()
-    else side()
+    if(before && before!==[state.chatgpt.state,state.claude.state].join()) {
+      show()
+      const {open:shown,dataset:{who}}=$('dialog')
+      if(shown && who) {if(works(who))$('dialog').close();else setupDialog(who)}
+    } else side()
   }
   if(change.game?.id===current) {game=change.game;progress={};show()}
   if(change.progress?.id===current && current) {

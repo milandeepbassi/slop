@@ -1,7 +1,7 @@
 //! OpenAI's real Codex, downloaded the way the app does, with a stand-in for the model. It uses no account
 //! or plan, but needs the internet: cargo test --test real -- --ignored
 use serde_json::{Value, json};
-use slop_maker::{codex::Codex, making::Question, tools, util::{Stop, test_folder}};
+use slop_maker::{ai::Ai, codex::Codex, making::Question, tools, util::{Stop, test_folder}};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -67,7 +67,7 @@ fn the_real_codex_answers_with_none_of_the_persons_tools() {
     assert!(codex.account().unwrap().is_some());
     let schema = json!({ "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"], "additionalProperties": false });
     let question = Question { instructions: "Only these rules.".into(), text: "Hello".into(), schema: schema.clone(), effort: "low", images: vec![] };
-    assert_eq!(codex.ask(&question, &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));
+    assert_eq!(codex.ask(&question, None, &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));
     let asked = asked.lock().unwrap();
     assert_eq!(asked[0]["text"]["format"]["schema"], schema);
     let sent = asked[0].to_string();

@@ -1,10 +1,10 @@
 /* Runs a game in the same sandboxed frame as Slop. Shared by the preview and
-   by the hidden window that tests a game. */
+   by the hidden window that tests a game. A full game has a page of its own. */
 'use strict'
-function gameFrame(recipe,{onEvent=()=>{},title='Game preview',page='index.html'}={}) {
+function gameFrame(recipe,{onEvent=()=>{},title='Game preview',page='index.html',src}={}) {
   const frame=document.createElement('iframe')
   frame.title=title
-  frame.setAttribute('sandbox','allow-scripts')
+  frame.setAttribute('sandbox',src ? 'allow-scripts allow-pointer-lock' : 'allow-scripts')
   frame.setAttribute('allow',"camera 'none'; microphone 'none'; geolocation 'none'; fullscreen 'none'")
   frame.referrerPolicy='no-referrer'
   const send=(type,extra)=>frame.contentWindow?.postMessage({type:'slop:'+type,...extra},'*')
@@ -14,6 +14,6 @@ function gameFrame(recipe,{onEvent=()=>{},title='Game preview',page='index.html'
     onEvent(data)
   }
   addEventListener('message',hear)
-  frame.src='/games/studio/'+page
+  frame.src=src ?? '/games/studio/'+page
   return {frame,send,close() {removeEventListener('message',hear);frame.remove()}}
 }
