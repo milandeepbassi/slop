@@ -61,9 +61,107 @@ function fixture(t) {
   };
 }
 
-test('a week runs from Monday to Sunday in UTC, across months and years, and a day has no limit of its own', async t => {
+test('exact UTC split in short, long, leap and non-leap months, down to a single microdollar', async t => {
   const f = fixture(t);
   const defaults = await f.ledger().snapshot();
+  assert.deepEqual(defaults.month, {
+    limitMicros: 250_000_000, spentMicros: 0, heldMicros: 0, remainingMicros: 250_000_000,
+    games: 0, failures: 0, resetAt: '2028-02-01T00:00:00.000Z',
+  });
+  assert.equal(defaults.day.limitMicros, 8_070_000);
+  f.at(start + 13 * dayMs);
+  assert.equal((await f.ledger().snapshot()).day.limitMicros, 8_070_000);
+  f.at(start + 14 * dayMs);
+  assert.equal((await f.ledger().snapshot()).day.limitMicros, 8_060_000);
+  assert.equal(defaults.nextAttemptAt, null);
+  assert.equal(defaults.busy, false);
+  for (const [year, month, length] of [[2027, 1, 28], [2028, 1, 29], [2100, 1, 28], [2028, 3, 30], [2028, 11, 31]]) {
+    for (const monthlyMicros of [0, 1, 30, 300_000, 310_000, 310_001, 250_000_000, 481_983_221, Number.MAX_SAFE_INTEGER]) {
+      const ledger = f.ledger({ monthlyMicros });
+      let total = 0;
+      for (let d = 1; d <= length; d++) {
+        const midnight = Date.UTC(year, month, d);
+        f.at(midnight + dayMs - 1);
+        const { day, month: current } = await ledger.snapshot();
+        const unit = [310_000, 250_000_000].includes(monthlyMicros) ? 10_000 : 1;
+        const allocation = (Math.floor(monthlyMicros / unit / length) + Number(d <= monthlyMicros / unit % length)) * unit;
+        assert.equal(day.limitMicros, allocation);
+        assert.equal(day.remainingMicros, allocation);
+        assert.equal(day.resetAt, iso(midnight + dayMs));
+        assert.equal(current.resetAt, iso(Date.UTC(year, month + 1, 1)));
+        total += day.limitMicros;
+      }
+      assert.equal(total, monthlyMicros);
+    }
+  }
+});
+
+test('no daily rollover, month cap survives lower limits and zero pauses all new work', async t => {
+  const f = fixture(t);
+  const original = f.ledger({ monthlyMicros: 3100 });
+  const { id } = await original.reserve(100);
+  await original.settle(id, { success: true, actualMicros: 55 });
+  f.tick(dayMs);
+  const second = await original.snapshot();
+  assert.equal(second.day.remainingMicros, 100);
+  assert.equal(second.month.remainingMicros, 3045);
+  assert.equal(second.day.games, 0);
+  assert.equal(second.month.games, 1);
+  const lower = f.ledger({ monthlyMicros: 56 });
+  assert.equal((await lower.reserve(2)).code, 'MONTH_LIMIT');
+  const end = await lower.reserve(1);
+  assert.equal(end.budget.month.remainingMicros, 0);
+  await lower.settle(end.id, { success: false });
+  f.tick(dayMs);
+  assert.equal((await lower.reserve(1)).code, 'MONTH_LIMIT');
+  assert.equal((await f.ledger({ monthlyMicros: 0 }).reserve(1)).code, 'MONTH_LIMIT');
+  assert.equal((await f.ledger({ monthlyMicros: 50 }).snapshot()).month.remainingMicros, 0);
+  assert.equal((await original.snapshot()).month.remainingMicros, 3044);
+  f.at(Date.UTC(2028, 1, 1));
+  const reset = await lower.snapshot();
+  assert.equal(reset.month.remainingMicros, 56);
+  assert.equal(reset.month.games, 0);
+  assert.equal(reset.month.failures, 0);
+  assert.equal(reset.totalGames, 1);
+  assert.equal(reset.totalFailures, 1);
+  assert.ok((await lower.reserve(2)).ok);
+});
+
+test('active lock spans leap midnight and year boundary, counting jobs against their original periods', async t => {
+  const f = fixture(t);
+  const ledger = f.ledger();
+  f.at(Date.UTC(2028, 1, 29) - 500);
+  const first = await ledger.reserve(500);
+  f.tick(500);
+  const busy = await ledger.snapshot();
+  assert.equal(busy.day.heldMicros, 0);
+  assert.equal(busy.month.heldMicros, 500);
+  assert.equal(busy.day.resetAt, '2028-03-01T00:00:00.000Z');
+  assert.equal((await ledger.reserve(1)).code, 'BUSY');
+  const paid = await ledger.settle(first.id, { success: true, actualMicros: 7 });
+  assert.equal(paid.budget.day.spentMicros, 0);
+  assert.equal(paid.budget.month.spentMicros, 7);
+  assert.equal(paid.budget.month.games, 1);
+  f.at(Date.UTC(2029, 0, 1) - 500);
+  const year = await ledger.reserve(80);
+  f.tick(500);
+  const january = await ledger.snapshot();
+  assert.equal(january.month.heldMicros, 0);
+  assert.equal(january.busy, true);
+  assert.equal((await ledger.reserve(1)).code, 'BUSY');
+  const after = await ledger.settle(year.id, { success: true, actualMicros: 6 });
+  assert.equal(after.budget.month.spentMicros, 0);
+  assert.equal(after.budget.totalGames, 2);
+  f.tick(60_000);
+  const next = await ledger.reserve(3);
+  assert.equal(next.budget.month.games, 0);
+  assert.equal(next.budget.totalGames, 2);
+  assert.equal(next.budget.month.heldMicros, 3);
+});
+
+test('a week runs from Monday to Sunday in UTC, across months and years, and a day has no limit of its own', async t => {
+  const f = fixture(t);
+  const defaults = await f.ledger({ weeklyMicros: 60_000_000 }).snapshot();
   assert.deepEqual(defaults.week, {
     limitMicros: 60_000_000, spentMicros: 0, heldMicros: 0, remainingMicros: 60_000_000,
     games: 0, failures: 0, resetAt: '2028-01-03T00:00:00.000Z',
@@ -76,7 +174,7 @@ test('a week runs from Monday to Sunday in UTC, across months and years, and a d
     assert.equal(new Date(monday).getUTCDay(), 1);
     for (const clock of [monday, monday + 3 * dayMs + 5, monday + 7 * dayMs - 1]) {
       f.at(clock);
-      assert.equal((await f.ledger().snapshot()).week.resetAt, iso(monday + 7 * dayMs));
+      assert.equal((await f.ledger({ weeklyMicros: 1 }).snapshot()).week.resetAt, iso(monday + 7 * dayMs));
     }
   }
   for (const weeklyMicros of [0, 1, 481_983_221, Number.MAX_SAFE_INTEGER])
@@ -155,13 +253,13 @@ test('unknown outcomes keep the full charge, known failures settle exactly, exce
 
 test('a five-minute crash expires exactly once, cannot be refunded later and never permanently locks the queue', async t => {
   const f = fixture(t);
-  const ledger = f.ledger();
+  const ledger = f.ledger({ weeklyMicros: 60_000_000 });
   const { id } = await ledger.reserve(12345);
   f.tick(299_999);
   assert.equal((await ledger.reserve(1)).code, 'BUSY');
   assert.equal((await ledger.snapshot()).day.heldMicros, 12345);
   f.tick(1);
-  const restarted = f.ledger();
+  const restarted = f.ledger({ weeklyMicros: 60_000_000 });
   const s = await restarted.snapshot();
   assert.equal(s.busy, false);
   assert.equal(s.day.heldMicros, 0);
@@ -218,7 +316,7 @@ test('the week can be spent in a day, survives lower limits and refills on Monda
 
 test('a job that crosses midnight or the end of the week counts where it started', async t => {
   const f = fixture(t);
-  const ledger = f.ledger();
+  const ledger = f.ledger({ weeklyMicros: 60_000_000 });
   f.at(Date.UTC(2028, 1, 29) - 500);
   const first = await ledger.reserve(500);
   f.tick(500);
@@ -304,14 +402,16 @@ test('attempts that overlap add up exactly, whatever order they finish, time out
     const f = fixture(t);
     let n = seed;
     const random = max => { n = n * 48271 % 2147483647; return n % max; };
-    const ledger = f.ledger({ weeklyMicros: limit, most });
+    // Odd seeds have a weekly limit, and the rest share the month between its days.
+    const weekly = seed % 2 === 1, monthly = weekly ? 1500 : 29 * 200;
+    const ledger = f.ledger({ monthlyMicros: monthly, ...(weekly && { weeklyMicros: limit }), most });
     const jobs = [];
-    let clock = Date.UTC(2028, 0, 2, 22) + random(3600_000);
-    const day = ms => Math.floor(ms / dayMs), week = ms => Math.floor((day(ms) + 3) / 7);
+    let clock = (seed % 3 ? Date.UTC(2028, 0, 2, 22) : Date.UTC(2028, 1, 29, 22)) + random(3600_000);
+    const day = ms => Math.floor(ms / dayMs), week = ms => Math.floor((day(ms) + 3) / 7), month = ms => new Date(ms).getUTCMonth();
     async function check() {
       for (const job of jobs) if (job.state === 'held' && job.at <= clock - 300_000) { job.state = 'failed'; job.cost = job.hold; }
       const s = await ledger.snapshot();
-      for (const [key, same] of [['day', day], ['week', week]]) {
+      for (const [key, same] of [['day', day], ['month', month], ...(weekly ? [['week', week]] : [])]) {
         const now = jobs.filter(job => same(job.at) === same(clock));
         const sum = (state, field) => now.filter(job => job.state === state).reduce((total, job) => total + job[field], 0);
         assert.equal(s[key].heldMicros, sum('held', 'hold'));
@@ -322,7 +422,8 @@ test('attempts that overlap add up exactly, whatever order they finish, time out
       assert.equal(s.active, jobs.filter(job => job.state === 'held').length);
       assert.equal(s.totalGames, jobs.filter(job => job.state === 'success').length);
       assert.equal(s.totalFailures, jobs.filter(job => job.state === 'failed').length);
-      assert.ok(s.week.spentMicros + s.week.heldMicros <= limit);
+      for (const period of [s.day, s.month, ...(weekly ? [s.week] : [])]) assert.ok(period.spentMicros + period.heldMicros <= period.limitMicros);
+      assert.equal('week' in s, weekly);
       return s;
     }
     for (let step = 0; step < 60; step++) {
@@ -335,7 +436,8 @@ test('attempts that overlap add up exactly, whatever order they finish, time out
       } else {
         const hold = 1 + random(120), id = 'job-' + step;
         const result = await ledger.reserve(hold, id);
-        assert.equal(result.code, open.length >= most ? 'BUSY' : hold > before.week.remainingMicros ? 'WEEK_LIMIT' : undefined);
+        assert.equal(result.code, open.length >= most ? 'BUSY' : hold > before.month.remainingMicros ? 'MONTH_LIMIT'
+          : weekly && hold > before.week.remainingMicros ? 'WEEK_LIMIT' : !weekly && hold > before.day.remainingMicros ? 'DAY_LIMIT' : undefined);
         if (result.ok) jobs.push({ id, hold, at: clock, state: 'held' });
       }
       await check();

@@ -5,10 +5,17 @@
 const leaseMs = 5 * 60_000;
 const dayMs = 24 * 3600_000;
 const latest = 'SELECT * FROM generation_budget ORDER BY seq DESC LIMIT 1';
+// Money used by attempts that started since a time, with open holds in full.
+const usedSince = since => `(SELECT COALESCE(SUM(COALESCE(charged_micros, reserved_micros)), 0) FROM generation_budget WHERE started_ms >= ${since})`;
+const countBefore = key => `COALESCE((SELECT ${key} FROM generation_budget WHERE started_ms < w.start ORDER BY seq DESC LIMIT 1), 0)`;
 // The newest row and any that are still open, with the last time one finished.
-const current = `SELECT *, (SELECT MAX(finished_ms) FROM (SELECT finished_ms FROM generation_budget ORDER BY seq DESC LIMIT 50)) AS last_finish
-  FROM generation_budget WHERE seq IN (SELECT seq FROM generation_budget WHERE outcome = 'held' UNION ALL SELECT MAX(seq) FROM generation_budget)
-  ORDER BY seq DESC`;
+// Totals only grow, so a week's counts are what was added since it began.
+const current = `SELECT b.*, (SELECT MAX(finished_ms) FROM (SELECT finished_ms FROM generation_budget ORDER BY seq DESC LIMIT 50)) AS last_finish,
+  ${usedSince('w.start')} AS week_used, b.total_games - ${countBefore('total_games')} AS week_games,
+  b.total_failures - ${countBefore('total_failures')} AS week_failures
+  FROM generation_budget b, (SELECT ? AS start) w
+  WHERE b.seq IN (SELECT seq FROM generation_budget WHERE outcome = 'held' UNION ALL SELECT MAX(seq) FROM generation_budget)
+  ORDER BY b.seq DESC`;
 
 // The first version allowed one open attempt, and an index enforced it. Hosts
 // that already have that index lose it here, before the first new attempt.
@@ -20,8 +27,8 @@ const upgrades = [
 ];
 
 // Both costs and results belong to the UTC period in which the job started.
-// One limit covers each week, from Monday. It used to be a month, so the week's
-// running balance is kept in the columns that are still named month_*.
+// A month is always limited. Within it, either every day has a share, or each
+// week from Monday has a limit of its own and any day can use what is left.
 const reserveSQL = `
   INSERT INTO generation_budget (
     job_id, started_ms, reserved_micros, day_used, month_used,
@@ -29,20 +36,22 @@ const reserveSQL = `
   )
   SELECT r.id, MAX(r.clock, COALESCE(p.started_ms, 0)), r.cost,
     r.cost + CASE WHEN p.started_ms >= r.day_start THEN p.day_used ELSE 0 END,
-    r.cost + CASE WHEN p.started_ms >= r.week_start THEN p.month_used ELSE 0 END,
+    r.cost + CASE WHEN p.started_ms >= r.month_start THEN p.month_used ELSE 0 END,
     CASE WHEN p.started_ms >= r.day_start THEN p.day_games ELSE 0 END,
-    CASE WHEN p.started_ms >= r.week_start THEN p.month_games ELSE 0 END,
+    CASE WHEN p.started_ms >= r.month_start THEN p.month_games ELSE 0 END,
     COALESCE(p.total_games, 0),
     CASE WHEN p.started_ms >= r.day_start THEN p.day_failures ELSE 0 END,
-    CASE WHEN p.started_ms >= r.week_start THEN p.month_failures ELSE 0 END,
+    CASE WHEN p.started_ms >= r.month_start THEN p.month_failures ELSE 0 END,
     COALESCE(p.total_failures, 0)
-  FROM (SELECT ? AS id, ? AS clock, ? AS cost, ? AS day_start, ? AS week_start,
-               ? AS week_limit, ? AS most, ? AS cooldown) r
+  FROM (SELECT ? AS id, ? AS clock, ? AS cost, ? AS day_start, ? AS week_start, ? AS month_start,
+               ? AS day_limit, ? AS week_limit, ? AS month_limit, ? AS most, ? AS cooldown) r
   LEFT JOIN (${latest}) p ON 1
   WHERE (SELECT COUNT(*) FROM generation_budget WHERE outcome = 'held') < r.most
     AND (r.cooldown = 0 OR NOT EXISTS (SELECT 1 FROM generation_budget
       WHERE seq > p.seq - 50 AND finished_ms > r.clock - r.cooldown))
-    AND r.cost <= r.week_limit - CASE WHEN p.started_ms >= r.week_start THEN p.month_used ELSE 0 END`;
+    AND r.cost <= r.day_limit - CASE WHEN p.started_ms >= r.day_start THEN p.day_used ELSE 0 END
+    AND r.cost <= r.month_limit - CASE WHEN p.started_ms >= r.month_start THEN p.month_used ELSE 0 END
+    AND (r.week_limit IS NULL OR r.cost <= r.week_limit - ${usedSince('r.week_start')})`;
 const reserved = `
   ON CONFLICT(job_id) DO NOTHING
   RETURNING job_id`;
@@ -53,9 +62,10 @@ const byPlayer = `FROM generation_players g JOIN generation_budget b ON b.job_id
   WHERE g.username = ?`;
 const counted = "(b.outcome = 'held' OR (b.outcome = 'success' AND b.charged_micros > 0 AND b.finished_ms > ?))";
 
-// Only rows that started in the same UTC day or week share its balances.
+// Only rows that started in the same UTC day or month share its balances.
 const sameDay = (a, b) => `(${a}.started_ms / ${dayMs} = ${b}.started_ms / ${dayMs})`;
-const sameWeek = (a, b) => `((${a}.started_ms / ${dayMs} + 3) / 7 = (${b}.started_ms / ${dayMs} + 3) / 7)`;
+const monthOf = a => `strftime('%Y-%m', ${a}.started_ms / 1000, 'unixepoch')`;
+const sameMonth = (a, b) => `(${monthOf(a)} = ${monthOf(b)})`;
 
 // Expired jobs retain the entire hold, including after a process restart.
 const expireSQL = (cutoff, extra = '') => `
@@ -63,8 +73,8 @@ const expireSQL = (cutoff, extra = '') => `
     outcome = CASE WHEN e.own THEN 'expired' ELSE b.outcome END,
     finished_ms = CASE WHEN e.own THEN b.started_ms + ${leaseMs} ELSE b.finished_ms END,
     charged_micros = CASE WHEN e.own THEN b.reserved_micros ELSE b.charged_micros END,
-    day_failures = b.day_failures + e.day, month_failures = b.month_failures + e.week, total_failures = b.total_failures + e.n
-  FROM (SELECT l.seq, MAX(l.seq = x.seq) AS own, SUM(${sameDay('l', 'x')}) AS day, SUM(${sameWeek('l', 'x')}) AS week, COUNT(*) AS n
+    day_failures = b.day_failures + e.day, month_failures = b.month_failures + e.month, total_failures = b.total_failures + e.n
+  FROM (SELECT l.seq, MAX(l.seq = x.seq) AS own, SUM(${sameDay('l', 'x')}) AS day, SUM(${sameMonth('l', 'x')}) AS month, COUNT(*) AS n
     FROM generation_budget x JOIN generation_budget l ON l.seq >= x.seq
     WHERE x.outcome = 'held' AND x.started_ms <= ${cutoff}${extra} GROUP BY l.seq) e
   WHERE b.seq = e.seq`;
@@ -75,12 +85,12 @@ const settleSQL = guard => `
     finished_ms = CASE WHEN b.seq = j.seq THEN MAX(b.started_ms, j.clock) ELSE b.finished_ms END,
     charged_micros = CASE WHEN b.seq = j.seq THEN j.charge ELSE b.charged_micros END,
     day_used = b.day_used - (j.reserved_micros - j.charge) * ${sameDay('b', 'j')},
-    month_used = b.month_used - (j.reserved_micros - j.charge) * ${sameWeek('b', 'j')},
+    month_used = b.month_used - (j.reserved_micros - j.charge) * ${sameMonth('b', 'j')},
     day_games = b.day_games + j.games * ${sameDay('b', 'j')},
-    month_games = b.month_games + j.games * ${sameWeek('b', 'j')},
+    month_games = b.month_games + j.games * ${sameMonth('b', 'j')},
     total_games = b.total_games + j.games,
     day_failures = b.day_failures + j.bad * ${sameDay('b', 'j')},
-    month_failures = b.month_failures + j.bad * ${sameWeek('b', 'j')},
+    month_failures = b.month_failures + j.bad * ${sameMonth('b', 'j')},
     total_failures = b.total_failures + j.bad
   FROM (SELECT seq, started_ms, reserved_micros, ? AS result, ? AS clock,
       MIN(reserved_micros, COALESCE(?, reserved_micros)) AS charge, ? AS games, ? AS bad
@@ -103,14 +113,28 @@ function validateId(id) {
   if (typeof id !== 'string' || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id)) throw new TypeError('Invalid generation job ID.');
 }
 
-function period(clock, weeklyMicros, cooldownMs) {
-  const dayStart = Math.floor(integer(clock, 'clock') / dayMs) * dayMs;
-  // The epoch fell on a Thursday.
-  const weekStart = dayStart - (dayStart / dayMs + 3) % 7 * dayMs;
-  if (!Number.isFinite(new Date(weekStart + 7 * dayMs).getTime()) || !Number.isFinite(new Date(clock + leaseMs + cooldownMs).getTime())) {
+function period(clock, { monthlyMicros, weeklyMicros }, cooldownMs) {
+  const date = new Date(integer(clock, 'clock'));
+  const y = date.getUTCFullYear(), m = date.getUTCMonth(), day = date.getUTCDate();
+  if (!Number.isFinite(Date.UTC(y, m + 1, 1)) || !Number.isFinite(new Date(clock + leaseMs + cooldownMs).getTime())) {
     throw new RangeError('The generation time or cooldown is outside the supported date range.');
   }
-  return { clock, weeklyMicros, dayStart, dayEnd: dayStart + dayMs, weekStart, weekEnd: weekStart + 7 * dayMs };
+  const days = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  // Apportion whole cents when every date can receive at least one. Small
+  // or fractional-cent limits keep microdollar precision. Earlier dates get
+  // the remainder and nothing rolls over to the next day.
+  const cent = 10_000;
+  const unit = monthlyMicros >= 31 * cent && monthlyMicros % cent === 0 ? cent : 1;
+  const units = monthlyMicros / unit;
+  const dailyMicros = (Math.floor(units / days) + Number(day <= units % days)) * unit;
+  const dayStart = Date.UTC(y, m, day);
+  // The epoch fell on a Thursday.
+  const weekStart = dayStart - (dayStart / dayMs + 3) % 7 * dayMs;
+  return {
+    clock, monthlyMicros, weeklyMicros, dailyMicros: weeklyMicros === undefined ? dailyMicros : Math.min(weeklyMicros, monthlyMicros),
+    dayStart, dayEnd: dayStart + dayMs, weekStart, weekEnd: weekStart + 7 * dayMs,
+    monthStart: Date.UTC(y, m, 1), monthEnd: Date.UTC(y, m + 1, 1),
+  };
 }
 
 // `rows` are the newest row and any open ones. Reads never need to write, so a
@@ -119,8 +143,7 @@ function snapshotFor(rows, span, cooldownMs, most) {
   const row = rows[0], open = rows.filter(r => r.outcome === 'held');
   const active = open.filter(r => span.clock < r.started_ms + leaseMs);
   const expired = open.filter(r => !active.includes(r));
-  function credits(key, start, end) {
-    const limitMicros = span.weeklyMicros;
+  function credits(key, start, end, limitMicros) {
     const within = r => r && r.started_ms >= start && r.started_ms < end;
     const used = within(row) ? row[key + '_used'] : 0;
     const heldMicros = within(row) ? active.filter(within).reduce((sum, r) => sum + r.reserved_micros, 0) : 0;
@@ -134,36 +157,30 @@ function snapshotFor(rows, span, cooldownMs, most) {
   }
   const finish = Math.max(row?.last_finish ?? -Infinity, ...open.map(r => r.started_ms + leaseMs));
   const retry = finish + cooldownMs;
-  const week = credits('month', span.weekStart, span.weekEnd);
   return {
-    // A day has no limit of its own. It counts failures and today's games.
-    // `month` is what hosts read before the budget became weekly.
-    day: credits('day', span.dayStart, span.dayEnd), week, month: week,
+    day: credits('day', span.dayStart, span.dayEnd, span.dailyMicros),
+    ...(span.weeklyMicros !== undefined && { week: credits('week', span.weekStart, span.weekEnd, span.weeklyMicros) }),
+    month: credits('month', span.monthStart, span.monthEnd, span.monthlyMicros),
     totalGames: row?.total_games ?? 0, totalFailures: (row?.total_failures ?? 0) + expired.length,
     active: active.length, busy: active.length >= most,
     nextAttemptAt: cooldownMs && retry > span.clock ? new Date(retry).toISOString() : null,
   };
 }
 
-// A host that only sets the older monthly amount gets a quarter of it each week,
-// and never more than $60.
-export const weeklyLimit = ({ weeklyMicros, monthlyMicros = 250_000_000 }) =>
-  weeklyMicros !== undefined ? weeklyMicros : Math.min(60_000_000, Math.floor(integer(monthlyMicros, 'monthlyMicros') / 4));
-
 // The host supplies limits, a clock in epoch milliseconds, and an adapter whose
 // batch() runs all statements in order in a single SQLite transaction.
 // `most` is how many attempts may be open at once. The pause after an attempt
 // only applies when they run one at a time.
-export function createBudget(db, { monthlyMicros, cooldownMs = 60_000, most = 1, now = Date.now, ...limits } = {}) {
-  const weeklyMicros = weeklyLimit({ monthlyMicros, ...limits });
-  integer(weeklyMicros, 'weeklyMicros');
+export function createBudget(db, { monthlyMicros = 250_000_000, weeklyMicros, cooldownMs = 60_000, most = 1, now = Date.now } = {}) {
+  integer(monthlyMicros, 'monthlyMicros');
+  if (weeklyMicros !== undefined) integer(weeklyMicros, 'weeklyMicros');
   integer(cooldownMs, 'cooldownMs', 1);
   integer(most, 'most', 1);
   if (most > 1) cooldownMs = 0;
   let ready;
   const upgrade = () => ready ??= db.batch(upgrades.map(sql => db.prepare(sql))).catch(error => { ready = null; throw error; });
   const query = (sql, ...values) => db.prepare(sql).bind(...values);
-  const time = () => period(now(), weeklyMicros, cooldownMs);
+  const time = () => period(now(), { monthlyMicros, weeklyMicros }, cooldownMs);
   function settlement(id, span, success, actualMicros, condition = null, games = Number(success)) {
     const bad = Number(!success);
     const guard = condition ? ' AND (' + condition[0] + ')' : '';
@@ -176,7 +193,7 @@ export function createBudget(db, { monthlyMicros, cooldownMs = 60_000, most = 1,
       query(expireSQL('?'), span.clock - leaseMs),
       statement,
       query('SELECT outcome FROM generation_budget WHERE job_id = ?', id),
-      db.prepare(current),
+      query(current, span.weekStart),
       ...after,
     ]);
     const [, changed, lookup, rows] = results;
@@ -189,7 +206,7 @@ export function createBudget(db, { monthlyMicros, cooldownMs = 60_000, most = 1,
   return {
     async snapshot() {
       const span = time();
-      return snapshotFor((await db.prepare(current).all()).results, span, cooldownMs, most);
+      return snapshotFor((await query(current, span.weekStart).all()).results, span, cooldownMs, most);
     },
 
     // How many attempts a player has open, and has used since a time by kind.
@@ -212,14 +229,17 @@ export function createBudget(db, { monthlyMicros, cooldownMs = 60_000, most = 1,
       // read elsewhere cannot grant a second caller permission to start work.
       const { changed, outcome, budget } = await mutate(span, id,
         query(reserveSQL + (limited ? ` AND (SELECT COUNT(*) ${byPlayer} AND g.kind = ? AND ${counted}) < ?` : '') + reserved,
-          id, span.clock, maxMicros, span.dayStart, span.weekStart, weeklyMicros, most, cooldownMs,
+          id, span.clock, maxMicros, span.dayStart, span.weekStart, span.monthStart,
+          span.dailyMicros, weeklyMicros ?? null, monthlyMicros, most, cooldownMs,
           ...(limited ? [player.username, player.kind, player.since, player.limit] : [])),
         player ? [query(`INSERT OR IGNORE INTO generation_players(job_id, username, kind)
           SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM generation_budget WHERE job_id = ? AND outcome = 'held')`,
           id, player.username, player.kind, id)] : []);
       if (changed) return { ok: true, id, budget };
       const code = outcome ? 'DUPLICATE' : budget.busy ? 'BUSY' : budget.nextAttemptAt ? 'COOLDOWN'
-        : limited && maxMicros <= budget.week.remainingMicros ? 'PLAYER_LIMIT' : 'WEEK_LIMIT';
+        : maxMicros > budget.month.remainingMicros ? 'MONTH_LIMIT'
+        : budget.week ? maxMicros > budget.week.remainingMicros ? 'WEEK_LIMIT' : 'PLAYER_LIMIT'
+        : maxMicros > budget.day.remainingMicros ? 'DAY_LIMIT' : 'PLAYER_LIMIT';
       return { ok: false, code, budget };
     },
 
