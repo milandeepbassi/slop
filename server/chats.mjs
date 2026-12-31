@@ -1,5 +1,5 @@
 import {ApiError,invalid,isGeneratedId,text} from './validation.mjs'
-import {awakeFor} from './orders.mjs'
+import {awakeFor,orderTables} from './orders.mjs'
 
 /*
  * Slop Maker's conversations, on the phone of the same player. The app sends
@@ -9,7 +9,8 @@ import {awakeFor} from './orders.mjs'
  * The app asks again as soon as it has an answer. While nobody looks, the
  * answer takes up to 20 seconds, but comes at once when there is something to do.
  */
-const tables=[`CREATE TABLE IF NOT EXISTS maker_chats (
+// The app may talk before it has said that it is awake.
+const tables=[orderTables[0],`CREATE TABLE IF NOT EXISTS maker_chats (
   id TEXT NOT NULL, username TEXT NOT NULL, computer TEXT NOT NULL, brief TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
   stamp INTEGER NOT NULL DEFAULT 0, seen_ms INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(username,id)) STRICT`,
 `CREATE TABLE IF NOT EXISTS maker_looks (username TEXT PRIMARY KEY, seen_ms INTEGER NOT NULL) STRICT`,

@@ -21,8 +21,8 @@ async function arcade(t) {
 test('a phone reads a chat that the computer sends only while it is open, and answers it',async t=>{
   const {call,claim}=await arcade(t),me=await claim('space_fox'),other=await claim('moon_cat')
   const desk=(news={},cookie=me)=>call({desk:{id:pc,...news}},cookie),chat=(what={},cookie=me)=>call({chat:{id:game,...what}},cookie)
-  await call({computer:{id:pc,able:true}},me)
   assert.deepEqual((await desk({chats:[brief]})).watching,[])
+  await call({computer:{id:pc,able:true}},me)
   assert.deepEqual((await call({orders:true},me)).chats.map(({id,title,state})=>[id,title,state]),[[game,'Lantern Keeper','working']])
   assert.deepEqual((await call({orders:true},other)).chats,[])
   assert.equal((await chat({},other)).code,'CHAT_GONE')

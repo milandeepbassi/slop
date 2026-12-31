@@ -9,7 +9,7 @@ import {ApiError,invalid,isGeneratedId,text} from './validation.mjs'
  * "ready" as the app reports. "publish" is the player's wish to publish it,
  * and "published" means that it is on Slop.
  */
-const tables=[`CREATE TABLE IF NOT EXISTS maker_computers (
+export const orderTables=[`CREATE TABLE IF NOT EXISTS maker_computers (
   id TEXT PRIMARY KEY, username TEXT NOT NULL, seen_ms INTEGER NOT NULL, able INTEGER NOT NULL) STRICT`,
 `CREATE TABLE IF NOT EXISTS maker_orders (
   id TEXT PRIMARY KEY, username TEXT NOT NULL, idea TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'waiting',
@@ -25,7 +25,7 @@ const short=(value,most)=>typeof value==='string' ? value.replace(/\s+/g,' ').tr
 export function orderStore(db,{now=Date.now}={}) {
   const query=(sql,...values)=>db.prepare(sql).bind(...values)
   const all=async statement=>(await statement.all()).results
-  const prepare=async()=>{for(const table of tables)await db.prepare(table).run()}
+  const prepare=async()=>{for(const table of orderTables)await db.prepare(table).run()}
   async function shown(username) {
     const computer=await query('SELECT seen_ms,able FROM maker_computers WHERE username=? AND seen_ms>? ORDER BY seen_ms DESC LIMIT 1',username,now()-keptFor).first()
     const orders=await all(query("SELECT id,idea,state,title,note,screens,game FROM maker_orders WHERE username=? AND changed_ms>? ORDER BY made_ms DESC LIMIT 30",username,now()-keptFor))
