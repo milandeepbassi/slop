@@ -4,6 +4,7 @@ import { Cover, Spinner } from './ui.jsx'
 import { api, post } from './api.js'
 import { FixButton } from './Generation.jsx'
 import { recipeFor } from './maker.js'
+import { closeSound, gateSound, heardSound, onSound, soundOffer } from './sound.js'
 
 export const FRAME_ATTRS = {
   sandbox:'allow-scripts',
@@ -85,9 +86,11 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
   const configure = useCallback(() => {
     const {active,blocked,paused,muted} = latest.current
     const sleep = !active || paused || blocked
-    toFrame(frame.current, 'mute', { muted: muted || sleep })
+    gateSound(frame.current, muted || sleep)
+    toFrame(frame.current, 'mute', { muted: muted || sleep, ...(builtin && {sound:soundOffer()}) })
     toFrame(frame.current, 'pause', { paused: sleep })
-  },[])
+  },[builtin])
+  useEffect(() => builtin ? onSound(() => toFrame(frame.current,'sound',{sound:soundOffer()})) : undefined,[builtin])
   useLayoutEffect(() => {
     if (active && frame.current) activeFrame.current = frame.current
     const el = frame.current
@@ -99,6 +102,11 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     configure()
     if (active && bridged) latest.current.onEvent({type:'slop:bridge'})
   },[muted,active,paused,blocked,configure,bridged])
+
+  useLayoutEffect(() => {
+    const el = frame.current
+    return () => closeSound(el)
+  },[showFrame,cycle,game.id,lite])
 
   useLayoutEffect(() => {
     if (!showFrame) return
@@ -118,6 +126,10 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       if (event.origin !== 'null' || !frame.current || event.source !== frame.current.contentWindow) return
       const msg = event.data
       if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return
+      if(builtin) {
+        const {active,blocked,paused,muted}=latest.current
+        if(heardSound(frame.current,msg,muted || !active || paused || blocked))return
+      }
       if(msg.type==='slop:lite' && canRetryLite){setLite(true);return}
       if(msg.type==='slop:recipe' && (game.source==='mix'||game.source==='ai')) {
         const design=game.source==='mix' ? recipeFor(game.id)

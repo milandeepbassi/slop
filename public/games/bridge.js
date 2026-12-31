@@ -79,6 +79,7 @@
     const { type } = e.data
     if (type === 'slop:mute') {
       muted = e.data.muted !== false
+      takeOffer(e.data.sound)
       events.dispatchEvent(new CustomEvent('mute', { detail: muted }))
     } else if (type === 'slop:pause') {
       paused = !!e.data.paused
@@ -88,6 +89,10 @@
       played = false
       gesture = null
       events.dispatchEvent(new Event('restart'))
+    } else if (type === 'slop:sound') {
+      takeOffer(e.data.sound)
+    } else if (type === 'slop:ended') {
+      ended(e.data.id)
     } else if (type === 'slop:hello') {
       post('bridge', { swipe: allowSwipe })
     } else if (bundled && type === 'slop:input' && typeof e.data.key === 'string' &&
@@ -97,22 +102,161 @@
     }
   })
 
-  // Games open their sound on pointerdown, but iOS only lets a finger start
-  // audio once it lifts, so the first tap stayed silent. iOS can also leave
+  // iOS never lets a slide start sound, so on an iPhone Slop's own page can
+  // play it. This stands in for AudioContext and sends what the game builds.
+  // It covers the parts of Web Audio that bundled games use.
+  let offer = null, offered = 0, ids = 0, steps = null
+  const playing = new Map()
+  function send(...step) {
+    if (!steps) {
+      steps = []
+      queueMicrotask(() => {
+        post('audio', { steps })
+        steps = null
+      })
+    }
+    steps.push(step)
+  }
+  const unused = window.FinalizationRegistry && new FinalizationRegistry(id => send('drop', id))
+  class Param {
+    #id; #name; #value
+    constructor(id, name, value) { this.#id = id; this.#name = name; this.#value = value }
+    get target() { return [this.#id, this.#name] }
+    get value() { return this.#value }
+    set value(value) { this.#value = +value; send('param', this.#id, this.#name, 'value', [+value]) }
+    #plan(method, args) {
+      if (method !== 'cancelScheduledValues') this.#value = args[0]
+      send('param', this.#id, this.#name, method, args)
+      return this
+    }
+    setValueAtTime(v, t) { return this.#plan('setValueAtTime', [v, t]) }
+    linearRampToValueAtTime(v, t) { return this.#plan('linearRampToValueAtTime', [v, t]) }
+    exponentialRampToValueAtTime(v, t) { return this.#plan('exponentialRampToValueAtTime', [v, t]) }
+    setTargetAtTime(v, t, c) { return this.#plan('setTargetAtTime', [v, t, c]) }
+    cancelScheduledValues(t) { return this.#plan('cancelScheduledValues', [t]) }
+  }
+  class SoundNode extends EventTarget {
+    #settings = {}
+    constructor(context, kind, params = {}, settings = {}) {
+      super()
+      this.context = context
+      this.id = ++ids
+      send('new', this.id, kind)
+      unused?.register(this, this.id)
+      for (const name in params) this[name] = new Param(this.id, name, params[name])
+      for (const name in settings) {
+        this.#settings[name] = settings[name]
+        Object.defineProperty(this, name, {
+          get: () => this.#settings[name],
+          set: value => { this.#settings[name] = value; send('set', this.id, name, value) }
+        })
+      }
+    }
+    connect(to) {
+      if (to instanceof Param) send('connect', this.id, ...to.target)
+      else send('connect', this.id, to.id)
+      return to
+    }
+    disconnect() { send('disconnect', this.id) }
+  }
+  class Playable extends SoundNode {
+    onended = null
+    #buffer = null
+    start(...when) { playing.set(this.id, this); send('start', this.id, ...when) }
+    stop(...when) { send('stop', this.id, ...when) }
+    setPeriodicWave(wave) { send('wave', this.id, wave.real, wave.imag) }
+    get buffer() { return this.#buffer }
+    set buffer(buffer) {
+      this.#buffer = buffer
+      if (!buffer) return
+      let id = buffers.get(buffer)
+      if (!id) {
+        buffers.set(buffer, id = ++ids)
+        unused?.register(buffer, id)
+        send('buffer', id, buffer.sampleRate,
+          Array.from({ length:buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i).slice()))
+      }
+      send('play', this.id, id)
+    }
+  }
+  const buffers = new WeakMap()
+  class SharedContext extends EventTarget {
+    state = 'running'
+    onstatechange = null
+    baseLatency = 0
+    outputLatency = 0
+    #stopped = null
+    constructor() {
+      super()
+      this.sampleRate = offer.rate
+      this.destination = new SoundNode(this, 'context')
+    }
+    // Steps take a moment to arrive, so plan slightly ahead of them.
+    get currentTime() {
+      return this.#stopped ?? offer.time + (offer.running ? (performance.now() - offered) / 1000 + .02 : 0)
+    }
+    #change(state) {
+      if (this.state === state || this.state === 'closed') return Promise.resolve()
+      this.#stopped = state === 'running' ? null : this.currentTime
+      this.state = state
+      send('state', this.destination.id, state === 'running')
+      const event = new Event('statechange')
+      this.dispatchEvent(event)
+      this.onstatechange?.(event)
+      return Promise.resolve()
+    }
+    resume() { return this.#change('running') }
+    suspend() { return this.#change('suspended') }
+    close() { return this.#change('closed') }
+    createGain() { return new SoundNode(this, 'gain', { gain:1 }) }
+    createOscillator() { return new Playable(this, 'oscillator', { frequency:440, detune:0 }, { type:'sine' }) }
+    createBufferSource() {
+      return new Playable(this, 'source', { playbackRate:1, detune:0 }, { loop:false, loopStart:0, loopEnd:0 })
+    }
+    createBiquadFilter() {
+      return new SoundNode(this, 'filter', { frequency:350, detune:0, Q:1, gain:0 }, { type:'lowpass' })
+    }
+    createStereoPanner() { return new SoundNode(this, 'panner', { pan:0 }) }
+    createDynamicsCompressor() {
+      return new SoundNode(this, 'compressor', { threshold:-24, knee:30, ratio:12, attack:.003, release:.25 })
+    }
+    createBuffer(numberOfChannels, length, sampleRate) { return new AudioBuffer({ numberOfChannels, length, sampleRate }) }
+    createPeriodicWave(real, imag) { return { real:Float32Array.from(real), imag:Float32Array.from(imag) } }
+  }
+  function takeOffer(next) {
+    if (!bundled || !next) return
+    offer = next
+    offered = performance.now()
+  }
+  function ended(id) {
+    const node = playing.get(id)
+    if (!node) return
+    playing.delete(id)
+    const event = new Event('ended')
+    node.dispatchEvent(event)
+    node.onended?.(event)
+  }
+
+  // Elsewhere, games open their sound on pointerdown, but iOS only lets a finger
+  // start audio once it lifts, so the first tap stayed silent. iOS can also leave
   // sound "interrupted". Retry both whenever a finger lifts.
   if (bundled) {
     const sounds = new Set()
     for (const name of ['AudioContext', 'webkitAudioContext']) {
       const Native = window[name]
-      if (Native) window[name] = class extends Native {
-        constructor(...args) {
-          super(...args)
-          sounds.add(this)
+      if (Native) window[name] = new Proxy(Native, {
+        construct(target, args, caller) {
+          if (offer) return new SharedContext()
+          const sound = Reflect.construct(target, args, caller)
+          sounds.add(sound)
+          return sound
         }
-      }
+      })
     }
     const wake = e => {
       if (!e.isTrusted || muted || paused) return
+      // The same tap also lets Slop's page start sound for the games after this.
+      post('tapped')
       for (const sound of sounds) {
         if (sound.state === 'closed') sounds.delete(sound)
         else if (sound.state !== 'running') sound.resume().catch(() => {})

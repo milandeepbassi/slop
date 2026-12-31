@@ -3,6 +3,7 @@ import {ArrowLeft, Check, Copy, Info, Link2, Play, RefreshCw, Search, Share2, Us
 import {api, copyText, post} from './api.js'
 import {FRAME_ATTRS, toFrame} from './Player.jsx'
 import {Cover, Dialog, Empty, ErrorNote, IconBtn, Spinner} from './ui.jsx'
+import {closeSound, gateSound, heardSound, onSound, soundOffer} from './sound.js'
 import {canMove, matchLabel, matchPath, recentMatches, rememberMatch, twoPlayer} from './matches.js'
 import './match.css'
 
@@ -98,10 +99,16 @@ function Board({game,match,submit,pending,muted,paused}) {
   const [cycle,reset]=useState(0)
   const sync=useCallback(()=>{
     const {match:{revision,seat,joined,turn,winner,state},pending,muted,paused}=latest.current
-    toFrame(frame.current,'mute',{muted:muted||paused})
+    gateSound(frame.current,muted||paused)
+    toFrame(frame.current,'mute',{muted:muted||paused,sound:soundOffer()})
     toFrame(frame.current,'pause',{paused})
     toFrame(frame.current,'turn',{match:{revision,seat,joined,turn,winner,state},pending})
   },[])
+  useEffect(()=>onSound(()=>toFrame(frame.current,'sound',{sound:soundOffer()})),[])
+  useLayoutEffect(()=>{
+    const el=frame.current
+    return ()=>closeSound(el)
+  },[cycle])
   useLayoutEffect(()=>{
     setStatus('loading')
     let active=false
@@ -109,6 +116,7 @@ function Board({game,match,submit,pending,muted,paused}) {
     function receive(e) {
       if(!frame.current || e.origin!=='null' || e.source!==frame.current.contentWindow)return
       const msg=e.data
+      if(msg && heardSound(frame.current,msg,latest.current.muted||latest.current.paused))return
       if(msg?.type==='slop:ready') {
         clearTimeout(fail)
         setStatus('ready')
