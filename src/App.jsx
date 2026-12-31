@@ -18,7 +18,7 @@ import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
 import Leaderboard from './Leaderboard.jsx'
 import { rankRun } from './scores.js'
-import { setSound } from './sound.js'
+import { setSound, startedByTap } from './sound.js'
 import Submit from './Submit.jsx'
 import {CreateDialog, GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
 import {HomeScreenCard, HomeScreenSteps, standalone, useHomeScreen} from './HomeScreen.jsx'
@@ -326,6 +326,7 @@ export default function App() {
   }
   useEffect(() => setSound(!muted),[muted])
   function changeSound() {
+    if (!muted && startedByTap()) {setSound(true);return}
     write('muted',!muted)
     // Open it during the tap, before the games hear that sound is on.
     setSound(muted)

@@ -20,9 +20,11 @@ const settings = {type:'string', loop:'boolean', loopStart:'number', loopEnd:'nu
 
 let context, output
 let wanted = false
+let liftedAt = -Infinity
 const listeners = new Set()
 const frames = new Map()
 
+const tellAll = () => {for (const tell of listeners) tell()}
 const numbers = list => Array.isArray(list) && list.every(Number.isFinite)
 const own = (table,key) => Object.hasOwn(table,key) ? table[key] : undefined
 
@@ -36,7 +38,7 @@ function prepare() {
     const on = wanted && !document.hidden
     if (context.state === 'running' && !on) context.suspend().catch(() => {})
     else if (context.state === 'suspended' && on) context.resume().catch(() => {})
-    for (const tell of listeners) tell()
+    tellAll()
   })
 }
 
@@ -54,17 +56,27 @@ export function setSound(on) {
   if (navigator.audioSession) navigator.audioSession.type = on ? 'playback' : 'auto'
   if (on) openSound()
   else if (context?.state === 'running') context.suspend().catch(() => {})
+  tellAll()
 }
 
 if (shared) {
   for (const type of ['touchend','click']) document.addEventListener(type,e => {
-    if (e.isTrusted) openSound()
+    if (!e.isTrusted) return
+    if (soundWaiting()) liftedAt = e.timeStamp
+    openSound()
   },{capture:true,passive:true})
   document.addEventListener('visibilitychange',() => {
     if (document.hidden) context?.suspend().catch(() => {})
     else openSound()
+    tellAll()
   })
 }
+
+// Sound is on, but iOS still needs the first tap before anything can be heard.
+export const soundWaiting = () => shared && wanted && !document.hidden && context?.state !== 'running'
+
+// The tap that starts sound may land on the sound button. It must not mute it.
+export const startedByTap = () => soundWaiting() || performance.now() - liftedAt < 400
 
 export function onSound(tell) {
   listeners.add(tell)
