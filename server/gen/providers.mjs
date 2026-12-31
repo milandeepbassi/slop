@@ -1,5 +1,7 @@
 // Server only. One reservation funds one stateless text request. No SDK,
-// retries, files, tools, custom endpoints or conversation IDs.
+// retries, files, tools, custom endpoints or conversation IDs. OpenAI can also
+// write in the background, so a reply survives the end of the player's request:
+// https://developers.openai.com/api/docs/guides/background
 // Prices are USD per million tokens, equivalently microdollars per token.
 // https://developers.openai.com/api/docs/models/gpt-6.3-astra
 // https://platform.claude.com/docs/en/about-claude/pricing
@@ -25,6 +27,8 @@ const imageBytes = 13_600
 const outputLimit = 12_000 // Includes reasoning and non-visible formatting.
 const responseBytes = 256 * 1024
 const timeoutMs = 240_000 // Includes initial grammar compilation. Lease is 300s.
+const pollMs = 20_000
+const responseId = /^resp_[A-Za-z0-9_-]{1,200}$/
 const bytes = text => new TextEncoder().encode(text).byteLength
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
 const designInstructions = [
@@ -268,12 +272,39 @@ export function providerFor(env = {}) {
     const inputLimit = Math.max(size, requestBytes) + framingTokens
     const maxMicros = cost(inputLimit, outputLimit)
     let used = false
-    async function run() {
+    function use() {
       // Consume the attempt synchronously, before the first await.
       if (used) throw new Error('AI attempt is unavailable.')
       used = true
       if (env.SLOP_AI_ENABLED !== '1' || env[base.key] !== key)
         throw new Error('AI attempt is unavailable.')
+    }
+    // Resolves with what `collect` needs to fetch the reply later, or with null
+    // if this request was turned down for the background, which costs nothing.
+    // The attempt can then still be run the ordinary way.
+    async function start() {
+      use()
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), pollMs)
+      try {
+        const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+          body: JSON.stringify({ ...JSON.parse(body), background: true }), signal: controller.signal, redirect: 'error', credentials: 'omit' })
+        if ([400, 403, 404, 422].includes(response.status)) {
+          used = false
+          return null
+        }
+        const { id } = await readResponse(response)
+        if (!responseId.test(id)) throw new Error()
+        return { response: id, inputLimit, maxMicros }
+      } catch {
+        controller.abort()
+        throw new Error('AI request failed or usage could not be verified.')
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    async function run() {
+      use()
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), timeoutMs)
       try {
@@ -282,11 +313,8 @@ export function providerFor(env = {}) {
         const response = await fetch(url, { method: 'POST', headers, body,
           signal: controller.signal, redirect: 'error', credentials: 'omit' })
         const reply = await readResponse(response)
-        const usage = metering(provider, model, reply, cost, inputLimit)
-        if (controller.signal.aborted || usage.costMicros > maxMicros) throw new Error()
-        const data = resultData(provider, reply)
-        if (data && usage.outputTokens === 0) throw new Error()
-        return { data, ...(data === null && { problem: emptyReason(reply) }), ...usage }
+        if (controller.signal.aborted) throw new Error()
+        return result(reply, cost, inputLimit, maxMicros)
       } catch {
         controller.abort()
         throw new Error('AI request failed or usage could not be verified.')
@@ -294,7 +322,32 @@ export function providerFor(env = {}) {
         clearTimeout(timer)
       }
     }
-    return Object.freeze({ maxMicros, run })
+    return Object.freeze({ maxMicros, run, ...(provider === 'openai' && { start }) })
   }
-  return Object.freeze({ provider, model, prepare })
+  function result(reply, cost, inputLimit, maxMicros) {
+    const usage = metering(provider, model, reply, cost, inputLimit)
+    if (usage.costMicros > maxMicros) throw new Error()
+    const data = resultData(provider, reply)
+    if (data && usage.outputTokens === 0) throw new Error()
+    return { data, ...(data === null && { problem: emptyReason(reply) }), ...usage }
+  }
+  // Look once for a reply written in the background. Resolves with null while
+  // there is none, also when this look fails. Throws when there won't be one.
+  async function collect({ response: id, inputLimit, maxMicros }) {
+    const key = env[base.key], cost = costFunction(env, base, model)
+    if (provider !== 'openai' || !responseId.test(id) || typeof key !== 'string' || !/^[\x21-\x7e]{1,8192}$/.test(key))
+      throw new Error('AI attempt is unavailable.')
+    let reply
+    try {
+      const response = await fetch(endpoint(provider, model) + '/' + id, { headers: { authorization: 'Bearer ' + key },
+        signal: AbortSignal.timeout(pollMs), redirect: 'error', credentials: 'omit' })
+      if (response.status === 404) reply = { status: 'expired' }
+      else reply = await readResponse(response)
+    } catch { return null }
+    if (['queued', 'in_progress'].includes(reply?.status)) return null
+    try { return result(reply, cost, inputLimit, maxMicros) } catch {
+      throw new Error('AI request failed or usage could not be verified.')
+    }
+  }
+  return Object.freeze({ provider, model, prepare, ...(provider === 'openai' && { collect }) })
 }

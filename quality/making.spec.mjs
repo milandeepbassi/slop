@@ -19,7 +19,7 @@ async function arcade(page,answer) {
   }})
   const home='http://127.0.0.1:'+(await app.listen()).port
   await page.request.post(home+'/api/profile/claim',{headers:{origin:home},data:{username:'space_fox'}})
-  return {app,home,asked}
+  return {app,home,asked,later:ms=>{clock+=ms}}
 }
 const start=async(page,home,idea)=>{
   await page.goto(home+'/explore')
@@ -111,6 +111,49 @@ test('a reload during the test picks the game up again',async({page})=>{
     expect(games.filter(game=>game.owner==='space_fox')).toHaveLength(1)
     expect(asked.length).toBeLessThanOrEqual(3)
   } finally {hold.resolve();await app.close()}
+})
+
+test('a game is finished for a maker who left, and shows up when they come back',async({page})=>{
+  test.setTimeout(120000)
+  const {app,home,asked,later}=await arcade(page,async(_,n)=>n===1 ? tarot : {...fix,edits:[]})
+  try {
+    await start(page,home,'A tarot card game')
+    await expect(page.getByRole('dialog')).toContainText('If you leave Slop, it finishes your game')
+    await expect(page.locator('[aria-current=step]')).toContainText('Playing it',{timeout:20000})
+    await page.goto('about:blank')
+    later(10*60_000)
+    await app.studio.tick()
+    const made=asked.length
+    await page.goto(home+'/explore')
+    await expect(page.locator('.game-ready')).toContainText('Your game is ready',{timeout:10000})
+    expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('slop.v1.making')))).toEqual([])
+    const {games}=await (await page.request.get(home+'/api/games')).json()
+    expect(games.filter(game=>game.owner==='space_fox')).toHaveLength(1)
+    expect(asked).toHaveLength(made)
+  } finally {await app.close()}
+})
+
+test('coming back to a locked phone shows the finished game at once',async({page})=>{
+  test.setTimeout(120000)
+  const {app,home,later}=await arcade(page,async(_,n)=>n===1 ? tarot : {...fix,edits:[]})
+  // The test play never reports, as in a page that stands still.
+  await page.route('**/games/studio/index.html',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}))
+  const show=(hidden,skip)=>page.evaluate(([hidden,skip])=>{
+    const time=Date.now;Date.now=()=>time()+skip
+    Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden})
+    document.dispatchEvent(new Event('visibilitychange'))
+  },[hidden,skip])
+  try {
+    await start(page,home,'A tarot card game')
+    await expect(page.locator('[aria-current=step]')).toContainText('Playing it',{timeout:20000})
+    await show(true,0)
+    later(10*60_000)
+    await app.studio.tick()
+    await show(false,10*60_000)
+    await expect(page.locator('.slide.live, .game-ready').first()).toBeVisible({timeout:10000})
+    await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('slop.v1.making')))).toEqual([])
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  } finally {await app.close()}
 })
 
 test('a game that never works is not published',async({page})=>{
