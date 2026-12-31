@@ -41,7 +41,9 @@ jobs:
   browsers:
     name: ${{ matrix.browser }} ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    # Usually under 5 minutes. A slow Ubuntu mirror can hold up installing WebKit
+    # for longer than 12, and a cancelled part stops the release.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
