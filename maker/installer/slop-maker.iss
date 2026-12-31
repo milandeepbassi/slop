@@ -35,6 +35,7 @@ ClickFinish=
 
 [Files]
 Source: "..\build\slop-maker.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\licences.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Slop Maker"; Filename: "{app}\slop-maker.exe"; AppUserModelID: "TradingStack.SlopMaker"

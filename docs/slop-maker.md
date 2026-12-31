@@ -59,6 +59,10 @@ test/update.sh                                    # installs an old build and le
 
 [One workflow](../.github/workflows/maker.yml) runs all of this on Windows and a Mac for each pull request that changes the app.
 
+## Licence
+
+Everything in `maker/` is under the [MIT licence](../maker/LICENSE), and so are the parts of Slop that are built into the app. The licences of the other software inside it are in `licences.txt`, which is installed with the app.
+
 ## Release it
 
 Raise the number in [`maker/VERSION`](../maker/VERSION) and merge it. [The release workflow](../.github/workflows/maker-release.yml) tests and builds both apps, signs them and publishes a GitHub release. It needs these repository secrets:

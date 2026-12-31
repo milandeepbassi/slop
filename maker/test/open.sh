@@ -11,10 +11,12 @@ if [ "$(uname)" = Darwin ]; then
   hdiutil detach "$at" >/dev/null
   app="$HOME/Applications/Slop Maker.app/Contents/MacOS/slop-maker"
   lipo "$app" -verify_arch arm64 x86_64
+  grep -q "Fabrice Bellard" "$HOME/Applications/Slop Maker.app/Contents/Resources/licences.txt"
 else
   export SLOP_MAKER_DATA="$(cygpath -w "$data")"
   ./Slop-Maker-Setup.exe //VERYSILENT //SUPPRESSMSGBOXES
   app="$LOCALAPPDATA/Programs/Slop Maker/slop-maker.exe"
+  grep -q "Fabrice Bellard" "$LOCALAPPDATA/Programs/Slop Maker/licences.txt"
   test -f "$APPDATA/Microsoft/Windows/Start Menu/Programs/Slop Maker.lnk"
 fi
 "$app" & opened=$!

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Makes maker/build/Slop Maker.app, and from it Slop-Maker.dmg (to download) and slop-maker-mac.zip (for
-# the app's updater). Runs on a Mac with Rust installed. ARCHS=arm64 builds for this kind of Mac alone.
+# the app's updater). Runs on a Mac with Rust and Node installed. ARCHS=arm64 builds for this kind of Mac alone.
 # A release sets SLOP_MAKER_VERSION, SLOP_MAKER_BUILD and SLOP_MAKER_PUBLIC_KEY, as on Windows.
 #
 # Signing for Gatekeeper is optional:
@@ -22,6 +22,8 @@ for arch in ${ARCHS:-arm64 x86_64}; do
   cargo build --release --locked --target "$target" ${FEATURES:+--features "$FEATURES"}
   made+=("target/$target/release/slop-maker")
 done
+node licences.mjs aarch64-apple-darwin x86_64-apple-darwin
+cp build/licences.txt "$app/Contents/Resources/licences.txt"
 lipo -create "${made[@]}" -output "$app/Contents/MacOS/slop-maker"
 
 for size in 16 32 128 256 512; do

@@ -8,6 +8,7 @@ version=${SLOP_MAKER_VERSION:-$(tr -d '[:space:]' < ../VERSION)}
 [ -d node_modules/rcedit ] || npm ci --no-audit --no-fund
 mkdir -p ../build
 (cd .. && cargo build --release --locked ${FEATURES:+--features "$FEATURES"})
+node ../licences.mjs x86_64-pc-windows-msvc
 cp ../target/release/slop-maker.exe ../build/slop-maker.exe
 # The icon and version that Explorer, the taskbar and Task Manager show.
 node_modules/rcedit/bin/rcedit-x64.exe ../build/slop-maker.exe --set-icon ../assets/icon.ico --set-file-version "$version" --set-product-version "$version" \
