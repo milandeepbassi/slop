@@ -18,6 +18,25 @@ export function openingGame(items, history, played) {
   return next.id
 }
 
+// Only a handful of games ship with the page, so every visit used to start on
+// one of them. Once the whole catalogue is here, choose the next visit's first
+// game from it, leaving out what this player has already been shown.
+export function nextOpening(items, shown, random=Math.random) {
+  const seen=new Set(shown)
+  const strong=items.filter(g=>added(g.id) && g.render==='webgl' && !g.liteMode && !g.turns)
+  const fresh=strong.filter(g=>!seen.has(g.id))
+  const picks=fresh.length ? fresh : strong
+  return picks[Math.floor(random()*picks.length)] || null
+}
+// The choice is kept on the device, so check it before showing it.
+export function savedOpening(game) {
+  const id=game?.id
+  return typeof id==='string' && /^fest-[\w-]{1,70}$/.test(id) && game.url==='/games/'+id+'/index.html' && game.art==='/games/'+id+'/cover.webp'
+    ? {...game,opening:true} : null
+}
+export const shownLimit = 300
+export const addShown = (shown, id) => [id,...(Array.isArray(shown)?shown:[]).filter(key=>key!==id)].slice(0,shownLimit)
+
 // Build one finite pass through the real catalogue. A second pass can
 // shuffle old games back in, but swiping never manufactures a new game.
 export class Journey {
@@ -161,7 +180,7 @@ export class Journey {
     }
     this.current=id
   }
-  seek(items,id,recent=[],byId) {
+  seek(items,id,recent=[],byId,earlier=[]) {
     if(!id||!items.length)return {ids:[]}
     if(items!==this.items)this.refresh(items,id,byId)
     if(!this.games.has(id) && !parseMix(id))id=this.all[0]
@@ -173,7 +192,7 @@ export class Journey {
       this.hydrating=false
       if(this.expanded){
         const used=new Set([id,...this.visited,...this.ahead])
-        this.deal(this.all.filter(key=>!used.has(key)),new Set(recent.slice(0,30)))
+        this.deal(this.all.filter(key=>!used.has(key)),new Set([...recent.slice(0,30),...earlier]))
       }else{
         const i=this.all.indexOf(id)
         const rotated=i<0?this.all:[...this.all.slice(i+1),...this.all.slice(0,i)]

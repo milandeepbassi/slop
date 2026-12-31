@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Journey,openingGame } from '../src/order.js'
+import { Journey,addShown,nextOpening,openingGame,savedOpening } from '../src/order.js'
 import { families, mixGame, mixID, parseMix } from '../mix/index.mjs'
 import { buildRecipe } from '../mix/build.mjs'
 import { launchRoute, routeFrom, swipeDirection, advanceWheel } from '../src/model.js'
@@ -116,6 +116,33 @@ test('an iPhone Home Screen app only stays on its last game for a short break',(
   assert.equal(open('/g/putt','?beat=12',true,0),'putt')
   assert.equal(open('/g/putt','?match='+'d'.repeat(32),true,0),'putt')
   assert.equal(launchRoute(routeFrom('/me'),true,0,now).page,'me')
+})
+
+test('each visit opens on a new game and leaves out what was shown before',()=>{
+  const games=Array.from({length:400},(_,i)=>({id:'fest-new-'+i,render:'webgl',category:'Genre '+(i%19),
+    url:'/games/fest-new-'+i+'/index.html',art:'/games/fest-new-'+i+'/cover.webp',...(i<20?{spotlight:i+1}:{})}))
+  let shown=[]
+  const opened=new Set(), cards=new Set()
+  for(let visit=0;visit<30;visit++){
+    const start=savedOpening(nextOpening(games,shown))
+    assert.ok(start.opening)
+    opened.add(start.id)
+    const j=new Journey(visit), before=shown
+    let id=start.id
+    j.seek([...catalog,start],id,[],undefined,before)
+    for(let n=0;n<8;n++){
+      cards.add(id)
+      shown=addShown(shown,id)
+      j.seek(games,id,[],undefined,before)
+      id=j.ahead[0]
+    }
+  }
+  assert.equal(opened.size,30)
+  assert.ok(cards.size>=200,'only '+cards.size+' different games')
+  assert.equal(nextOpening(games.slice(0,1),['fest-new-0']).id,'fest-new-0')
+  assert.equal(nextOpening(catalog,[]),null)
+  for(const bad of [null,{},{...games[0],url:'https://example.com/'},{...games[0],id:'../x'}])assert.equal(savedOpening(bad),null)
+  assert.equal(addShown(Array.from({length:400},(_,i)=>'g'+i),'new').length,300)
 })
 
 test('removing an approved game purges history and the queue',()=>{
