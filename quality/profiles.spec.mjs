@@ -11,6 +11,7 @@ const test=base.extend({
 test.use({viewport:{width:320,height:568},isMobile:true,hasTouch:true,screenshot:'off',trace:'off'})
 
 const button=(scope,name)=>scope.getByRole('button',{name,exact:true})
+const heading=page=>page.locator('.library-head h1')
 const sheet=page=>page.locator('dialog.profile-sheet[open]')
 const enter=async(page,code)=>{
   const dialog=sheet(page)
@@ -50,19 +51,19 @@ test('save a username, sign in elsewhere, replace a lost code and log out',async
   await button(dialog,'Back to my code').click()
   expect(await readCode(page)===first).toBe(true)
   await button(dialog,'I saved my code').click()
-  await expect(page.locator('.profile-panel')).toContainText('@moon_pilot')
+  await expect(heading(page)).toHaveText('@moon_pilot')
   await expect(page.locator('.profile-code')).toHaveCount(0)
   expect(await page.evaluate(value=>JSON.stringify([localStorage,sessionStorage,location.href,history.state])
     .replace(/[\s-]/g,'').includes(value),first)).toBe(false)
   await page.reload()
-  await expect(page.locator('.profile-panel')).toContainText('@moon_pilot')
+  await expect(heading(page)).toHaveText('@moon_pilot')
 
   const other=await browser.newPage()
   try{
     await other.goto(home+'/me')
     await button(other,'Sign in').click()
     await enter(other,first.toLowerCase())
-    await expect(other.locator('.profile-panel')).toContainText('@moon_pilot')
+    await expect(heading(other)).toHaveText('@moon_pilot')
     await expect(other.locator('.profile-code')).toHaveCount(0)
 
     await button(page,'Manage profile').click()
@@ -78,7 +79,7 @@ test('save a username, sign in elsewhere, replace a lost code and log out',async
     await enter(other,first)
     await expect(sheet(other).getByRole('alert')).toBeVisible()
     await enter(other,replacement)
-    await expect(other.locator('.profile-panel')).toContainText('@moon_pilot')
+    await expect(heading(other)).toHaveText('@moon_pilot')
   }finally{await other.close()}
 
   await button(page,'Manage profile').click()

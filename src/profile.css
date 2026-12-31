@@ -1,14 +1,16 @@
+.library-head .profile-name {flex:1;min-width:0;font-size:clamp(24px,3.4vw,42px);line-height:1.08}
+.profile-name .player-link {overflow-wrap:anywhere;white-space:normal}
+.profile-name~.secondary {flex:none;white-space:nowrap}
 .profile-panel {display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 18px;min-width:0;
   padding:17px 19px;border-radius:18px;border:1px solid var(--line);background:var(--panel)}
-.profile-intro,.profile-actions,.profile-panel.signed,.profile-code-id {display:flex;align-items:center;gap:10px}
+.profile-intro,.profile-actions,.profile-code-id {display:flex;align-items:center;gap:10px}
 .profile-intro {min-width:0;gap:13px}
 .profile-intro>svg {color:var(--accent)}
 .profile-intro p {color:var(--soft);font-size:15px;letter-spacing:-.02em;line-height:1.45}
 .profile-actions {flex:none}
-.profile-panel.signed {padding-block:12px}
-.profile-panel.signed strong,.profile-code-id strong {font-family:var(--display);font-weight:720;font-size:20px;
+.profile-code-id strong {font-family:var(--display);font-weight:720;font-size:20px;
   letter-spacing:-.03em;overflow-wrap:anywhere;min-width:0}
-.profile-panel.signed strong,.profile-manage strong {overflow-wrap:anywhere}
+.profile-manage strong {overflow-wrap:anywhere}
 .profile-panel .secondary {flex-shrink:0}
 .profile-panel button,.profile-sheet button {white-space:nowrap}
 .profile-sheet .sheet-head h2 {min-width:0;overflow-wrap:anywhere}
@@ -46,20 +48,21 @@
 .profile-sheet .danger {background:#ffb3ad;color:#320907}
 @media(hover:hover){.profile-sheet .danger:hover:not(:disabled){background:#ffc2bb}}
 @media(max-width:760px) {
+  .library-head:has(.profile-name) {flex-wrap:nowrap}
+  .library-head .profile-name {font-size:22px;letter-spacing:-.04em}
+  .library-head .profile-name~.secondary {min-height:42px}
   .profile-panel {flex-direction:column;align-items:stretch;gap:12px;padding:14px 15px 15px;margin-bottom:10px}
   .profile-intro {gap:10px}
   .profile-intro p {font-size:14px}
   .profile-actions .primary {flex:1;min-width:0}
-  .profile-actions button,.profile-panel.signed button {padding-inline:13px;min-height:42px}
-  .profile-panel.signed {flex-direction:row;align-items:center;flex-wrap:wrap;padding:13px}
-  .profile-panel.signed strong {font-size:18px}
-  .profile-panel.signed .profile-intro {flex:1 0 auto;max-width:100%}
-  .profile-panel.signed .secondary {min-height:40px;font-size:13px}
+  .profile-actions button {padding-inline:13px;min-height:42px}
   .profile-sheet[open] {max-height:calc(var(--profile-height,100dvh) - env(safe-area-inset-top,0px) - 10px);
     margin-bottom:var(--profile-bottom,0px)}
   .profile-sheet .sheet-head h2 {font-size:21px}
 }
 @media(max-width:370px) {
+  .library-head .profile-name {font-size:19px}
+  .library-head .profile-name~.secondary svg {display:none}
   .profile-panel {padding:12px}
   .profile-intro>svg {display:none}
   .profile-actions {gap:7px}
