@@ -1,8 +1,9 @@
 import React, {createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState} from 'react'
-import {AtSign, Check, ChevronRight, Copy, Eye, EyeOff, KeyRound, Laptop, LockKeyhole, LogOut, RefreshCw, ShieldAlert, X} from 'lucide-react'
+import {AtSign, Check, ChevronRight, Copy, Eye, EyeOff, KeyRound, Laptop, LockKeyhole, LogOut, RefreshCw, ShieldAlert, Smartphone, X} from 'lucide-react'
 import {api, post} from './api.js'
 import {playerName as validName} from './model.js'
 import {ErrorNote, PlayerLink, Spinner} from './ui.jsx'
+import {onPhone, standalone} from './HomeScreen.jsx'
 import './profile.css'
 
 const ProfileContext=createContext(null)
@@ -22,6 +23,7 @@ export function ProfileProvider({children}) {
   const [ready,setReady]=useState(false)
   const [offline,setOffline]=useState(false)
   const [sheet,setSheet]=useState(null)
+  const [pair,setPair]=useState('')
   const current=useRef(null)
   const request=useRef(null)
   const gate=useRef(null)
@@ -85,19 +87,23 @@ export function ProfileProvider({children}) {
     if(gate.current) return gate.current.promise
     return current.current || openProfile('claim')
   },[openProfile])
-  // Slop Maker opens Slop at #slop-maker, which goes straight to the code it asks for.
+  // The QR code that Slop Maker shows opens Slop at #slop-maker=<code>.
   useEffect(()=>{
     async function connect() {
-      if(location.hash!=='#slop-maker')return
+      const code=/^#slop-maker=([0-9A-Z]{8})$/i.exec(location.hash)?.[1]
+      if(!code)return
       history.replaceState(history.state,'',location.pathname+location.search)
       await refreshProfile()
-      if(!await ensureProfile() || gate.current)return
-      openProfile('maker')
+      if(gate.current)return
+      setPair(code.slice(0,4).toUpperCase()+'-'+code.slice(4).toUpperCase())
+      // Someone who signs in there first comes back to it.
+      if(await openProfile('maker'))await openProfile('maker')
+      setPair('')
     }
     connect()
     window.addEventListener('hashchange',connect)
     return ()=>window.removeEventListener('hashchange',connect)
-  },[refreshProfile,ensureProfile,openProfile])
+  },[refreshProfile,openProfile])
   function finish(next,accepted=false) {
     const waiting=gate.current
     gate.current=null
@@ -108,7 +114,7 @@ export function ProfileProvider({children}) {
   }
   return <ProfileContext.Provider value={{profile,ready,offline,ensureProfile,refreshProfile,openProfile}}>
     {children}
-    {sheet && <ProfileDialog initial={sheet} profile={profile} finish={finish}/>}
+    {sheet && <ProfileDialog initial={sheet} profile={profile} pair={pair} finish={finish}/>}
   </ProfileContext.Provider>
 }
 
@@ -168,13 +174,14 @@ function CodeCard({username,code}) {
   </>
 }
 
-function ProfileDialog({initial,profile,finish}){
+function ProfileDialog({initial,profile,pair,finish}){
   const [screen,setScreen]=useState(initial)
   const [username,setUsername]=useState(profile?.username || '')
   const [secret,setSecret]=useState('')
   const [issued,setIssued]=useState(null)
   const [show,setShow]=useState(false)
-  const [link,setLink]=useState('')
+  const [typed,setTyped]=useState('')
+  const [connected,setConnected]=useState(false)
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const sending=useRef(false)
@@ -234,25 +241,22 @@ function ProfileDialog({initial,profile,finish}){
     setShow(false)
     setScreen(next)
   }
-  async function connect() {
+  async function connect(e) {
+    e.preventDefault()
     if(sending.current)return
     sending.current=true
     setBusy(true)
     setError('')
     try {
-      const {link}=await post('/generation',{link:true})
-      change('maker')
-      setLink(link)
+      await post('/generation',{allow:pair || typed})
+      setConnected(true)
     } catch(err) {
-      if(err.status===401)return finish(null)
-      setError(err.message)
+      setError(err.status===401 ? 'You’re signed out. Close this and sign in again.' : err.message)
     } finally {
       sending.current=false
       setBusy(false)
     }
   }
-  // Opened for the code itself.
-  useEffect(()=>{if(initial==='maker')connect()},[])
   function close() {
     if(sending.current)return
     if(screen==='maker' && initial==='maker')return finish()
@@ -354,18 +358,34 @@ function ProfileDialog({initial,profile,finish}){
     {screen==='manage'&&<div className="sheet-body profile-manage">
       <p className="body-copy">Signed in as <strong>@{profile.username}</strong></p>
       <button className="row-action" onClick={()=>change('rotate')}><LockKeyhole size={18}/>Get a new code<ChevronRight size={18}/></button>
-      <button className="row-action" disabled={busy} onClick={connect}><Laptop size={18}/>Connect Slop Maker<ChevronRight size={18}/></button>
+      <button className="row-action" onClick={()=>change('maker')}><Laptop size={18}/>Connect Slop Maker<ChevronRight size={18}/></button>
       <button className="row-action" onClick={()=>change('logout')}><LogOut size={18}/>Log out</button>
-      <ErrorNote message={error}/>
     </div>}
-    {screen==='maker'&&<div className="sheet-body">
-      <p className="body-copy">Slop Maker is an app for your computer that makes bigger games with your own ChatGPT or Claude plan. Type this code into it.</p>
-      <div className="profile-card">{link ? <code className="profile-code" translate="no" dir="ltr">{link}</code> : !error && <Spinner label="Getting your code"/>}
-        {link && <button type="button" className="secondary" aria-live="polite" onClick={()=>navigator.clipboard?.writeText(link).then(()=>setShow(true),()=>{})}>{show ? <><Check size={18}/>Copied</> : <><Copy size={17}/>Copy code</>}</button>}</div>
-      <ErrorNote message={error}/>
-      <p className="profile-warning"><ShieldAlert size={19}/>It works once, for 10 minutes, and lets the app publish as @{profile.username}. You can then start games on that computer from your phone, signed in here. Don’t share it. To disconnect the app later, get a new sign-in code.</p>
+    {screen==='maker' && (connected ? <div className="sheet-body" role="status">
+      <p className="body-copy"><strong>Your computer is connected.</strong> Go back to Slop Maker there to make games. You can also start them here with Generate while the app is open.</p>
       <button type="button" className="primary" onClick={()=>finish()}>Done</button>
-    </div>}
+    </div> : !profile ? <div className="sheet-body">
+      <p className="body-copy">Sign in to connect Slop Maker on your computer to your account.</p>
+      <div className="profile-confirm">
+        <button type="button" className="primary" onClick={()=>change('login')}>Sign in</button>
+        <button type="button" className="secondary" onClick={()=>change('claim')}>Claim username</button>
+      </div>
+      {onPhone && !standalone && <p className="profile-warning"><Smartphone size={19}/><span>Is Slop on your Home Screen? Open it there instead, where you’re already signed in. Go to You, Manage profile, Connect Slop Maker, and type <strong translate="no">{pair}</strong>.</span></p>}
+    </div> : <form className="sheet-body" onSubmit={connect} autoComplete="off">
+      <p className="body-copy">{pair ? <>Is this the code on your computer’s screen? Slop Maker there will publish games as <strong>@{profile.username}</strong>.</>
+        : 'Slop Maker is an app for your computer that makes bigger games with your own ChatGPT or Claude plan. Scan the QR code it shows with your camera, or type the code below it.'}</p>
+      {pair ? <div className="profile-card"><code className="profile-code" translate="no" dir="ltr">{pair}</code></div> : <div className="field">
+        <span><label htmlFor="maker-code">Code on your computer</label></span>
+        <div className="profile-field"><Laptop aria-hidden="true" size={18}/><input id="maker-code" value={typed} disabled={busy} maxLength={12} placeholder="ABCD-2345" autoCapitalize="characters"
+          autoCorrect="off" spellCheck={false} enterKeyHint="go" onChange={e=>{setTyped(e.target.value.toUpperCase());setError('')}}/></div>
+      </div>}
+      <ErrorNote message={error}/>
+      <p className="profile-warning"><ShieldAlert size={19}/>Only connect a computer that is yours. If someone sent you this code, don’t go on. To disconnect it later, get a new sign-in code.</p>
+      <div className="profile-confirm">
+        <button className="primary" disabled={busy || !(pair || typed.trim())} type="submit">{busy ? <Spinner label="Connecting"/> : 'Connect this computer'}</button>
+        {pair && <button type="button" className="plain" disabled={busy} onClick={()=>finish()}>Not now</button>}
+      </div>
+    </form>)}
     {(screen==='rotate'||screen==='logout') && <form className="sheet-body" onSubmit={submit}>
       <p className="body-copy">{screen==='rotate'?'Your old code will stop working and all other devices will be signed out. You’ll need to save the new code.':'You’ll need your code to sign back in as @'+profile.username+'. If you’ve lost it, get a new code before logging out.'}</p>
       <ErrorNote message={error}/>

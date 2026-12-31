@@ -9,34 +9,69 @@ const limits=({limits})=>limits.map(({minutes,used,resets})=>el('div',{class:'li
 
 // Which rows are open. What a person types in one stays when the page is drawn again.
 const opened=new Set()
-let typed='',tryIt=false
-const set=()=>(Boolean(state.username) || (state.trial && tryIt)) && ['chatgpt','claude'].some(works)
+const set=()=>Boolean(state.username) && ['chatgpt','claude'].some(works)
 
 const step=(number,all,title,...content)=>el('div',{class:'step'},el('span',{class:'muted small'},'Step '+number+' of '+all),el('strong',{},title),...content)
-function row({key,picture,title,about,done,name,body}) {
+function row({key,picture,title,about,done,wait,name,body}) {
   const isOpen=opened.has(key) && Boolean(body)
   const toggle=()=>{if(isOpen)opened.delete(key);else opened.add(key);show()}
   return el('div',{class:'set-row'+(isOpen ? ' open' : ''),id:'set-'+key},el('div',{class:'set-head'},el('span',{class:'set-mark'},picture),el('div',{},el('strong',{},title),el('span',{class:'muted small'},about)),
-    done && el('span',{class:'ready'},icon(icons.check),done),name && el('button',{class:isOpen ? 'link' : 'secondary',type:'button','aria-expanded':String(isOpen),onclick:toggle},isOpen ? 'Close' : name)),
+    wait && el('i',{class:'dot working'}),done && el('span',{class:'ready'},icon(icons.check),done),name && el('button',{class:isOpen ? 'link' : 'secondary',type:'button','aria-expanded':String(isOpen),onclick:toggle},isOpen ? 'Close' : name)),
     isOpen && el('div',{class:'set-body'},body()))
 }
 
-// Slop shows a code to someone signed in there, and it is typed here.
+// The app shows a code, and someone signed in to Slop allows it there, on a phone or in this computer's browser.
+const joining={link:null,problem:'',at:0,codes:0,busy:false}
+async function newCode(asked) {
+  if(joining.busy)return
+  Object.assign(joining,{busy:true,problem:'',codes:asked ? 1 : joining.codes+1})
+  drawCodes()
+  try {Object.assign(joining,{link:await maker.link(),at:Date.now()})} catch(error) {Object.assign(joining,{link:null,problem:error.message})}
+  joining.busy=false
+  drawCodes()
+}
+const drawCodes=()=>{for(const node of document.querySelectorAll('.join'))node.redraw()}
+// While a code is on screen, looks whether it has been allowed. One works for 10 minutes. After three, a person has to ask.
+setInterval(async()=>{
+  if(!joining.link || joining.busy || !document.querySelector('.join'))return
+  const spent=()=>{joining.link=null;if(joining.codes<3)newCode();else {joining.problem='That code has expired.';drawCodes()}}
+  if(Date.now()-joining.at>9.5*60_000)return spent()
+  joining.busy=true
+  let over=false
+  try {
+    const name=await maker.linked()
+    if(name) {
+      Object.assign(joining,{link:null,codes:0})
+      for(const node of document.querySelectorAll('.join'))node.done?.(name)
+    }
+  } catch(error) {over=error.code==='BAD_LINK'} finally {joining.busy=false}
+  // Anything else, such as no connection, may pass.
+  if(over)spent()
+},3000)
 function accountSteps(done) {
-  const problem=el('p',{class:'error',role:'alert'})
-  const code=el('input',{class:'code',id:'code',maxLength:12,placeholder:'ABCD-2345',autocomplete:'off',spellcheck:false,'aria-label':'Code from Slop',value:typed,oninput:()=>{typed=code.value;problem.textContent=''}})
-  return el('form',{class:'steps',onsubmit:async event=>{
-    event.preventDefault()
-    const {submitter}=event
-    if(submitter)submitter.disabled=true
-    problem.textContent=''
-    try {
-      const name=await maker.connect(code.value)
-      typed=''
-      done?.(name)
-    } catch(error) {problem.textContent=error.message} finally {if(submitter)submitter.disabled=false}
-  }},step(1,2,'Get your code from Slop',el('p',{class:'muted small'},'Slop opens in your browser. Choose a username there if you don’t have one yet, and it shows you a code.'),el('div',{class:'row'},el('button',{class:'secondary',type:'button',onclick:attempt(()=>maker.openLink('site'))},'Open Slop'))),
-  step(2,2,'Type the code here',el('div',{class:'row'},code,el('button',{class:'primary',type:'submit'},'Connect')),problem))
+  const node=el('div',{class:'join'})
+  node.done=done
+  node.redraw=()=>{
+    const {link,problem}=joining
+    const picture=el('div',{class:'qr'})
+    if(link) {
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),path=document.createElementNS('http://www.w3.org/2000/svg','path')
+      svg.setAttribute('viewBox',`-4 -4 ${link.size+8} ${link.size+8}`)
+      svg.setAttribute('role','img')
+      svg.setAttribute('aria-label','QR code that opens Slop')
+      svg.setAttribute('shape-rendering','crispEdges')
+      path.setAttribute('d',link.path)
+      svg.append(path)
+      picture.append(svg)
+    } else picture.append(problem ? el('button',{class:'secondary',type:'button',onclick:()=>newCode(true)},'Get a new code') : el('i',{class:'dot working'}))
+    node.replaceChildren(picture,el('div',{class:'step'},el('strong',{},'Scan this with your phone'),
+      el('p',{class:'muted small'},'Point your phone’s camera at it. Slop opens and asks you to connect this computer. Choose a username there if you don’t have one yet.'),
+      problem ? el('p',{class:'error',role:'alert'},problem) : el('code',{class:'code'},link?.code ?? '····-····'),
+      el('button',{class:'link small',type:'button',disabled:!link,onclick:attempt(()=>maker.openLink('site'))},'Or use this computer’s browser')))
+  }
+  node.redraw()
+  if(!joining.link && !joining.problem)newCode()
+  return node
 }
 const slopMark=()=>el('img',{src:'/ui/mark.svg',alt:''})
 function accountRow(settings) {
@@ -62,7 +97,7 @@ function aiRow(who,settings) {
   const body={missing:()=>get,downloading:()=>get,'signed-out':()=>enter,failed:()=>[why,el('p',{class:'muted small'},'Updating '+programs[who]+' often fixes this.'),el('div',{class:'row'},again)],
     ready:settings && (()=>[el('div',{class:'plan-use'},limits(state[who]).length ? limits(state[who]) : el('p',{class:'muted small'},'How much of your plan is used shows here after the first piece of work.')),el('div',{class:'row'},signIn('Use another account',who==='claude' ? 'claudeai' : 'chatgpt','secondary'),again)])}[now]
   return row({key:who,picture:mark(who),title:names[who],about:{ready:plans(who)+' is connected.',checking:'Looking for '+programs[who]+'…',downloading:'Getting Codex…',missing:who==='claude' ? 'Use your Claude plan.' : 'Use your ChatGPT plan.','signed-out':programs[who]+' is on this computer. Sign in to use your plan.',failed:programs[who]+' is on this computer, but it isn’t working.'}[now],
-    done:ready && 'Ready',name:body && {ready:'Details',missing:'Set up',downloading:'Show','signed-out':'Sign in',failed:'Look'}[now],body})
+    wait:now==='checking',done:ready && 'Ready',name:body && {ready:'Details',missing:'Set up',downloading:'Show','signed-out':'Sign in',failed:'Look'}[now],body})
 }
 
 const phoneWords=()=>state.username ? 'Open Slop on your phone as @'+state.username+' and describe a game. This computer builds it, on your plan, while Slop Maker is open. Anyone signed in to that account can do this.'
@@ -82,8 +117,7 @@ function setupPage() {
     group('Your account',null,accountRow()),
     group('Who builds your games','Your own plan does the work. Connect one, or both to use them together.',aiRow('chatgpt'),aiRow('claude')),
     el('p',{class:'phone-line muted small'},icon(icons.phone),el('span',{},phoneWords()+' You can turn it off in Settings.')),
-    el('footer',{},el('button',{class:'primary',type:'button',disabled:!ready,onclick:()=>{settingUp=false;opened.clear();show()}},'Start making games'),
-      state.trial && !state.username && !tryIt && el('button',{class:'link small',type:'button',onclick:()=>{tryIt=true;opened.delete('slop');show()}},'Try it without an account (test version only)')))
+    el('footer',{},el('button',{class:'primary',type:'button',disabled:!ready,onclick:()=>{settingUp=false;opened.clear();show()}},'Start making games')))
 }
 
 // What the last look for an update came to. Forgotten when the page is left.

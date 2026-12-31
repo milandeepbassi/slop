@@ -1,4 +1,4 @@
-//! Slop itself. The app holds a session of its own, made with a short code from the site. Only a
+//! Slop itself. The app holds a session of its own, which a player allows with a short code on the site. Only a
 //! finished game is sent, when its maker presses Publish.
 use crate::{
     games::{Published, Sent},
@@ -44,6 +44,10 @@ fn answer(got: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<
     Err(Fault::new(result["code"].as_str().unwrap_or("FAILED"), result["error"].as_str().unwrap_or("Slop could not do that.")))
 }
 
+fn unexpected() -> Fault {
+    Fault::new("FAILED", "Slop gave an unexpected answer. Update Slop Maker.")
+}
+
 pub struct Site {
     pub origin: String,
     agent: ureq::Agent,
@@ -72,14 +76,21 @@ impl Site {
         self.call(&json!({ "computer": report }), Some(session))
     }
 
-    /// Trades a code from the site for a username and a session.
-    pub fn connect(&self, code: &str) -> Result<(String, String), Fault> {
-        let said = self.call(&json!({ "connect": code }), None)?;
-        let session = said["session"].as_str().filter(|s| s.len() == 43 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
-        match (said["username"].as_str(), session) {
-            (Some(name), Some(session)) => Ok((name.into(), session.into())),
-            _ => Err(Fault::new("FAILED", "Slop gave an unexpected answer. Update Slop Maker.")),
+    /// Asks for a code that a player can allow on Slop, and the secret that fetches what comes of it.
+    pub fn link(&self) -> Result<(String, String), Fault> {
+        let said = self.call(&json!({ "link": true }), None)?;
+        let plain = |key: &str| said[key].as_str().filter(|s| s.len() < 60 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).map(str::to_string);
+        plain("code").zip(plain("secret")).ok_or_else(unexpected)
+    }
+
+    /// The username and a session, once a player has allowed the code.
+    pub fn connect(&self, secret: &str) -> Result<Option<(String, String)>, Fault> {
+        let said = self.call(&json!({ "connect": secret }), None)?;
+        if said["waiting"] == true {
+            return Ok(None);
         }
+        let session = said["session"].as_str().filter(|s| s.len() == 43 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+        said["username"].as_str().zip(session).map(|(name, session)| Some((name.into(), session.into()))).ok_or_else(unexpected)
     }
 
     /// `sent` is an attempt whose answer never came, so that trying again can't publish the same game twice.

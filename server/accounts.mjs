@@ -36,10 +36,13 @@ export function accountSession(db,headers,secure) {
     setCookie(result.cookie)
     return [{profile:who(result.profile),...(result.code?{code:result.code}:{})},action==='claim'?201:200]
   }
-  // A short code for Slop Maker, and the session it trades it for.
-  const link=async()=>links.create(await requireProfile())
-  const connect=async code=>profiles.open(await links.take(code))
-  return {route,current,requireProfile,link,connect,orders:orderStore(db)}
+  // Slop Maker asks for a code, a player allows it, and the app gets a session.
+  const allow=async code=>links.allow(code,await requireProfile())
+  async function connect(secret) {
+    const key=await links.take(secret)
+    return key===null ? {waiting:true} : profiles.open(key)
+  }
+  return {route,current,requireProfile,link:links.create,allow,connect,orders:orderStore(db)}
 }
 
 export async function requestGame(context,studio,store,body,consume,browser) {
@@ -53,16 +56,22 @@ export async function requestGame(context,studio,store,body,consume,browser) {
     await studio.crashed(input.crash,error,input.version)
     return {ok:true}
   }
-  if(Object.hasOwn(input,'connect')) {
-    if(Object.keys(input).length>1)throw invalid('Send only the code.')
-    await consume('login')
-    return context.connect(input.connect)
-  }
-  const profile=await context.requireProfile()
   if(Object.hasOwn(input,'link')) {
     if(Object.keys(input).length>1 || input.link!==true)throw invalid('Unexpected field.')
     await consume('login')
     return context.link()
+  }
+  // The app asks this every few seconds while it shows the code.
+  if(Object.hasOwn(input,'connect')) {
+    if(Object.keys(input).length>1)throw invalid('Send only the secret.')
+    await consume('computer')
+    return context.connect(input.connect)
+  }
+  const profile=await context.requireProfile()
+  if(Object.hasOwn(input,'allow')) {
+    if(Object.keys(input).length>1)throw invalid('Send only the code.')
+    await consume('login')
+    return context.allow(input.allow)
   }
   // Games started on a phone and made by Slop Maker at home.
   const [step,...others]=Object.keys(input)

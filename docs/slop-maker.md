@@ -4,7 +4,7 @@ Slop Maker is a desktop app that makes games for Slop on your own computer. It u
 
 ## Use it
 
-1. Open the app and connect your Slop account. **Open Slop** takes you to a code, which you type into the app. If you have no username yet, you choose one there first.
+1. Open the app and scan the QR code with your phone. Slop opens and asks if you want to connect this computer. If you have no username yet, you choose one there first. You can also use the computer's own browser, or type the code under **You**, **Manage profile**, **Connect Slop Maker**.
 2. Connect ChatGPT, Claude or both. If the app finds Codex on your computer, it uses that and the account it is signed in to. If not, it offers to download Codex from OpenAI and opens OpenAI's own sign-in page. For Claude, install Claude Code from Anthropic. The app finds it and starts its own sign-in.
 3. Describe a game. You can add pictures, sounds, models and other files, or speak instead of typing. The AI decides how big the game should be and which screens it suits, and says so. Tell it if you want something else.
 4. Play it at any time, and ask for changes in your own words. Go back a version if you don't like one.
@@ -66,8 +66,9 @@ Everything goes to `POST /api/generation`:
 
 | Request | From | Result |
 | --- | --- | --- |
-| `{link: true}` | A signed-in player on the site | An 8-character code. It works once, for 10 minutes |
-| `{connect: code}` | The app | A session for that profile, for 90 days |
+| `{link: true}` | The app | An 8-character code to show, and a secret. They work once, for 10 minutes |
+| `{allow: code}` | A signed-in player on the site | Connects the computer that shows the code |
+| `{connect: secret}` | The app | `{waiting: true}`, or a session for the profile that allowed it, for 90 days |
 | `{made: id, part, text}` | The app | Keeps one part of the code |
 | `{made: id, parts, title, …}` | The app | Checks the whole game and publishes it |
 | `{made: id, files: true}`, then `{made: id, full: {…}}` | The app | Publishes a full game, see above |

@@ -14,7 +14,7 @@ import {fullHost,sharedFiles} from '../../quality/fixtures/full-host.mjs'
 
 const here=fileURLToPath(new URL('.',import.meta.url)),program=resolve(process.argv[2]),shots=process.argv[3] && resolve(process.argv[3])
 if(shots)await mkdir(shots,{recursive:true})
-const folder=await mkdtemp(join(tmpdir(),'slop-maker-')),shared=sharedFiles(),log=join(folder,'asked.jsonl')
+const folder=await mkdtemp(join(tmpdir(),'slop-maker-')),shared=sharedFiles(),log=join(folder,'asked.jsonl'),page=join(folder,'opened.txt')
 const host=await fullHost({bucket:shared.bucket,db:()=>arcade.store.generationDb,site:'http://127.0.0.1:*'})
 const arcade=createArcade({port:0,dataDir:':memory:',generation:{schedule:false,env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1'},
   makeProvider:()=>({prepare(){throw Error('No AI here')}}),
@@ -34,7 +34,7 @@ async function drive(plan) {
   await rm(driven,{force:true})
   await writeFile(script,'const plan='+JSON.stringify(plan)+'\n'+await readFile(join(here,'drive.js'),'utf8'))
   const app=spawn(program,[],{stdio:'inherit',env:{...process.env,SLOP_MAKER_DATA:join(folder,'data'),SLOP_MAKER_SITE:origin,SLOP_MAKER_CODEX:join(here,'fake-codex.mjs'),SLOP_MAKER_CLAUDE:join(here,'fake-claude.mjs'),
-    SLOP_MAKER_DRIVE:script,SLOP_MAKER_DRIVEN:driven,FAKE_CODEX_LOG:log,FAKE_CODEX_SIGNED_OUT:'0',FAKE_CODEX_DELAY:'300'}})
+    SLOP_MAKER_DRIVE:script,SLOP_MAKER_DRIVEN:driven,SLOP_MAKER_OPENED:page,FAKE_CODEX_LOG:log,FAKE_CODEX_SIGNED_OUT:'0',FAKE_CODEX_DELAY:'300'}})
   const timer=setTimeout(()=>app.kill(),500_000)
   if(shots)for(const [n,at] of [2000,8000,16000,24000].entries())setTimeout(()=>screen(join(shots,(plan.full ? 'full' : plan.phone ? 'phone' : plan.first ? 'first' : 'second')+'-'+n+'.png')),at).unref()
   const code=await new Promise((done,failed)=>app.on('exit',done).on('error',failed))
@@ -53,7 +53,14 @@ function screen(file) {
 const started=Date.now(),seconds=()=>Math.round((Date.now()-started)/1000)+' s'
 try {
   await api('/profile/claim',{username:'space_fox'})
-  await drive({first:true,microphone:process.platform!=='linux',link:(await api('/generation',{link:true})).link,pause:shots ? 3000 : 0})
+  const connected=(async()=>{
+    for(;;await new Promise(resolve=>setTimeout(resolve,500))) {
+      const code=(await readFile(page,'utf8').catch(()=>'')).split('/#slop-maker=')[1]
+      if(code)return api('/generation',{allow:code})
+    }
+  })()
+  await drive({first:true,microphone:process.platform!=='linux',pause:shots ? 3000 : 0})
+  assert.equal((await connected).ok,true)
   const [game]=await mine()
   assert.equal(game.owner,'space_fox')
   assert.match((await api('/games/'+game.id+'/recipe')).recipe.code,/'#c79232', \{ y: -0\.27/)
