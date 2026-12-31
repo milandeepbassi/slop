@@ -1,12 +1,12 @@
 export async function api(path, options = {}) {
-  const { method = 'GET', data, signal, timeout = 15000 } = options
+  const { method = 'GET', data, signal, timeout = 15000, keepalive = false } = options
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
   try {
     const response = await fetch('/api' + path, {
       method, credentials:'same-origin', referrerPolicy:'same-origin', signal: signal ?? controller.signal,
       // A player may reload as soon as the bookmark or thumb lights up.
-      keepalive: method === 'PUT' && path.endsWith('/state'),
+      keepalive: keepalive || method === 'PUT' && path.endsWith('/state'),
       headers: data ? { 'Content-Type':'application/json' } : {},
       body: data ? JSON.stringify(data) : undefined,
     })

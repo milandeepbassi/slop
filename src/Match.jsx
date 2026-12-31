@@ -5,6 +5,7 @@ import {FRAME_ATTRS, toFrame} from './Player.jsx'
 import {Cover, Dialog, Empty, ErrorNote, IconBtn, Spinner} from './ui.jsx'
 import {closeSound, gateSound, heardSound, onSound, soundOffer} from './sound.js'
 import {canMove, matchLabel, matchPath, recentMatches, rememberMatch, twoPlayer} from './matches.js'
+import {useVisit} from './visits.js'
 import './match.css'
 
 export function Invite({game,hydrated,visitMatch,close}) {
@@ -177,6 +178,7 @@ export default function Match({id,game,hydrated,back,muted,changeSound,created,a
   const [slow,setSlow]=useState(false)
   const [refresh,bump]=useState(0)
   const live=useRef(false)
+  useVisit(game,{shown:!hidden && !dialog && !overlay && !unavailable,playing:!!match?.seat && match.joined && match.winner===null,hydrated})
   const revision=useRef(0)
   const sending=useRef(false)
   const url=location.origin+matchPath(game.id,id)

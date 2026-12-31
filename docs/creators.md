@@ -11,6 +11,12 @@ Use **Make a game → Submit your own** (the **+** button on a phone) to send a 
 
 The player allows scripts in an opaque-origin iframe. Use assets that work in this environment and avoid relying on cookies, storage, pop-ups or navigation. Allow the intended Slop origin in your game's framing policy. The server does not import your source or take ownership of the game.
 
+## See how your game does
+
+Sign in and open **You → My games → Game stats** for players, plays, average play time and plays per day over the last 28 days. Your own visits don't count while you're signed in.
+
+Play time in a submitted game starts when the player taps into it.
+
 ## Optional controls
 
 The strip beneath an external game lets a player swipe away. If you want swipes inside your own game, copy the helper snippet from **Submit your own → Game requirements**. Load it before the game code. Or serve a copy of [bridge.js](../public/games/bridge.js) with an explicit `data-host` set to the embedder's origin.
