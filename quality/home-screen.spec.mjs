@@ -91,6 +91,28 @@ test.describe('iPhone',()=>{
       await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('slop.v1.next')).id)).not.toBe(id)
     }
   })
+  test('likes, saves and quick skips teach the feed, on this device only',async({page,home})=>{
+    const sent=[]
+    page.on('request',r=>sent.push(r.url()+(r.postData()||'')))
+    const taste=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('slop.v1.taste'))||{})
+    const category=await (await page.request.get(home+'/api/games')).json().then(r=>r.games.find(g=>g.id==='rush').category)
+    await page.goto(home+'/g/rush')
+    const live=page.locator('.slide.live')
+    await expect(live).toHaveAttribute('data-game','rush')
+    await button(page,'Upvote').filter({visible:true}).first().tap()
+    expect((await taste())[category]).toBe(3)
+    await expect(button(page,'Upvote').filter({visible:true}).first()).toHaveAttribute('aria-pressed','true')
+    await button(page,'Upvote').filter({visible:true}).first().tap()
+    expect(Math.abs((await taste())[category])).toBeLessThan(.1)
+    await button(page,'Save game').filter({visible:true}).first().tap()
+    const saved=(await taste())[category]
+    expect(saved).toBeGreaterThan(1.8)
+    await page.reload()
+    await expect(live).toHaveAttribute('data-game','rush')
+    await button(page,'Next game').filter({visible:true}).first().tap()
+    await expect.poll(async()=>(await taste())[category]).toBeLessThan(saved)
+    expect(sent.filter(text=>/taste/.test(text) && !/assets/.test(text))).toEqual([])
+  })
   test('asks after three swipes, and closing it lasts 14 days',async({page,home})=>{
     await page.goto(home)
     await swipe(page,2)

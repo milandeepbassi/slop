@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Journey,addShown,nextOpening,openingGame,savedOpening } from '../src/order.js'
+import { Journey,addShown,nextOpening,learn,openingGame,savedOpening,voteChange,worth } from '../src/order.js'
 import { families, mixGame, mixID, parseMix } from '../mix/index.mjs'
 import { buildRecipe } from '../mix/build.mjs'
 import { launchRoute, routeFrom, swipeDirection, advanceWheel } from '../src/model.js'
@@ -143,6 +143,62 @@ test('each visit opens on a new game and leaves out what was shown before',()=>{
   assert.equal(nextOpening(catalog,[]),null)
   for(const bad of [null,{},{...games[0],url:'https://example.com/'},{...games[0],id:'../x'}])assert.equal(savedOpening(bad),null)
   assert.equal(addShown(Array.from({length:400},(_,i)=>'g'+i),'new').length,300)
+})
+
+test('the feed leans towards what a player enjoys and still mixes in the rest',()=>{
+  const games=Array.from({length:1000},(_,i)=>({id:'fest-taste-'+i,render:'webgl',category:'Genre '+(i%20)}))
+  const visit=taste=>{
+    let liked=0, disliked=0, repeats=0, last=null
+    const categories=new Set(), played=new Set()
+    for(let seed=0;seed<10;seed++){
+      const j=new Journey(seed)
+      let id=games[seed*7].id
+      played.clear()
+      for(let n=0;n<60;n++){
+        assert.ok(!played.has(id),'a game repeated')
+        played.add(id)
+        // The taste arrives after a few cards, as it does for a player.
+        j.seek(games,id,[],undefined,[],n<5?null:taste)
+        const {category}=games.find(g=>g.id===id)
+        if(n>=15){
+          categories.add(category)
+          liked+=category==='Genre 3'
+          disliked+=category==='Genre 4'
+          repeats+=category===last && category==='Genre 3'
+        }
+        last=category
+        id=j.ahead[0]
+      }
+    }
+    return {liked:liked/450,disliked:disliked/450,categories:categories.size,repeats}
+  }
+  const plain=visit(null), tuned=visit({'Genre 3':5,'Genre 4':-5})
+  assert.ok(plain.liked<.1)
+  assert.ok(tuned.liked>.25 && tuned.liked<.5,'liked '+tuned.liked)
+  assert.ok(tuned.disliked<.02,'disliked '+tuned.disliked)
+  assert.ok(tuned.categories>=18)
+  assert.ok(tuned.repeats<10)
+  let match=0
+  for(let i=0;i<300;i++)match+=nextOpening(games,[],Math.random,{'Genre 3':5}).category==='Genre 3'
+  assert.ok(match>150 && match<260,'opened '+match)
+})
+
+test('plays, votes and quick skips add up to a taste that fades',()=>{
+  assert.equal(worth({played:false,seconds:2,rounds:0}),-.4)
+  assert.equal(worth({played:false,seconds:30,rounds:0}),0)
+  assert.equal(worth({played:true,seconds:5,rounds:1}),0)
+  assert.equal(worth({played:true,seconds:90,rounds:2}),3)
+  assert.equal(voteChange('up',{vote:0}),3)
+  assert.equal(voteChange('up',{vote:1}),-3)
+  assert.equal(voteChange('down',{vote:1}),-6)
+  assert.equal(voteChange('saved',{saved:true}),-2)
+  let taste=learn({},'Racing',3)
+  assert.equal(taste.Racing,3)
+  assert.equal(learn(taste,'Racing',9).Racing,6)
+  assert.equal(learn(taste,'Other',3),taste)
+  assert.deepEqual(learn({Racing:'x',Puzzle:NaN},'Horror',-3),{Horror:-3})
+  for(let i=0;i<200;i++)taste=learn(taste,'Puzzle',0)
+  assert.ok(!taste.Racing)
 })
 
 test('removing an approved game purges history and the queue',()=>{
