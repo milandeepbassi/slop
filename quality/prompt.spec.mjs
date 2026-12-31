@@ -20,8 +20,8 @@ const test=base.extend({
     const app=createArcade({port:0,dataDir:':memory:'})
     const home='http://127.0.0.1:'+(await app.listen()).port
     const budget={visible:true,prompts:true,state:'ready',totalGames:2,
-      day:{games:1,limitMicros:60000000,remainingMicros:59900000},
-      week:{games:2,limitMicros:60000000,remainingMicros:59950000}}
+      day:{games:1,limitMicros:8050000,remainingMicros:7900000},
+      month:{games:2,limitMicros:250000000,remainingMicros:249950000}}
     const studio={home,budget,requests:[],profile,fail:null,done:false,catalogReads:0}
     const gate=new Promise(resolve=>{studio.release=resolve})
     const errors=[]
@@ -41,7 +41,7 @@ const test=base.extend({
         await gate
         studio.done=true
         budget.totalGames++
-        budget.week.remainingMicros-=100000
+        budget.month.remainingMicros-=100000
         return send({id:game.id,game,budget},201)
       }
       if(path==='/api/games/'+game.id+'/recipe')return send({recipe})
@@ -95,7 +95,7 @@ test('Explore lets players edit an example and publish once after claiming a use
   studio.release()
   await expect(page).toHaveURL(studio.home+'/g/'+game.id)
   await expect(page.locator('.slide.live iframe:not(.waiting)')).toBeVisible()
-  await expect(page.getByRole('button',{name:/AI game budget/})).toHaveAccessibleName(/\$59\.85 left this week · 3 generated/)
+  await expect(page.getByRole('button',{name:/AI game budget/})).toHaveAccessibleName(/\$249\.85 left this month · 3 generated/)
   expect(await page.evaluate(()=>JSON.stringify([localStorage,sessionStorage,history.state]))).not.toContain(prompt)
   await button(page,'Your profile').click()
   await button(page,'My games').click()
@@ -111,7 +111,7 @@ test.describe('Touch prompt',()=>{
     await page.goto(studio.home+'/')
     await expect(page.locator('.deck-header')).not.toContainText('$')
     await button(page,'Make a game').tap()
-    await expect(page.getByRole('dialog')).toContainText('$59.95 left for AI games this week')
+    await expect(page.getByRole('dialog')).toContainText('$249.95 left for AI games this month')
     await page.getByRole('button',{name:/AI game budget/}).tap()
     await expect(page.getByRole('heading',{name:'AI game budget'})).toBeVisible()
     await button(page,'Close').tap()
@@ -150,7 +150,7 @@ test('the desktop button opens the same menu as + on a phone',async({page,studio
   await page.goto(studio.home+'/')
   await button(page,'Make a game').click()
   const menu=page.getByRole('dialog')
-  await expect(menu).toContainText('$59.95 left for AI games this week')
+  await expect(menu).toContainText('$249.95 left for AI games this month')
   await menu.getByRole('button',{name:/^Submit your own/}).click()
   await expect(page).toHaveURL(studio.home+'/submit')
   await expect(page.getByLabel('Game URL')).toBeVisible()
@@ -160,18 +160,28 @@ test('the desktop button opens the same menu as + on a phone',async({page,studio
   await expect(page.getByLabel('Describe your game')).toBeVisible()
 })
 
-test('weekly stop leaves the catalogue playable and never submits a prompt',async({page,studio})=>{
-  studio.budget.state='week'
+test('daily stop leaves the catalogue playable and never submits a prompt',async({page,studio})=>{
+  studio.budget.state='day'
   await page.goto(studio.home+'/explore')
   await expect(button(page,'Play Slop Mix')).toHaveCount(0)
   await button(page,'Generate a game').click()
   await button(page,'Use example').click()
-  await expect(page.getByRole('alert')).toContainText('refills on Monday')
+  await expect(page.getByRole('alert')).toContainText('midnight UTC')
   await expect(button(page,'Generate')).toBeDisabled()
   await button(page,'Close').click()
   await button(page,'Play a random game').click()
   await expect(page.locator('.slide.live')).not.toHaveAttribute('data-game',/^mix-/)
   expect(studio.requests).toEqual([])
+})
+
+test('a weekly budget is shown as one, with the hourly limits',async({page,studio})=>{
+  studio.budget.week={games:2,limitMicros:60000000,remainingMicros:59950000}
+  await page.goto(studio.home+'/')
+  await page.getByRole('button',{name:/AI game budget.*left this week/}).click()
+  const dialog=page.getByRole('dialog')
+  await expect(dialog.getByText('$59.95 left')).toBeVisible()
+  await expect(dialog.getByText('5 new games and 15 edits an hour')).toBeVisible()
+  await expect(dialog.getByText('Today')).toHaveCount(0)
 })
 
 test('an expired session preserves the draft and never automatically retries',async({page,studio})=>{

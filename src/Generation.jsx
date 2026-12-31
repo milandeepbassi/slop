@@ -11,11 +11,15 @@ const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'})
 const count = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})
 const money = n=>usd.format(Math.floor(n/10000)/100)
 const short = n=>n>=1000_000_000 ? '$'+count.format(Math.floor(n/1e6)) : money(n).replace(/\.00$/,'')
-const states = {ready:'Ready',building:'Designing a game',week:'Weekly stop',paused:'Paused'}
-const remaining = g=>money(g.week.remainingMicros)+' left this week'
-const validBudget = b=>b?.visible && states[b.state] && b.week && Number.isSafeInteger(b.totalGames)
+const states = {ready:'Ready',building:'Designing a game',day:'Daily stop',month:'Monthly stop',week:'Weekly stop',paused:'Paused'}
+// A server with a weekly budget sends a week. One without gives each day a share of the month.
+const main = g=>g.week ? {...g.week,name:'this week'} : {...g.month,name:'this month'}
+const remaining = g=>money(main(g).remainingMicros)+' left '+main(g).name
+const validBudget = b=>b?.visible && states[b.state] && b.month && b.day && Number.isSafeInteger(b.totalGames)
 const example='Make me a space shooter where I’m a bunny blasting stars, dodging meteors and fighting a giant bat at the end.'
 const stopped={
+  day:'Today’s AI budget is used up. Try again after midnight UTC.',
+  month:'This month’s AI budget is used up. Try again next month.',
   week:'This week’s AI budget is used up. It refills on Monday.',
   paused:'AI generation is paused right now.',
   building:'Lots of games are being made right now. Please wait a moment.'
@@ -246,13 +250,13 @@ export function GenerationButton({budget:b,open}) {
   const title=budgetTitle(b)
   return <button className="generation" onClick={()=>open('budget')} aria-label={title} title={title}>
     <Sparkles size={15} strokeWidth={2.3}/>
-    <span>{b.offline?'Offline':short(b.week.remainingMicros)}<span className="gen-more">{b.offline?'':' left'}</span></span>
+    <span>{b.offline?'Offline':short(main(b).remainingMicros)}<span className="gen-more">{b.offline?'':' left'}</span></span>
     <span className="gen-count">{count.format(b.totalGames)} AI<span className="gen-more"> {b.totalGames===1?'game':'games'}</span></span>
   </button>
 }
 
 export function CreateDialog({budget:b,close,prompt,submit,open}) {
-  const left=b?.week.limitMicros>0 ? 100*b.week.remainingMicros/b.week.limitMicros : 0
+  const current=b && main(b),left=current?.limitMicros>0 ? 100*current.remainingMicros/current.limitMicros : 0
   return <Dialog title="Make a game" close={close}>
     <div className="sheet-body create-sheet">
       {prompt && <button className="create-row lead" onClick={prompt}>
@@ -262,7 +266,7 @@ export function CreateDialog({budget:b,close,prompt,submit,open}) {
         <Link2 size={22}/><span><strong>Submit your own</strong><span>Already made one? Add its link</span></span><ChevronRight size={18}/>
       </button>
       {b && <button className="create-budget" aria-label={budgetTitle(b)} onClick={()=>open('budget')}>
-        <span><span><strong>{money(b.week.remainingMicros)} left</strong> {b.offline?'at last update':'for AI games this week'}</span><span>{simpleNumber(b.totalGames)} made</span></span>
+        <span><span><strong>{money(current.remainingMicros)} left</strong> {b.offline?'at last update':'for AI games '+current.name}</span><span>{simpleNumber(b.totalGames)} made</span></span>
         <span className="gen-track" aria-hidden="true"><i style={{width:left+'%'}}/></span>
       </button>}
     </div>
@@ -286,9 +290,10 @@ export function GenerationDialog({budget:b,close,prompt}) {
           <div><Sparkles size={18}/><strong>{simpleNumber(b.totalGames)}</strong> AI {b.totalGames===1?'game':'games'} created</div>
           <span data-running={['ready','building'].includes(b.state)&&!b.offline}>{b.offline?'Last update':states[b.state]}</span>
         </div>
-        <Allowance label="This week" period={b.week}/>
+        <Allowance label={b.week ? 'This week' : 'Today'} period={b.week || b.day}/>
+        <Allowance label="This month" period={b.month}/>
         <p className="body-copy">{hourly}</p>
-        <p className="body-copy">Slop reserves the cost of each new game before it starts. If the next game won’t fit, generation stops. The budget refills every Monday at midnight UTC.</p>
+        <p className="body-copy">Slop reserves the cost of each new game before it starts. If the next game won’t fit, generation stops. {b.week ? 'The weekly budget refills on Monday at midnight UTC.' : 'The daily budget resets at midnight UTC.'}</p>
         <p className="subtle">These figures track Slop’s generation budget in USD. They include pending requests. Playing games is always free.</p>
       </>}
       {b?.prompts && <button className="primary" onClick={prompt}><Sparkles size={17}/>Generate a game</button>}

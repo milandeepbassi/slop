@@ -7,7 +7,7 @@ test('a funded design is playable and shareable, and a report hides its recipe',
   const errors=[]
   page.on('pageerror',e=>errors.push(e.message))
   const app=createArcade({port:0,dataDir:':memory:',generation:{
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_WEEKLY_USD:'60'},schedule:false,
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_MONTHLY_USD:'250'},schedule:false,
     now:()=>Date.UTC(2028,0,1,8),
     makeProvider:()=>({prepare:()=>({maxMicros:500000,run:async()=>({costMicros:150000,data})})}),
     assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
@@ -23,18 +23,19 @@ test('a funded design is playable and shareable, and a report hides its recipe',
     await page.goto(home+path)
     await expect(active).toBeVisible()
     await expect(page.getByRole('heading',{name:meta.title})).toBeVisible()
-    await expect(budget).toHaveAccessibleName(/\$59\.85 left this week · 1 generated/)
+    await expect(budget).toHaveAccessibleName(/\$249\.85 left this month · 1 generated/)
     await budget.click()
     const dialog=page.getByRole('dialog')
-    await expect(dialog.getByText('$59.85 left')).toBeVisible()
+    await expect(dialog.getByText('$7.92 left')).toBeVisible()
     await expect(dialog.getByText('5 new games and 15 edits an hour')).toBeVisible()
+    await expect(dialog.getByText('$249.85 left')).toBeVisible()
     await expect(dialog.getByText('1 AI game created')).toBeVisible()
     await btn('Close').click()
     for(const [width,height] of [[320,568],[390,844]]){
       await page.setViewportSize({width,height})
       await expect(budget).toBeHidden()
       await btn('Make a game').click()
-      await expect(dialog.getByText('$59.85 left')).toBeVisible()
+      await expect(dialog.getByText('$249.85 left')).toBeVisible()
       await btn('Close').click()
     }
     const box=await active.boundingBox()
@@ -66,7 +67,7 @@ test('a paused studio shows the allocation honestly without starting a job',asyn
     await page.goto(home)
     await page.getByRole('button',{name:/AI game budget/}).click()
     await expect(page.getByRole('dialog').getByText('Paused',{exact:true})).toBeVisible()
-    await expect(page.getByText('$60.00 left',{exact:true})).toBeVisible()
+    await expect(page.getByText('$250.00 left',{exact:true})).toBeVisible()
     expect((await app.studio.tick()).state).toBe('disabled')
   }finally{await app.close()}
 })
