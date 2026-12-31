@@ -55,6 +55,11 @@ pub fn check(source: Option<&Value>, reply: &Value) -> Result<Value, Fault> {
     call("check", json!({ "source": source, "reply": reply }))
 }
 
+/// A game as Slop stores it, turned back into what the AI goes on from. Without `recipe` it can't be.
+pub fn open(recipe: &Value) -> Result<Value, Fault> {
+    call("open", json!({ "recipe": recipe }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +70,8 @@ mod tests {
         assert_eq!(facts["most"], 60_000);
         assert!(facts["change"]["schema"]["properties"]["edits"].is_object());
         assert!(first("a tarot reading").unwrap()["instructions"].as_str().unwrap().len() > 1000);
+        let open = open(&json!({ "layout": "old" })).unwrap();
+        assert!(open["recipe"].is_null());
         let bad = check(None, &json!({ "title": "x", "code": "return {" })).unwrap();
         assert!(bad["problem"].as_str().is_some() && bad["recipe"].is_null(), "{bad}");
     }

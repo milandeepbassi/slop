@@ -43,6 +43,14 @@ The host serves a game only while Slop lists that exact version, so a hidden gam
 
 Deploy it with `npx wrangler deploy` in `host/`. Your own arcade sets `SLOP_FULL_HOST` to its address and `SITE` in `host/wrangler.jsonc` to its own.
 
+## Start a game from your phone
+
+In the app, choose **Link** next to **Phone**. Then, on your phone, open Slop signed in to the same profile and choose **Generate**. If your computer is awake and Slop Maker is open, you can have it make the game with your own plan, in any of the three sizes. Follow it under **You**, then **My games**, and press **Publish** there when it is ready. Nobody else can play it before that. If the plan reaches its limit, the game goes on by itself when that resets.
+
+If your computer is asleep, Slop makes the game itself, as before. To go on with such a game later, choose **Go on with a game from Slop** in the app. Publishing it updates the same game.
+
+The phone and the computer never talk directly. The app asks Slop every 25 seconds (`{computer: {…}}`), says how its games are going, and hears which to make or publish. Slop keeps an order for 30 days ([`server/orders.mjs`](../server/orders.mjs)). Linking is off until you choose it, because anyone signed in to your profile can then use your plan. All they can do is ask for games: the AI's tools reach only that game's folder.
+
 ## What Slop accepts
 
 Everything goes to `POST /api/generation`:
@@ -54,6 +62,8 @@ Everything goes to `POST /api/generation`:
 | `{made: id, part, text}` | The app | Keeps one part of the code |
 | `{made: id, parts, title, …}` | The app | Checks the whole game and publishes it |
 | `{made: id, files: true}`, then `{made: id, full: {…}}` | The app | Publishes a full game, see above |
+| `{orders: true}`, `{order: {id, idea, size}}` | The phone | Shows and starts games on the player's computer. Also `publish: true` and `drop: true` |
+| `{computer: {id, able, take, games, gone}}` | The app | Says that it is awake and how games are going, and takes new ones |
 | The same with `replaces: gameId` | The app | Publishes a new version of your own game |
 
 The server trusts nothing from the app. It checks the code again and runs it only in players' browsers, in the sandbox. Such a game is public immediately, and one report hides it until review, like any other AI game. Each username can publish five new games and 20 updates an hour. If a game's frame opens another page, the feed closes it.

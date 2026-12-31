@@ -1,6 +1,6 @@
 // What the app asks of Slop's own rules (server/gen). It runs inside the Rust
 // app, so a game is checked here exactly as it is on the site.
-import {craftGame,craftInstructions,maxMadeCode,newGame} from '../../server/gen/craft.mjs'
+import {craftGame,craftInstructions,maxMadeCode,newGame,sourceCode} from '../../server/gen/craft.mjs'
 import {applyEdits,editSchema} from '../../server/gen/edits.mjs'
 
 const reasons={syntax:'The code is not valid JavaScript','no game':'The code never returns the game object','undefined name':'This name does not exist',
@@ -18,6 +18,13 @@ function applied(source,reply) {
 const calls={
   facts:()=>({most:maxMadeCode,change:{schema:editSchema,instructions:craftInstructions}}),
   first:({idea})=>{const {schema,instructions}=newGame(idea);return {schema,instructions}},
+  // What Slop stores holds a few additions that keep loops from running forever.
+  open({recipe}) {
+    try {
+      const source={...recipe,code:sourceCode(recipe.code)}
+      return {source,recipe:craftGame(source,maxMadeCode)}
+    } catch {return {}}
+  },
   // Gives the new source, and either the recipe to play or what is wrong with it.
   check({source,reply}) {
     try {

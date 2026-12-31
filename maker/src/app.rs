@@ -266,13 +266,14 @@ pub fn run() -> ! {
     #[cfg(windows)]
     system::own_icon(tao::platform::windows::WindowExtWindows::hwnd(&main.frame));
 
-    let (updating, going) = (maker.clone(), maker.clone());
+    let (updating, going, calling) = (maker.clone(), maker.clone(), maker.clone());
     for who in Who::ALL {
         let checking = maker.clone();
         thread::spawn(move || checking.check(who));
     }
     thread::spawn(move || updating.keep_updated());
     thread::spawn(move || going.keep_going());
+    thread::spawn(move || calling.keep_phone());
     #[cfg(feature = "drive")]
     if let Some(script) = std::env::var_os("SLOP_MAKER_DRIVE") {
         let _ = main.view.evaluate_script(&std::fs::read_to_string(script).expect("a script"));

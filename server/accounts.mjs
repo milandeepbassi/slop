@@ -1,9 +1,10 @@
 import {profileStore} from './profiles.mjs'
 import {linkStore} from './links.mjs'
+import {orderStore} from './orders.mjs'
 import {ApiError,invalid,isGameId,isGeneratedId,text} from './validation.mjs'
 
 const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
-export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:40,draft:90,crash:20}
+export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:40,draft:90,crash:20,computer:900}
 const who=p=>p?{username:p.username}:null
 
 // A profile session is independent of the anonymous visitor cookie. In
@@ -38,7 +39,7 @@ export function accountSession(db,headers,secure) {
   // A short code for Slop Maker, and the session it trades it for.
   const link=async()=>links.create(await requireProfile())
   const connect=async code=>profiles.open(await links.take(code))
-  return {route,current,requireProfile,link,connect}
+  return {route,current,requireProfile,link,connect,orders:orderStore(db)}
 }
 
 export async function requestGame(context,studio,store,body,consume,browser) {
@@ -62,6 +63,14 @@ export async function requestGame(context,studio,store,body,consume,browser) {
     if(Object.keys(input).length>1 || input.link!==true)throw invalid('Unexpected field.')
     await consume('login')
     return context.link()
+  }
+  // Games started on a phone and made by Slop Maker at home.
+  const [step,...others]=Object.keys(input)
+  if(['orders','order','computer'].includes(step)) {
+    if(others.length || (step==='orders' && input.orders!==true))throw invalid('Unexpected field.')
+    await consume('computer')
+    const {orders}=context
+    return step==='orders' ? orders.look(profile.username) : step==='order' ? orders.order(profile.username,input.order) : orders.report(profile.username,input.computer)
   }
   // Slop Maker sends the code in parts, because hosts limit a request's size.
   if(Object.hasOwn(input,'made')) {

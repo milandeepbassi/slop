@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createArcade} from '../../server/index.mjs'
+import {tarot3d} from '../../quality/fixtures/crafted.mjs'
 import {fullHost,sharedFiles} from '../../quality/fixtures/full-host.mjs'
 
 const here=fileURLToPath(new URL('.',import.meta.url)),program=resolve(process.argv[2]),shots=process.argv[3] && resolve(process.argv[3])
@@ -35,7 +36,7 @@ async function drive(plan) {
   const app=spawn(program,[],{stdio:'inherit',env:{...process.env,SLOP_MAKER_DATA:join(folder,'data'),SLOP_MAKER_SITE:origin,SLOP_MAKER_CODEX:join(here,'fake-codex.mjs'),SLOP_MAKER_CLAUDE:join(here,'fake-claude.mjs'),
     SLOP_MAKER_DRIVE:script,SLOP_MAKER_DRIVEN:driven,FAKE_CODEX_LOG:log,FAKE_CODEX_SIGNED_OUT:'0',FAKE_CODEX_DELAY:'300'}})
   const timer=setTimeout(()=>app.kill(),500_000)
-  if(shots)for(const [n,at] of [2000,8000,16000,24000].entries())setTimeout(()=>screen(join(shots,(plan.full ? 'full' : plan.first ? 'first' : 'second')+'-'+n+'.png')),at).unref()
+  if(shots)for(const [n,at] of [2000,8000,16000,24000].entries())setTimeout(()=>screen(join(shots,(plan.full ? 'full' : plan.phone ? 'phone' : plan.first ? 'first' : 'second')+'-'+n+'.png')),at).unref()
   const code=await new Promise((done,failed)=>app.on('exit',done).on('error',failed))
   clearTimeout(timer)
   const {error,steps}=JSON.parse(await readFile(driven,'utf8').catch(()=>JSON.stringify({error:'The app closed by itself, code '+code,steps:[]})))
@@ -72,6 +73,30 @@ try {
   const [after,...others]=await mine()
   assert.deepEqual([after.id,others.length],[game.id,0])
   assert.notEqual(after.version,game.version)
+  // A phone starts a game, which this computer makes and then publishes when the phone says so. A game that
+  // was made on Slop comes here to be changed.
+  const {code:text,...about}=tarot3d,made='ai-'+'5'.repeat(24),order='00000000-0000-4000-8000-000000000001',half=Math.ceil(text.length/2)
+  await api('/generation',{made,part:0,text:text.slice(0,half)})
+  await api('/generation',{made,part:1,text:text.slice(half)})
+  assert.equal((await api('/generation',{made,parts:2,...about,title:'Made on Slop'})).id,made)
+  const app=drive({phone:true,bring:'Made on Slop',pause:shots ? 3000 : 0}),phone=(async()=>{
+    const until=async state=>{for(const end=Date.now()+300_000;Date.now()<end;await new Promise(resolve=>setTimeout(resolve,1000))) {
+      const seen=await api('/generation',{orders:true}),one=seen.orders?.find(({id})=>id===order)
+      if(state==='awake' ? seen.computer?.awake && seen.computer.able : one?.state===state)return one
+    } throw Error('The phone gave up waiting for: '+state)}
+    await until('awake')
+    await api('/generation',{order:{id:order,idea:'A small tent of cards',size:'quick'}})
+    await until('ready')
+    await api('/generation',{order:{id:order,publish:true}})
+    return (await until('published')).game
+  })()
+  phone.catch(()=>{})
+  await app
+  const sent=await phone,now=await mine()
+  assert.equal(now.find(({id})=>id===sent)?.owner,'space_fox')
+  assert.match((await api('/games/'+made+'/recipe')).recipe.code,/'#c79232', \{ y: -0\.27/)
+  assert.equal(now.find(({id})=>id===made).title,'Made on Slop')
+  console.log('A phone started and published a game, after '+seconds())
   // Claude builds a full game in a folder with the app's tools, tries it out, and gets a picture from ChatGPT.
   await drive({full:true,lead:'claude',expect:['Asked ChatGPT: Make a picture','Made a picture','ChatGPT answered'],pause:shots ? 3000 : 0})
   const saved=join(folder,'data','games'),full=(await Promise.all((await readdir(saved)).map(async id=>({id,...JSON.parse(await readFile(join(saved,id,'game.json'),'utf8'))})))).find(one=>one.size==='full')

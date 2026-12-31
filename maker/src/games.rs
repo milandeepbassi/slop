@@ -111,6 +111,8 @@ pub struct Game {
     pub problem: Option<Problem>,
     pub published: Option<Published>,
     pub sent: Option<Sent>,
+    /// What Slop calls it, if it was started on a phone.
+    pub order: Option<String>,
 }
 
 impl Game {

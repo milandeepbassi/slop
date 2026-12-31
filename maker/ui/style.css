@@ -96,6 +96,7 @@ meter::-webkit-meter-optimum-value{background:#8d8e99}meter::-webkit-meter-subop
 .screen .wait,.phone .wait{height:100%;display:grid;place-items:center;text-align:center;padding:30px;color:var(--muted);background:var(--panel)}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:22px;padding:26px;width:min(430px,92vw)}
 dialog::backdrop{background:#000a}
+#dialog .bring{display:grid;gap:8px;max-height:45vh;overflow:auto;margin:14px 0}
 dialog form{display:grid;gap:14px}
 .code{font:700 24px/1 ui-monospace,Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;text-align:center}
 progress{width:100%;accent-color:var(--accent)}

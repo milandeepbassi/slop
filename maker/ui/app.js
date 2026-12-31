@@ -56,7 +56,9 @@ function side() {
   $('accounts').replaceChildren(...state.update ? [el('button',{class:'secondary',onclick:attempt(()=>maker.update())},'Restart to update')] : [],
     ...account('chatgpt'),...account('claude'),
     el('div',{class:'account'},el('div',{},el('span',{class:'muted'},'Slop'),el('strong',{},username ? '@'+username : 'Not connected')),
-      username ? el('button',{class:'link',onclick:attempt(()=>maker.disconnect())},'Disconnect') : el('button',{class:'link',onclick:()=>connectDialog()},'Connect')))
+      username ? el('button',{class:'link',onclick:attempt(()=>maker.disconnect())},'Disconnect') : el('button',{class:'link',onclick:()=>connectDialog()},'Connect')),
+    el('div',{class:'account'},el('div',{},el('span',{class:'muted'},'Phone'),el('strong',{},username && state.phone ? 'Linked' : 'Not linked')),
+      el('button',{class:'link',onclick:()=>username ? phoneDialog() : connectDialog(phoneDialog)},username && state.phone ? 'Change' : 'Link')))
 }
 
 function setup(who) {
@@ -101,7 +103,7 @@ function startPage() {
       size('big','Big game','For phones too. Planned, then built in stages with levels and an ending.'),size('quick','Quick game','One version, tested and polished once.')),
     able.length>1 && el('fieldset',{class:'lead'},el('legend',{class:'muted'},'Who builds it? A full game can also get help from the other one.'),
       able.map(who=>el('label',{},el('input',{type:'radio',name:'lead',value:who,checked:who===lead,onchange:()=>{draft.lead=who}}),names[who]))),
-    el('div',{class:'row'},go))
+    el('div',{class:'row'},go,ready && el('button',{class:'link',type:'button',onclick:attempt(()=>state.username ? bringDialog() : connectDialog(bringDialog))},'Go on with a game from Slop')))
   return form
 }
 
@@ -255,7 +257,7 @@ function note() {
 function drawGame() {
   if(page?.id!==game.id) {page=makePage(game.id);follow=true}
   const {head,log,queue,seen}=page
-  head.replaceChildren(el('div',{},el('h2',{},game.title),el('span',{class:'muted small'},'Built by '+names[game.lead])),el('div',{class:'row'},
+  head.replaceChildren(el('div',{},el('h2',{},game.title),el('span',{class:'muted small'},'Built by '+names[game.lead]+(game.phone ? ', started on your phone' : ''))),el('div',{class:'row'},
     game.size==='full' && el('button',{class:'link',title:'Add pictures, sounds or models of your own, then ask for them to be used',onclick:attempt(()=>maker.openLink('folder',game.id))},'Open folder'),
     el('button',{class:'link',onclick:()=>removeDialog()},'Delete')))
   const list=[{kind:'you',text:game.idea},...pieces(game)]
@@ -362,6 +364,27 @@ function connectDialog(next) {
     el('button',{class:'link',type:'button',onclick:attempt(()=>maker.openLink('site'))},'Open Slop'),code,
     el('div',{class:'row'},el('button',{class:'primary',type:'submit'},'Connect'),closing())))
   code.focus()
+}
+function phoneDialog() {
+  const {phone,username}=state
+  dialog(form(async()=>{
+    await maker.phone(!phone)
+    $('dialog').close()
+    toast(phone ? 'Your phone is no longer linked.' : 'Linked. On your phone, open Slop as @'+username+' and choose Generate.')
+  },el('h2',{},phone ? 'Your phone is linked' : 'Start games from your phone'),
+    el('p',{class:'muted'},'When you’re out, open Slop on your phone, signed in as @'+username+', and describe a game. This computer makes it with your own plan, and you publish it from the phone.'),
+    el('p',{class:'muted'},'It works while this computer is awake and Slop Maker is open. Anyone signed in to your Slop account can start games this way.'),
+    el('div',{class:'row'},el('button',{class:phone ? 'secondary' : 'primary',type:'submit'},phone ? 'Unlink' : 'Link'),closing(phone ? 'Close' : 'Cancel'))))
+}
+// Games that Slop's own AI made, to make them bigger here.
+async function bringDialog() {
+  const games=await maker.onSlop()
+  dialog(el('h2',{},'Your games on Slop'),el('p',{class:'muted'},games.length ? 'Choose one to go on with it here. Publishing it later updates it on Slop.' : 'There are no games to bring here. Games you generate on Slop will show up.'),
+    el('div',{class:'bring'},games.map(({id,title})=>el('button',{class:'secondary',onclick:attempt(async()=>{
+      const key=await maker.bring(id)
+      $('dialog').close()
+      await open(key)
+    })},title))),el('div',{class:'row'},closing('Close')))
 }
 // Where people can play a full game. Its maker decides, and can change it later.
 function screens(chosen) {

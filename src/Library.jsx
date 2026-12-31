@@ -8,6 +8,7 @@ import {twoPlayer} from './matches.js'
 import {FollowingList} from './Following.jsx'
 import {MatchList} from './Match.jsx'
 import {MakingCard} from './Generation.jsx'
+import {ComputerGames, useComputer} from './Computer.jsx'
 import {StatsButton} from './GameStats.jsx'
 import {onComputer} from './FullGame.jsx'
 
@@ -281,6 +282,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
   const [position,setPosition] = useState(previous?.position || 0)
   const mine = page === 'me'
   const saved = page === 'saved'
+  const home = useComputer(mine && mode==='created',()=>rest.load(true))
   const explore = page === 'explore'
   const ordered = useMemo(() => explore ? exploreOrder(games) : games,[explore,games])
   const matches = useMemo(() => term.trim() ? searchGames(ordered,term,'') : ordered,[ordered,term])
@@ -359,6 +361,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
       </div>}
       {mine && mode==='created' && list.length>0 && <StatsButton games={list}/>}
       {mine && mode==='created' && creating.map(job=><MakingCard key={job.key} job={job}/>)}
+      {mine && mode==='created' && <ComputerGames {...home}/>}
       {mine && mode==='following' && <FollowingList games={games} explore={()=>navigate('explore')}>{made=>
         <Tiles games={made} bests={bests} move={id=>{keep(made.find(g=>g.id===id));play(id)}} toggle={(field,entry)=>{keep(entry);toggle(field,entry)}}/>}
       </FollowingList>}
@@ -375,7 +378,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </div>
       </div>}
       {mine && mode==='following' ? null : receiptMode ? <SubmissionList {...rest} move={move}/> : list.length ? <Tiles games={visible} move={play} {...{bests,toggle}}/> :
-        mine && mode==='created' && creating.length ? null :
+        mine && mode==='created' && (creating.length || home.orders.length) ? null :
         mine && mode==='created' && prompt ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Generate a game" onAction={prompt}/> :
         mine || saved ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Explore games" onAction={() => navigate('explore')}/> :
         <Empty icon={Search} title="No games found" copy="Try a different title or category." action="Show all games" onAction={() => filter('','')}/>}

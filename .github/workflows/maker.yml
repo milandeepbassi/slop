@@ -20,6 +20,24 @@ defaults:
     shell: bash
 
 jobs:
+  # Says so before a release does. Nothing but this line of shell sees the key. Forks don't have it.
+  key:
+    name: Release key
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - env:
+          KEY: ${{ secrets.SLOP_MAKER_RELEASE_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "The secret SLOP_MAKER_RELEASE_KEY is not set here, so a merge would release nothing."; exit 0; }
+          key="$(printf %s "$KEY" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          kinds="$(printf %s "$key" | fold -w1 | sort -u | wc -l)"
+          [ "${#key}" -ge 40 ] && [ "$kinds" -ge 10 ] || { echo "::error::SLOP_MAKER_RELEASE_KEY must be at least 40 random characters"; exit 1; }
+          echo "SLOP_MAKER_RELEASE_KEY is set and long enough."
+
   app:
     name: ${{ matrix.name }} app
     strategy: &systems

@@ -336,9 +336,9 @@ function ProfileDialog({initial,profile,finish}){
       <ErrorNote message={error}/>
     </div>}
     {screen==='maker'&&<div className="sheet-body">
-      <p className="body-copy">Slop Maker is an app for your computer that makes bigger games with your own ChatGPT plan. Type this code into it.</p>
+      <p className="body-copy">Slop Maker is an app for your computer that makes bigger games with your own ChatGPT or Claude plan. Type this code into it.</p>
       <div className="profile-card"><code className="profile-code" translate="no" dir="ltr">{link}</code></div>
-      <p className="profile-warning"><ShieldAlert size={19}/>It works once, for 10 minutes, and lets the app publish as @{profile.username}. Don’t share it. To disconnect the app later, get a new sign-in code.</p>
+      <p className="profile-warning"><ShieldAlert size={19}/>It works once, for 10 minutes, and lets the app publish as @{profile.username}. To start games on that computer from your phone, choose Link next to Phone in the app. Don’t share it. To disconnect the app later, get a new sign-in code.</p>
       <button type="button" className="primary" onClick={()=>finish()}>Done</button>
     </div>}
     {(screen==='rotate'||screen==='logout') && <form className="sheet-body" onSubmit={submit}>

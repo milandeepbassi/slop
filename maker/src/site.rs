@@ -33,6 +33,17 @@ fn split(code: &str) -> Vec<String> {
     parts
 }
 
+fn answer(got: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value, Fault> {
+    let lost = |_| Fault::new("OFFLINE", "Can’t reach Slop. Check your connection and try again.");
+    let mut response = got.map_err(lost)?;
+    let text = response.body_mut().read_to_string().map_err(lost)?;
+    let result: Value = serde_json::from_str(&text).map_err(|_| ureq::Error::ConnectionFailed).map_err(lost)?;
+    if response.status().is_success() {
+        return Ok(result);
+    }
+    Err(Fault::new(result["code"].as_str().unwrap_or("FAILED"), result["error"].as_str().unwrap_or("Slop could not do that.")))
+}
+
 pub struct Site {
     pub origin: String,
     agent: ureq::Agent,
@@ -44,18 +55,21 @@ impl Site {
     }
 
     fn call(&self, data: &Value, session: Option<&str>) -> Result<Value, Fault> {
-        let lost = |_| Fault::new("OFFLINE", "Can’t reach Slop. Check your connection and try again.");
         let mut request = self.agent.post(format!("{}/api/generation", self.origin)).header("content-type", "application/json");
         if let Some(session) = session {
             request = request.header("cookie", format!("slop_profile={session}"));
         }
-        let mut response = request.send(data.to_string()).map_err(lost)?;
-        let text = response.body_mut().read_to_string().map_err(lost)?;
-        let result: Value = serde_json::from_str(&text).map_err(|_| ureq::Error::ConnectionFailed).map_err(lost)?;
-        if response.status().is_success() {
-            return Ok(result);
-        }
-        Err(Fault::new(result["code"].as_str().unwrap_or("FAILED"), result["error"].as_str().unwrap_or("Slop could not do that.")))
+        answer(request.send(data.to_string()))
+    }
+
+    /// Something that anyone can read.
+    pub fn get(&self, path: &str) -> Result<Value, Fault> {
+        answer(self.agent.get(format!("{}{path}", self.origin)).call())
+    }
+
+    /// Says how games from a phone are going, and hears what to do.
+    pub fn phone(&self, report: &Value, session: &str) -> Result<Value, Fault> {
+        self.call(&json!({ "computer": report }), Some(session))
     }
 
     /// Trades a code from the site for a username and a session.

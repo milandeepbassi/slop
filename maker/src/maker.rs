@@ -1,15 +1,18 @@
 //! What the window can do: make games, change them, and publish them.
+mod phone;
+
 use crate::{
     ai::{Ai, Limit, Who},
     claude::Claude,
     codex::Codex,
-    games::{Game, Games, Held},
+    games::{Game, Games, Held, Published, Version},
     making::{self, Hands, Kit, Note, Question, Tested},
     project::{self, Project},
+    rules,
     site::Site,
     system, tools,
     update::Updater,
-    util::{Fault, Stop, lock, now_millis, write_whole},
+    util::{Fault, Stop, first, lock, now_millis, uuid, write_whole},
 };
 use serde_json::{Value, json};
 use std::{
@@ -55,6 +58,9 @@ pub struct Maker {
     running: Mutex<HashMap<String, Stop>>,
     publishing: Mutex<HashSet<String>>,
     person: Mutex<Person>,
+    phone: Mutex<phone::Phone>,
+    /// Slop is asked for games one time at a time, so none is made twice.
+    asking: Mutex<()>,
     minds: [Mutex<Mind>; 2],
     site: Site,
     window: Box<dyn Window>,
@@ -83,7 +89,7 @@ fn view(game: &Game) -> Value {
     let (last, out) = (game.latest(), game.published.as_ref());
     let mut seen = brief(game);
     let more = json!({
-        "idea": game.idea, "size": game.size, "lead": Who::from(&game.lead).id(), "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
+        "idea": game.idea, "size": game.size, "lead": Who::from(&game.lead).id(), "phone": game.order.is_some(), "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
         "requests": game.requests, "problem": game.problem, "unfinished": game.unfinished(), "waits": game.waits,
         "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| if game.size == "full" { json!({ "full": format!("{}.{}", game.id, v.at) }) } else { v.recipe.clone() }),
         "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url), "screens": out.map(|p| &p.screens),
@@ -154,7 +160,7 @@ impl Maker {
         let site = Site::new(&std::env::var("SLOP_MAKER_SITE").unwrap_or_else(|_| SITE.into()));
         let _ = std::fs::create_dir_all(data.join("work"));
         Arc::new(Self {
-            games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }),
+            games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }), phone: Mutex::new(phone::Phone::read(&data)), asking: Mutex::default(),
             minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), downloading: Stop::default(), data,
         })
     }
@@ -167,7 +173,7 @@ impl Maker {
             json!({ "state": ai.state, "plan": ai.plan, "problem": ai.problem, "limits": ai.limits.iter().map(|l| json!({ "minutes": l.minutes, "used": l.used, "resets": l.resets })).collect::<Vec<_>>() })
         };
         json!({
-            "games": games, "username": lock(&self.person).username, "chatgpt": mind(Who::ChatGpt), "claude": mind(Who::Claude),
+            "games": games, "username": lock(&self.person).username, "phone": self.phone_on(), "chatgpt": mind(Who::ChatGpt), "claude": mind(Who::Claude),
             "update": lock(&self.updater.ready).as_ref().map(|u| &u.version),
         })
     }
@@ -305,6 +311,11 @@ impl Maker {
                     break;
                 }
             }
+            // Someone who is out can't press Continue here.
+            let waits = { let g = lock(&work.game); g.order.is_some() && g.state == "paused" && g.problem.as_ref().is_some_and(|p| p.until.is_some()) };
+            if waits {
+                let _ = work.maker.change(&work.game, |g| g.waits = true);
+            }
             let problem = lock(&work.game).problem.as_ref().map(|p| p.code.clone());
             if problem.is_some_and(|code| code == "SIGNED_OUT" || code == "GONE") {
                 work.maker.check(work.lead);
@@ -315,8 +326,12 @@ impl Maker {
     }
 
     fn create(self: &Arc<Self>, idea: &Value, size: &Value, lead: &Value) -> Result<Value, Fault> {
+        self.make(idea, size, Who::from(lead.as_str().unwrap_or("")), None)
+    }
+
+    fn make(self: &Arc<Self>, idea: &Value, size: &Value, lead: Who, order: Option<String>) -> Result<Value, Fault> {
         let mut game = Game::new(&words(idea, 2000)?, match size.as_str() { Some("quick") => "quick", Some("full") => "full", _ => "big" });
-        game.lead = Who::from(lead.as_str().unwrap_or("")).id().into();
+        (game.lead, game.order) = (lead.id().into(), order);
         let (id, held) = (game.id.clone(), Arc::new(Mutex::new(game)));
         lock(&self.all).insert(id.clone(), held.clone());
         if let Err(why) = self.start(&held) {
@@ -397,7 +412,7 @@ impl Maker {
     }
 
     fn remove(&self, id: &Value) -> Result<(), Fault> {
-        self.find(id)?;
+        let order = lock(&*self.find(id)?).order.clone();
         let id = id.as_str().unwrap_or("");
         if let Some(stop) = lock(&self.running).get(id) {
             stop.now();
@@ -405,6 +420,9 @@ impl Maker {
         // A stopping build writes its last lines before the folder goes.
         while lock(&self.running).contains_key(id) {
             thread::sleep(Duration::from_millis(50));
+        }
+        if let Some(order) = order {
+            self.forget_order(order);
         }
         lock(&self.all).remove(id);
         self.games.remove(id)?;
@@ -559,7 +577,13 @@ impl Maker {
             "publish" => self.publish(arg(0), arg(1)),
             "screens" => self.screens(arg(0), arg(1)),
             "connect" => self.connect(arg(0)),
-            "disconnect" => self.disconnect().map(done),
+            "disconnect" => {
+                self.leave_phone();
+                self.disconnect().map(done)
+            }
+            "phone" => self.set_phone(arg(0) == &Value::Bool(true)).map(done),
+            "onSlop" => self.on_slop(),
+            "bring" => self.bring(arg(0)),
             "check" => Ok(done(self.check(Who::from(arg(0).as_str().unwrap_or(""))))),
             "getCodex" => Ok(done(self.get_codex())),
             "signIn" => self.sign_in(Who::from(arg(0).as_str().unwrap_or("")), arg(1).as_str().unwrap_or("")).map(done),

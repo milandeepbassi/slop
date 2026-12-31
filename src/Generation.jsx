@@ -1,10 +1,11 @@
 import React, {useEffect, useRef, useState} from 'react'
-import {Check, ChevronRight, GitFork, Link2, Sparkles, Play, Undo2, Users, X, WandSparkles} from 'lucide-react'
+import {Check, ChevronRight, GitFork, Laptop, Link2, Sparkles, Play, Undo2, Users, X, WandSparkles} from 'lucide-react'
 import {api, read, write} from './api.js'
 import {StyleInput} from './CoverInput.jsx'
 import {playtest} from './playtest.js'
 import {Cover, Creator, Dialog, ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
+import {ComputerChoice, ComputerGames, useComputer} from './Computer.jsx'
 import {simpleNumber} from './model.js'
 import {beyondTurns, wantsTwo} from '../server/gen/players.mjs'
 import './generation.css'
@@ -402,7 +403,12 @@ export function PromptDialog({generation,generate,close,change}) {
   const {budget,creating,error,clearError,refresh,watching}=generation
   const [another,setAnother]=useState(false)
   const running=sameGame(creating,change)
-  const waiting=running.length>0 && !another, job=waiting && running.length===1 ? running[0] : null
+  const mine=useComputer(!change),works=!!mine.computer?.awake && mine.computer.able
+  // Their own plan is the better deal, unless they choose otherwise.
+  const [chosen,setHome]=useState(null),home=!change && works && chosen!==false
+  const [size,setSize]=useState('big'),[sent,setSent]=useState(''),[sending,setSending]=useState(false),[refused,setRefused]=useState('')
+  const mostWords=home ? 1000 : 240
+  const waiting=running.length>0 && !another && !sent, job=waiting && running.length===1 ? running[0] : null
   const full=creating.length>=mostMaking
   const [idea,setIdea]=useState(change?.idea || '')
   const [style,setStyle]=useState(null)
@@ -410,7 +416,7 @@ export function PromptDialog({generation,generate,close,change}) {
   const copy=changes[(job || change)?.kind]
   const sample=copy?.example || example
   const input=useRef(null)
-  const unavailable=!budget?.prompts ? 'AI generation is unavailable right now.' :
+  const unavailable=home ? undefined : !budget?.prompts ? 'AI generation is unavailable right now.' :
     budget.offline ? 'Reconnect to generate a game.' : stopped[budget.state] ||
     (full ? `You already have ${mostMaking} games being made. You can start another when one is done.` : undefined)
   useEffect(()=>{
@@ -444,12 +450,29 @@ export function PromptDialog({generation,generate,close,change}) {
       sheet.style.removeProperty('--prompt-bottom')
     }
   },[waiting])
+  async function sendHome() {
+    setSending(true)
+    setRefused('')
+    const id=crypto.randomUUID()
+    try {
+      await mine.send({id,idea:idea.trim(),size})
+      setSent(id)
+      setIdea('')
+    } catch(e) {setRefused(e.message)} finally {setSending(false)}
+  }
   function edit(text) {
     setIdea(text)
+    setRefused('')
     if(error)clearError()
   }
   return <Dialog title={copy?.title || 'Generate a game'} className="prompt-sheet" close={close}>
-    {waiting ? <div className="sheet-body prompt-progress" role="status">
+    {sent ? <div className="sheet-body prompt-progress">
+      <h3>Sent to your computer</h3>
+      <ComputerGames orders={mine.orders.filter(({id})=>id===sent)} send={mine.send}/>
+      <p className="body-copy">You can close Slop. Your computer goes on while it’s awake, and you’ll find the game under You → My games.</p>
+      <button className="primary" onClick={()=>setSent('')}><Sparkles size={18}/>Make another</button>
+      <button className="secondary" onClick={close}>Keep browsing</button>
+    </div> : waiting ? <div className="sheet-body prompt-progress" role="status">
       {job ? <>
         {!job.step && <Spinner label="Generating"/>}<h3>{job.kind==='undo' ? 'Going back…' : copy?.busy || 'Making your game…'}</h3>
         {job.step && <Steps now={job.step}/>}
@@ -464,24 +487,27 @@ export function PromptDialog({generation,generate,close,change}) {
     </div> : <div className="sheet-body prompt-body">
       {change && <div className="mini-game"><Cover game={change.game}/><div><strong>{change.game.title}</strong><Creator game={change.game}/></div></div>}
       <div className="field prompt-field">
-        <span><label htmlFor="game-idea">{copy?.label || 'Describe your game'}</label><em>{idea.length} / 240</em></span>
-        <textarea id="game-idea" ref={input} rows={4} maxLength={240} autoComplete="off" placeholder={sample}
+        <span><label htmlFor="game-idea">{copy?.label || 'Describe your game'}</label><em>{idea.length} / {mostWords}</em></span>
+        <textarea id="game-idea" ref={input} rows={4} maxLength={mostWords} autoComplete="off" placeholder={sample}
           aria-describedby="prompt-privacy" value={idea} onChange={e=>edit(e.target.value)}/>
         {!idea.trim() ? <button className="text-link" onClick={()=>{edit(sample);input.current.focus()}}>
           <WandSparkles size={15}/>Use example</button> : <button className="text-link prompt-clear"
             onClick={()=>{edit('');input.current.focus()}}><X size={15}/>Clear</button>}
       </div>
-      {wantsTwo(idea) && <TwoPlayerNote idea={idea}/>}
-      {change?.kind!=='improve' && <StyleInput value={style} change={setStyle} onBusy={setPreparing}/>}
+      {!change && mine.computer && <ComputerChoice computer={mine.computer} {...{home,setHome,size,setSize}}/>}
+      {!home && wantsTwo(idea) && <TwoPlayerNote idea={idea}/>}
+      {change?.kind!=='improve' && !home && <StyleInput value={style} change={setStyle} onBusy={setPreparing}/>}
       {change?.kind==='remix' && change.game.source!=='ai' && <p className="subtle">AI builds a new game from this one’s idea, so expect it to look different. The original stays as it is.</p>}
-      <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && (style ? ', this game' : ' and this game')}{style && ' and your picture'}. {style && 'Slop doesn’t keep the picture or show it to anyone. '}{change?.kind==='improve'
+      {home ? <p id="prompt-privacy" className="subtle">Slop passes your idea to your computer, and the AI you use there sees it. Nobody can play the game until you publish it.</p> : <><p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && (style ? ', this game' : ' and this game')}{style && ' and your picture'}. {style && 'Slop doesn’t keep the picture or show it to anyone. '}{change?.kind==='improve'
         ? 'The new version replaces this one. Its name, link and votes stay the same.'
         : <>Your {change ? 'remix' : 'game'} is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}{change ? ' and credits the original' : ', and anyone can remix it'}.</>}</p>
-      <p className="subtle">{hourly}</p>
-      <ErrorNote message={error || unavailable}/>
-      <button className="primary" disabled={!ready || !idea.trim() || preparing || !!unavailable} onClick={()=>{setAnother(false);generate(idea,change,style)}}>
+      <p className="subtle">{hourly}</p></>}
+      <ErrorNote message={home ? refused : error || unavailable}/>
+      {idea.length>mostWords && <ErrorNote message={'Slop takes up to '+mostWords+' characters. Shorten your idea.'}/>}
+      {home ? <button className="primary" disabled={!idea.trim() || sending} onClick={sendHome}><Laptop size={18}/>Make it on my computer</button> :
+      <button className="primary" disabled={!ready || !idea.trim() || idea.length>mostWords || preparing || !!unavailable} onClick={()=>{setAnother(false);generate(idea,change,style)}}>
         <Sparkles size={18}/>{beyondTurns(idea).length ? 'Make it for two, in turns' : copy?.verb || 'Generate'}
-      </button>
+      </button>}
       {change?.kind==='improve' && change.game.version && <UndoImprovement game={change.game} generate={generate}/>}
     </div>}
   </Dialog>
