@@ -243,3 +243,39 @@ test('A picture for the art style reaches each provider as an image, with its ow
   for (const bad of ['', 'https://example.com/a.jpg', 'A'.repeat(13_700), 7])
     assert.throws(() => providerFor(openai).prepare({ ...input, image: bad }))
 })
+
+test('Astra writes in the background, and the reply is collected later at the same price', async t => {
+  let n = 0
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, ...options })
+    return [() => Response.json({ id: 'resp_abc123', status: 'queued' }), () => Response.json({ id: 'resp_abc123', status: 'in_progress' }),
+      () => new Response('busy', { status: 503 }), () => Response.json(response())][n++]()
+  })
+  const attempt = job(), run = await attempt.start()
+  assert.equal(run.response, 'resp_abc123')
+  const sent = JSON.parse(calls[0].body)
+  assert.deepEqual([sent.background, sent.store], [true, false])
+  await assert.rejects(async () => attempt.run())
+  const { collect } = providerFor(openai)
+  assert.equal(await collect(run), null)
+  assert.equal(await collect(run), null)
+  const done = await collect(run)
+  assert.equal(calls[3].url, 'https://api.openai.com/v1/responses/resp_abc123')
+  assert.deepEqual(done.data, spec)
+  assert.ok(done.costMicros > 0)
+  await assert.rejects(collect({ ...run, response: '../models' }))
+})
+
+test('a refused background request can run the ordinary way, and a lost reply is an error', async t => {
+  let n = 0
+  t.mock.method(globalThis, 'fetch', async () => [() => new Response('{}', { status: 400 }), () => Response.json(response()),
+    () => new Response('{}', { status: 404 }), () => Response.json({ status: 'failed', error: { code: 'server_error' }, usage: null })][n++]())
+  const attempt = job()
+  assert.equal(await attempt.start(), null)
+  assert.deepEqual((await attempt.run()).data, spec)
+  const run = { response: 'resp_1', inputLimit: 40000, maxMicros: 900000 }
+  await assert.rejects(providerFor(openai).collect(run), { message: safeError })
+  await assert.rejects(providerFor(openai).collect(run), { message: safeError })
+  assert.equal(providerFor(anthropic).collect, undefined)
+})

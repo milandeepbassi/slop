@@ -60,6 +60,7 @@
 !server/gen/providers.mjs
 !server/gen/studio.mjs
 !server/gen/three-names.mjs
+!server/gen/work.mjs
 
 !public/catalog.json
 !public/manifest.webmanifest

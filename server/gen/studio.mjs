@@ -5,6 +5,7 @@ import { schema, brief, describeDesign, validateDesign } from './design.mjs'
 import { changeBrief, houseIdea, pictureInstructions, playerBrief, playerPicture, playerText } from './player-idea.mjs'
 import { changeInstructions, craftGame, newGame, craftSchema, describeCraft, isCrafted, newGameInstructions, sourceCode, storedCraft } from './craft.mjs'
 import { changedGame, correctRequest, editInstructions, editSchema, repairRequest, reviewRequest } from './edits.mjs'
+import { workStore } from './work.mjs'
 import { mixGame } from '../../mix/index.mjs'
 import { ApiError, generatedMetadata, generatedRecord, isGeneratedId, titleKey } from '../validation.mjs'
 
@@ -42,6 +43,17 @@ const secondTryBefore = 110_000
 const correctBefore = 180_000
 // A draft gets one review and, if that breaks something, one more.
 const draftReviews = 2
+// When its maker has been gone this long, the server finishes a game itself. The
+// longest quiet spell with the maker present is a few test plays in a row.
+const leftAfter = 3*60_000
+// A maker who waits for a reply is heard from every few seconds.
+const leftRunning = 60_000
+// A request without background writing can be silent for as long as it takes.
+const longestRequest = 5*60_000
+const longestRun = 10*60_000
+// A scheduled job can run for fifteen minutes.
+const finishLease = 15*60_000
+const untested = 'The test could not run on this device. Read the code closely for anything that could stop the game.'
 const crashReason = 'Game crashed'
 // Error text can vary from run to run, so stop one game filling the queue.
 const openCrashes = 5
@@ -70,6 +82,7 @@ const promptError = code => Object.hasOwn(promptLimits,code)
 // The picture travels only in the request. Nothing stores it.
 const styled = (request,picture) => picture===undefined ? request
   : {...request,image:playerPicture(picture),instructions:request.instructions+pictureInstructions}
+const finishing = () => new ApiError(409,'FINISHING','Slop is finishing this game for you. It will appear in My games in a few minutes.')
 const noDraft = () => new ApiError(404,'NO_DRAFT','That game is no longer waiting. Please make it again.')
 const notYours = () => new ApiError(403,'NOT_OWNER','Only the player who made this game can improve it. You can remix it instead.')
 const changed = () => new ApiError(409,'GAME_CHANGED','This game changed in the meantime, so nothing was replaced. Take another look before trying again.')
@@ -122,8 +135,8 @@ export function budgetConfig(env) {
 
 // Scheduled designs and authenticated requests share one budget table,
 // one outstanding hold and the same publication and validation path.
-export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
-  const db=store.generationDb
+export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}) {
+  const db=store.generationDb,work=workStore(db,now)
   let config
   try {config={weeklyMicros:weeklyDefault,...budgetConfig(env)}} catch {}
   const show=env.SLOP_SHOW_BUDGET==='1' || env.SLOP_AI_ENABLED==='1'
@@ -186,6 +199,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
 
   async function tick() {
     if(!enabled) return {state:'disabled'}
+    // Never let this stop the rest of the job.
+    try {await finishLeft()} catch {console.warn(JSON.stringify({event:'unfinished_games'}))}
     const repaired=await repair()
     if(repaired) return repaired
     if(own==='off') return {state:'disabled'}
@@ -387,11 +402,18 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(used.open>=mostEach)throw promptError('PLAYER_BUSY')
       const request=styled(changing?.request ?? {...newGame(input),brief:description,effort:'low'},picture)
       const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
-      if(draftId && await assets.get(fileKey(draftId)).catch(()=>null))throw noDraft()
-      const drafting=draftId ? {id:draftId,round:0} : null
+      if(draftId && (await assets.get(fileKey(draftId)).catch(()=>null) || !await work.begin(draftId,owner.username)))throw noDraft()
+      const drafting=draftId ? {id:draftId,round:0,key:draftId,how:changing ? 'remix' : 'new',base:changing?.target.files} : null
       let result=await generate(job,requests,crafted,owner.username,changing,drafting)
       if(result.rejected)result=await secondTry(result,request,owner.username,changing,drafting,now()-checkedAt)
       if(result.state==='draft')return result.draft
+      if(result.state==='elsewhere') {
+        await settled(draftId)
+        return await draftFor(draftId,profile)
+      }
+      // Nothing is left to finish. An unconfirmed game may still turn up.
+      if(draftId && result.state!=='unconfirmed')
+        await work.failed(draftId,result.rejected?.fault==='refused' ? 'REFUSED' : result.state==='failed' ? 'FAILED' : result.state).catch(()=>{})
       if(result.state==='changed')throw changed()
       if(result.state==='published')return result.id
       throw promptError(result.rejected?.fault==='refused' ? 'REFUSED' : result.state.toUpperCase())
@@ -411,9 +433,10 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const shorter=['incomplete','length'].includes(fault.fault) ? '\nKeep the code under 12000 characters.' : ''
     let job
     try {job=await prepare(fix?.request ?? {...request,brief:request.brief+shorter})} catch {return first}
-    const result=await generate(job,corrections,crafted,username,fix ? {...changing,accept:fix.accept} : changing,drafting)
+    const result=await generate(job,corrections,crafted,username,fix ? {...changing,accept:fix.accept} : changing,
+      fix && drafting ? {...drafting,how:'fix',base:{draft,fault}} : drafting)
     // Nothing was spent if another player got in first.
-    return ['published','draft','failed','changed','unconfirmed'].includes(result.state) ? result : first
+    return ['published','draft','elsewhere','failed','changed','unconfirmed'].includes(result.state) ? result : first
   }
 
   // A draft lives in storage only. It has no listing, so nobody can open it,
@@ -426,14 +449,145 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     } catch {}
     throw noDraft()
   }
-  const draftFor=async(id,profile)=>{
+  // Also carries on with a reply that a lost connection left behind. A game that
+  // is out already comes back as `published`.
+  async function draftFor(id,profile) {
+    if(!requests)throw promptError('DISABLED')
+    const {row}=await workOn(id,profile)
+    if(!row)return shown(id,profile)
+    if(row.published)return {published:row.published}
+    if(row.failed)throw promptError(row.failed)
+    if(row.started_ms<now()-dayMs)throw noDraft()
+    if(row.taken)throw finishing()
+    await work.seen(row.key)
+    if(row.run) {
+      if(!await advance(row,1) && !row.draft)throw noDraft()
+      const next=await work.get(row.key)
+      if(next?.failed)throw promptError(next.failed)
+      if(!next?.draft)throw noDraft()
+      return shown(next.draft,profile)
+    }
+    if(!row.draft)throw noDraft()
+    return shown(row.draft,profile)
+  }
+  const shown=async(id,profile)=>{
     const {draft,recipe}=await draftOf(id,profile)
     return {id,round:draft.round,recipe}
   }
 
+  // The row for a game, from the ID of any of its drafts. Older drafts have none.
+  async function workOn(id,profile) {
+    let row=await work.get(id)
+    if(!row) {
+      const key=await draftOf(id,profile).then(({draft})=>draft.key,()=>null)
+      row=key ? await work.get(key) : null
+    }
+    if(row && row.username!==profile.username)throw noDraft()
+    return {row}
+  }
+
+  // What turns a reply into a game, for a run that another request started.
+  async function acceptFor({how,base}) {
+    if(how==='fix')return correctRequest(base.draft,base.fault).accept
+    if(!base)return data=>craftGame(data)
+    const recipe=await stored(base)
+    if(how==='review')return reviewRequest(recipe,untested,null).accept
+    return recipe.view ? data=>craftGame(changedGame(recipe,data)) : data=>craftGame(data)
+  }
+
+  // Wait for a background reply, looking up to `looks` times, and turn it into
+  // a draft. Resolves with null if there is no reply yet.
+  async function advance(row,looks) {
+    const {key,run,username}=row
+    const provider=(makeProvider || providerFor)(env)
+    let billed,problem
+    for(let n=0;;n++) {
+      try {
+        if(now()-run.at>longestRun)throw Error('The reply is gone')
+        billed=await provider.collect(run)
+      } catch(error) {problem=error}
+      if(billed || problem)break
+      if(n+1>=looks)return null
+      // Few requests, because some hosts limit how many one job can make.
+      await pause(n<12 ? 5000 : 10_000)
+      await work.seen(key)
+      if((await work.get(key))?.run?.hold!==run.hold)return {state:'elsewhere'}
+    }
+    if(!await work.collect(key,run.hold))return {state:'elsewhere'}
+    const changing={accept:await acceptFor(run),...(run.remixOf && {target:{game:{id:run.remixOf,title:run.original ?? ''}},kind:'remix'})}
+    const job={run:async()=>{if(problem)throw problem;return billed},maxMicros:run.maxMicros}
+    return generate(job,corrections,crafted,username,changing,{...run,key,id:run.file,hold:run.hold})
+  }
+
+  // Another request may be turning the same reply into a draft right now.
+  async function settled(key) {
+    for(let n=0;n<10;n++) {
+      const row=await work.get(key)
+      if(!row?.run)return row
+      await pause(2000)
+    }
+    return null
+  }
+
+  // Finish what a maker who left has waiting: collect the reply, review the
+  // draft once and publish it. Nobody can test it in a browser here, so the
+  // review reads the code without a report.
+  async function finishLeft() {
+    if(!requests)return
+    const time=now(),limits=[time-leftAfter,time-leftRunning]
+    await Promise.allSettled((await work.left(...limits,time-dayMs)).map(async key=>{
+      const row=await work.take(key,...limits,finishLease)
+      if(!row)return
+      try {await finishOne(row)} finally {await work.release(key)}
+    }))
+  }
+  async function finishOne(row) {
+    const {key,username}=row
+    if(row.run) {
+      const result=await advance(row,40)
+      // There is no reply yet. The next job looks again.
+      if(!result)return
+      if(result.state==='elsewhere')await settled(key)
+      else if(result.rejected && !row.draft)await secondTry(result,null,username,row.run.remixOf && {target:{game:{id:row.run.remixOf,title:''}},kind:'remix'},{key,id:row.run.file,round:0,how:'new'},0)
+      row=await work.get(key)
+      if(row.run)return
+    }
+    if(!row.draft)return work.failed(key,'FAILED')
+    const profile=await db.prepare('SELECT username,profile_key AS key FROM profiles WHERE username=?').bind(username).first()
+    if(!profile)return work.failed(key,'FAILED')
+    let id=row.draft
+    if((await draftOf(id,profile)).draft.round===0)
+      try {id=(await review(id,untested,undefined,profile,undefined,true)).id} catch { /* The first draft is a whole game too. */ }
+    try {await publishDraft(id,profile,true)} catch(error) {
+      if(error.code==='FAILED')await work.failed(key,'FAILED')
+    }
+  }
+
+  // The maker's own test found that no version works.
+  async function dropDraft(id,profile) {
+    const {row}=await workOn(id,profile)
+    if(row?.taken)throw finishing()
+    if(row)await work.failed(row.key,'FAILED')
+  }
+
   // Second pass over a draft, with what the test in the browser saw.
-  async function review(id,report,input,profile,picture) {
+  async function review(id,report,input,profile,picture,server=false) {
     const {draft,recipe}=await draftOf(id,profile)
+    const row=draft.key ? await work.get(draft.key) : null
+    if(row?.taken && !server)throw finishing()
+    if(row)await work.seen(row.key)
+    // Asking again after a lost connection picks up the review that is under way.
+    if(row?.run?.how==='review' && row.run.base===id) {
+      const result=await advance(row,40)
+      if(result?.state==='draft')return result.draft
+      if(result?.state==='elsewhere')await settled(row.key)
+      else throw promptError(result ? result.state.toUpperCase() : 'BUSY')
+    }
+    const newest=row && (await work.get(row.key)).draft
+    if(newest && newest!==id) {
+      const next=await shown(newest,profile)
+      if(next.round>draft.round)return next
+    }
     const idea=input===undefined ? null : playerText(input,'Game idea','Describe your game idea.')
     if(draft.round>=draftReviews)throw noDraft()
     const {request:plain,accept}=reviewRequest(recipe,report,idea)
@@ -447,21 +601,33 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     if(await assets.get(claimedKey(id)).catch(()=>null))throw noDraft()
     await assets.put(claimedKey(id),JSON.stringify({id}),'application/json')
     const changing={accept,...(draft.remixOf && {target:{game:{id:draft.remixOf,title:''}},kind:'remix'})}
-    const drafting={id:idForGame(),round:draft.round+1}
+    const drafting={id:idForGame(),round:draft.round+1,...(row && {key:row.key,how:'review',base:id})}
     let result=await generate(job,corrections,crafted,profile.username,changing,drafting)
     if(result.rejected && now()-startedAt<secondTryBefore) {
       const again=await generate(await prepare(request),corrections,crafted,profile.username,changing,drafting)
       if(again.state==='draft')result=again
     }
     if(result.state==='draft')return result.draft
+    if(result.state==='elsewhere') {
+      const next=(await settled(row.key))?.draft
+      if(next && next!==id)return shown(next,profile)
+      throw promptError('FAILED')
+    }
     throw promptError(result.state.toUpperCase())
   }
 
   // The draft was paid for when it was written, so this only lists it. It uses
   // a free row of the ledger, which keeps one record for each published game.
-  async function publishDraft(id,profile) {
+  async function publishDraft(id,profile,server=false) {
     const {draft,recipe}=await draftOf(id,profile)
-    if(await store.generated(id))return id
+    const row=draft.key ? await work.get(draft.key) : null
+    if(row?.published)return row.published
+    if(await store.generated(id)) {
+      if(row)await work.published(row.key,id)
+      return id
+    }
+    if(row?.taken && !server)throw finishing()
+    if(row)await work.seen(row.key)
     const owner=await db.prepare('SELECT username FROM profiles WHERE username=? AND profile_key=?').bind(profile.username,profile.key).first()
     if(!owner)throw new ApiError(401,'PROFILE_REQUIRED','Claim a username or sign in first.')
     const hold=await corrections.reserve(1,id)
@@ -474,6 +640,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     } catch {throw promptError('UNCONFIRMED')}
     if(!done.ok)throw promptError('UNCONFIRMED')
     if(!done.published)throw promptError('FAILED')
+    // The game is out. The row only spares a later look.
+    if(row)await work.published(row.key,id).catch(()=>{})
     return id
   }
 
@@ -504,10 +672,22 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     // A review belongs to a game that already counts.
     const player=username && (drafting?.round ? {username,kind:'review'}
       : {username,since:now()-hourMs,...(improved ? {kind:'edit',limit:editsHourly} : {kind:'new',limit:gamesHourly})})
-    const hold=await funds.reserve(job.maxMicros,id,player)
+    const hold=drafting?.hold ? {ok:true,id:drafting.hold} : await funds.reserve(job.maxMicros,id,player)
     if(!hold.ok) return {state:hold.code==='PLAYER_LIMIT' && improved ? 'EDIT_LIMIT' : hold.code}
     let actualMicros=null, reason='provider', draft=null
+    const key=drafting?.key
     try {
+      if(key && !drafting.hold) {
+        const started=job.start ? await job.start() : null
+        if(started) {
+          const {round,how,base}=drafting,target=changing?.target?.game
+          const run={...started,hold:hold.id,file:fileId,round,how,base,at:now(),...(target && {remixOf:target.id,original:target.title})}
+          if(!await work.running(key,run))return {state:'unconfirmed'}
+          // Wait as long as an ordinary request would.
+          return await advance({key,run,username},40) ?? {state:'unconfirmed'}
+        }
+        await work.seen(key,longestRequest)
+      }
       const billed=await job.run()
       if(!Number.isSafeInteger(billed.costMicros)||billed.costMicros<0||billed.costMicros>job.maxMicros) throw Error('Usage unavailable')
       actualMicros=billed.costMicros
@@ -518,7 +698,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(improved)accepted.title=improved.game.title
       else if(kind===crafted)accepted.title=await freeTitle(accepted.title,changing?.target?.game.title)
       const meta={id,...kind.describe(accepted),...(changing?.target && !improved && {remixOf:changing.target.game.id})}
-      const files=kind.files(fileId,accepted,drafting ? {draft:{round:drafting.round,owner:username,made:now(),...(meta.remixOf && {remixOf:meta.remixOf})}}
+      const files=kind.files(fileId,accepted,drafting ? {draft:{round:drafting.round,owner:username,made:now(),...(key && {key}),...(meta.remixOf && {remixOf:meta.remixOf})}}
         : improved && {previous:improved.files}).map(([key,body])=>[key,JSON.stringify(body)])
       if(files.some(([,body])=>encoder.encode(body).length>16384)) throw Error('Game is too large')
       reason='storage'
@@ -529,7 +709,9 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       }
       if(drafting) {
         const paid=await funds.settle(hold.id,{success:true,actualMicros,games:0})
-        if(!paid.ok) return {state:'unconfirmed'}
+        // A late reply was charged in full when its hold ran out. It is still a game.
+        if(!paid.ok && paid.code!=='EXPIRED') return {state:'unconfirmed'}
+        if(key)await (drafting.hold ? work.ended(key,hold.id,fileId) : work.drafted(key,fileId))
         return {state:'draft',draft:{id:fileId,round:drafting.round,recipe:{...accepted}}}
       }
       reason='publish'
@@ -547,7 +729,8 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(reason==='publish') return {state:'unconfirmed'}
       try {
         const result=await funds.settle(hold.id,{success:false,actualMicros})
-        if(result.ok) {
+        if(drafting?.hold)await work.ended(key,hold.id)
+        if(result.ok || (drafting && result.code==='EXPIRED')) {
           if(reason==='design' && kind===crafted)await reject(id,error,draft)
           return {state:'failed',reason,...(reason==='design' && username && {rejected:{draft,fault:error.fault,detail:error.detail}})}
         }
@@ -583,5 +766,5 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       return {recipe,version}
     } catch {throw unavailable()}
   }
-  return {status,notePlay,tick,prompt,draftFor,review,publishDraft,undo,recipe,crashed}
+  return {status,notePlay,tick,prompt,draftFor,review,publishDraft,dropDraft,undo,recipe,crashed}
 }

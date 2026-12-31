@@ -50,16 +50,21 @@ export async function requestGame(context,studio,store,body,consume,browser) {
   }
   const profile=await context.requireProfile()
   // A new game waits as a draft while its maker's browser tests it.
+  if(Object.hasOwn(input,'drop')) {
+    if(Object.keys(input).length>1 || !isGeneratedId(input.drop))throw invalid('Choose one draft.')
+    await consume('draft')
+    await studio.dropDraft(input.drop,profile)
+    return {ok:true}
+  }
   if(Object.hasOwn(input,'publish') || Object.hasOwn(input,'draft')) {
     const {publish,draft,report,prompt,style}=input,id=publish ?? draft
     if(Object.keys(input).some(key=>!(publish===undefined ? ['draft','report','prompt','style'] : ['publish']).includes(key)) || !isGeneratedId(id))
       throw invalid('Choose one draft.')
     await consume('draft')
-    if(publish!==undefined) {
-      await studio.publishDraft(id,profile)
-      return {id,game:await store.getGame(id,browser()),budget:await studio.status()}
-    }
+    const out=async id=>({id,game:await store.getGame(id,browser()),budget:await studio.status()})
+    if(publish!==undefined)return out(await studio.publishDraft(id,profile))
     const next=report===undefined ? await studio.draftFor(id,profile) : await studio.review(id,text(report,'Report',900),prompt,profile,style)
+    if(next.published)return out(next.published)
     return {draft:next,budget:await studio.status()}
   }
   // Besides a new idea, a creator can improve or undo and anyone can remix.
@@ -72,6 +77,7 @@ export async function requestGame(context,studio,store,body,consume,browser) {
   await consume('prompt')
   const id=action==='undo' ? await studio.undo(game,profile)
     : await studio.prompt(prompt,profile,action && {kind:action,id:game},test,style)
+  if(id.published)return {id:id.published,game:await store.getGame(id.published,browser()),budget:await studio.status()}
   if(test)return {draft:id,budget:await studio.status()}
   return {id,game:await store.getGame(id,browser()),budget:await studio.status()}
 }
