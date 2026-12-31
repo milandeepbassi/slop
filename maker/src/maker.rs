@@ -422,6 +422,9 @@ impl Maker {
             let g = lock(&game);
             // A game made under another username is a new game for this one.
             let mine = g.published.clone().filter(|p| p.username.as_ref() == Some(&username));
+            if g.size == "full" {
+                return Err(fault("Full games can’t be published yet."));
+            }
             (g.latest().cloned().ok_or_else(|| fault("There is no version to publish yet."))?, mine, g.sent.clone())
         };
         let id = id.as_str().unwrap_or("").to_string();

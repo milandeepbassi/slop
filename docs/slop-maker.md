@@ -1,23 +1,33 @@
 # Slop Maker
 
-Slop Maker is a desktop app that makes games for Slop on your own computer. It uses [Codex](https://github.com/openai/codex) and your own ChatGPT plan, so it costs Slop nothing and can take its time over each game. The source is in [`maker/`](../maker). It is an early version, for Windows and Mac, written in Rust.
+Slop Maker is a desktop app that makes games for Slop on your own computer. It uses your own ChatGPT plan, through [Codex](https://github.com/openai/codex), or your own Claude account, through [Claude Code](https://code.claude.com/docs/en/overview), or both. So it costs Slop nothing and can take its time over each game. The source is in [`maker/`](../maker). It is an early version, for Windows and Mac, written in Rust.
 
 ## Use it
 
-1. Open the app. If it finds Codex on your computer, it uses that and the account it is signed in to. If not, it offers to download Codex from OpenAI and opens OpenAI's own sign-in page.
-2. Describe a game. A **big** game gets a plan, a first version, three to six building steps and two rounds of polish. A **quick** one gets a first version and one round.
+1. Open the app. If it finds Codex on your computer, it uses that and the account it is signed in to. If not, it offers to download Codex from OpenAI and opens OpenAI's own sign-in page. For Claude, install Claude Code from Anthropic. The app finds it and starts its own sign-in.
+2. Describe a game. A **full** game is a whole project with its own pictures, sounds and files. A **big** game gets a plan, a first version, three to six building steps and two rounds of polish. A **quick** one gets a first version and one round. With both AIs connected, you choose who builds it.
 3. Play it at any time, and ask for changes in your own words. Go back a version if you don't like one.
 4. To publish, open **You** on Slop, then **Manage profile** and **Connect Slop Maker**. Type the code into the app.
 
-Every step uses your plan. If you reach your plan's limit, the game pauses, and you can continue later. Closing the app also pauses it.
+Every step uses your plan. If you reach your plan's limit, the game pauses. You can continue later, or go on with the other AI. Closing the app also pauses it.
 
 ## How a game is made
 
-Each request to Codex is a new conversation with the current game in it. The reply gets the [same checks as any AI game on Slop](generation.md). The app then plays the game in a hidden window, and sends errors and two pictures of it back to the model, which has up to three tries to fix it. A version that is broken, or plays worse than the last one, is thrown away.
+Each request to the AI is a new conversation with the current game in it. The reply gets the [same checks as any AI game on Slop](generation.md). The app then plays the game in a hidden window, and sends errors and two pictures of it back to the model, which has up to three tries to fix it. A version that is broken, or plays worse than the last one, is thrown away.
 
 Code may be up to 60,000 characters, against 26,000 for games made on the site.
 
 Codex runs with a read-only sandbox, without its shell, web and browser tools, and without the MCP servers you have set up. It never asks for approval, because there is nothing to approve. The game itself runs in Slop's sandboxed studio frame, in the app as on the site.
+
+Claude Code runs as Anthropic publishes it, once for each request, without its built-in tools, your settings and your MCP servers. Signing in is `claude auth login`, on Anthropic's own page. The app never reads either AI's sign-in.
+
+## Full games
+
+A full game is a folder of files: a page, scripts, pictures, sounds and models, up to 50 MB. three.js is already in it. The AI works on the folder with the app's own tools, which only reach that folder: read, search, write, edit, move and delete files, place a picture it made, and play the game. Playing opens the game in a hidden window, presses the keys and buttons the AI asks for, and gives back errors, speed, the words on the screen and pictures.
+
+With both AIs connected, the one that builds also gets a `delegate` tool. It hands a piece of work to the other one, such as a review or, from Claude to ChatGPT, making a picture. The other one has the same tools and folder, but can't delegate again. T3 Code's agents hand each other work in a similar way.
+
+Each version keeps all its files, so you can go back. **Open folder** shows the project, where you can add files of your own. The game runs without access to the internet, your files or the app. Full games can't be published to Slop yet.
 
 ## What Slop accepts
 
@@ -48,8 +58,9 @@ cd maker
 cargo run
 cargo test                                        # the parts, without a window
 cargo test --test real -- --ignored               # the real Codex, with a stand-in for the model
+cargo test --test claude -- --ignored             # the real Claude Code, if it is installed
 cargo build --features drive
-node test/app.mjs target/debug/slop-maker         # the whole app, with a stand-in for Codex and a local Slop
+node test/app.mjs target/debug/slop-maker         # the whole app, with stand-ins for both AIs and a local Slop
 installer/build.sh                                # on Windows: build/Slop-Maker-Setup.exe
 mac/build.sh                                      # on a Mac: build/Slop-Maker.dmg
 test/update.sh                                    # installs an old build and lets it update itself

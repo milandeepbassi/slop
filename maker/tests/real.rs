@@ -1,7 +1,7 @@
 //! OpenAI's real Codex, downloaded the way the app does, with a stand-in for the model. It uses no account
 //! or plan, but needs the internet: cargo test --test real -- --ignored
 use serde_json::{Value, json};
-use slop_maker::{ai::Ai, codex::Codex, making::Question, tools, util::{Stop, test_folder}};
+use slop_maker::{ai::Ai, codex::Codex, making::{Answer, Hands, Question}, tools, util::{Stop, test_folder}};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -10,7 +10,7 @@ use std::{
     thread,
 };
 
-/// Answers every question with `{"ok":true}`, and keeps what it was asked.
+/// Answers every question with `{"ok":true}`, and keeps what it was asked. If there is a tool `play`, it uses that first.
 fn model() -> (u16, Arc<Mutex<Vec<Value>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let (port, asked) = (listener.local_addr().unwrap().port(), Arc::new(Mutex::new(vec![])));
@@ -29,8 +29,12 @@ fn model() -> (u16, Arc<Mutex<Vec<Value>>>) {
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
                 let (kind, text) = if head.starts_with("POST") {
-                    kept.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
-                    let item = json!({ "type": "message", "role": "assistant", "id": "m1", "content": [{ "type": "output_text", "text": "{\"ok\":true}" }] });
+                    let body: Value = serde_json::from_slice(&body).unwrap();
+                    let all = body.to_string();
+                    let play = all.contains("Plays the game") && !all.contains("It ran well");
+                    kept.lock().unwrap().push(body);
+                    // This model writes code that uses the tools.
+                    let item = if play { json!({ "type": "custom_tool_call", "id": "c1", "call_id": "c1", "name": "exec", "input": "text(await tools.play({}))" }) } else { json!({ "type": "message", "role": "assistant", "id": "m1", "content": [{ "type": "output_text", "text": "{\"ok\":true}" }] }) };
                     let events = [
                         json!({ "type": "response.created", "response": { "id": "r1" } }),
                         json!({ "type": "response.output_item.done", "output_index": 0, "item": item }),
@@ -45,6 +49,19 @@ fn model() -> (u16, Arc<Mutex<Vec<Value>>>) {
         }
     });
     (port, asked)
+}
+
+struct One(std::path::PathBuf);
+
+impl Hands for One {
+    fn tools(&self) -> Value {
+        json!([{ "name": "play", "description": "Plays the game", "inputSchema": { "type": "object", "properties": {} } }])
+    }
+    fn call(&self, tool: &str, _: &Value) -> Result<Answer, String> {
+        assert_eq!(tool, "play");
+        Ok(Answer { text: "It ran well".into(), pictures: vec![self.0.clone()] })
+    }
+    fn picture(&self, _: &[u8]) {}
 }
 
 #[test]
@@ -68,7 +85,12 @@ fn the_real_codex_answers_with_none_of_the_persons_tools() {
     let schema = json!({ "type": "object", "properties": { "ok": { "type": "boolean" } }, "required": ["ok"], "additionalProperties": false });
     let question = Question { instructions: "Only these rules.".into(), text: "Hello".into(), schema: schema.clone(), effort: "low", images: vec![] };
     assert_eq!(codex.ask(&question, None, &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));
+    let first = asked.lock().unwrap().len();
+    assert_eq!(codex.ask(&question, Some(&One(dir.join("seen.jpg"))), &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));
     let asked = asked.lock().unwrap();
+    let last = asked.last().unwrap().to_string();
+    assert!(asked.len() > first && last.contains("It ran well") && last.contains("seen.jpg"), "it uses the app's tools");
+    assert!(!asked[first].to_string().contains("### `exec_command"), "still no shell");
     assert_eq!(asked[0]["text"]["format"]["schema"], schema);
     let sent = asked[0].to_string();
     assert!(sent.contains("Only these rules."));

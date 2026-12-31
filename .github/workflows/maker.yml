@@ -43,6 +43,10 @@ jobs:
       - run: cargo test --locked
       - name: Download the real Codex and ask it a question
         run: cargo test --locked --test real -- --ignored
+      - name: Ask the real Claude Code a question
+        run: |
+          npm install -g @anthropic-ai/claude-code@2.1.358
+          cargo test --locked --test claude -- --ignored
       - name: Make, publish and update a game in the app
         run: |
           cargo build --locked --features drive

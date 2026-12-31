@@ -255,7 +255,7 @@ function note() {
 function drawGame() {
   if(page?.id!==game.id) {page=makePage(game.id);follow=true}
   const {head,log,queue,seen}=page
-  head.replaceChildren(el('h2',{},game.title),el('div',{class:'row'},el('span',{class:'muted small'},'Built by '+names[game.lead]),
+  head.replaceChildren(el('div',{},el('h2',{},game.title),el('span',{class:'muted small'},'Built by '+names[game.lead])),el('div',{class:'row'},
     game.size==='full' && el('button',{class:'link',title:'Add pictures, sounds or models of your own, then ask for them to be used',onclick:attempt(()=>maker.openLink('folder',game.id))},'Open folder'),
     el('button',{class:'link',onclick:()=>removeDialog()},'Delete')))
   const list=[{kind:'you',text:game.idea},...pieces(game)]
@@ -305,7 +305,7 @@ function stage() {
     full && el('button',{class:'secondary',onclick:()=>{document.body.classList.toggle('large');preview.frame.focus();stage()}},large ? 'Smaller' : 'Fill the window'),
     el('button',{class:'secondary',onclick:()=>{muted=!muted;preview.send('mute',{muted});stage()}},muted ? 'Sound on' : 'Sound off'),
     game.url && el('button',{class:'secondary',onclick:attempt(()=>maker.openLink('game',game.id))},'Open on Slop'),
-    el('button',{class:'primary',disabled:!changed || game.state==='working',onclick:()=>state.username ? publishDialog() : connectDialog(publishDialog)},
+    game.size==='full' ? el('span',{class:'muted small'},'Publishing full games comes soon') : el('button',{class:'primary',disabled:!changed || game.state==='working',onclick:()=>state.username ? publishDialog() : connectDialog(publishDialog)},
       !game.url ? 'Publish' : changed ? 'Publish update' : 'Published')].filter(Boolean))
 }
 
