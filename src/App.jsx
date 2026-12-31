@@ -5,6 +5,7 @@ import { api, availableGames, loadCatalog, post, read, sessionId, write } from '
 import { launchRoute, routeFrom, wasAway } from './model.js'
 import { mixGame, parseMix } from '../mix/index.mjs'
 import { useFeed } from './useFeed.js'
+import { useTaste } from './taste.js'
 import { Empty, FollowContext, OpenPlayer, Spinner, TopBar } from './ui.jsx'
 import Feed from './Feed.jsx'
 import Library from './Library.jsx'
@@ -86,6 +87,7 @@ export default function App() {
   useEffect(()=>{if(players.found && players.found.id===invite.id)players.clearFound()},[players.found,players.clearFound,invite.id])
   const {mixState,toggle:reactTo,onComments}=useReactions({current,setGames,updated,pending,hydrated,notify})
   const game = mixGame(current,mixState[current]) || games.find(x => x.id === current) || games[0]
+  const taste = useTaste(game,page==='feed' && !modal)
   const feed = useFeed(games,game?.id,recents,mixState,shownBefore)
   const extra = page==='me' || page==='saved' ? Array.from(new Set([...Object.keys(mixState),...recents]))
     .map(id=>mixGame(id,mixState[id])).filter(Boolean) : []
@@ -195,7 +197,7 @@ export default function App() {
     write('shown',shown)
     if (nextUp.current && nextUp.current !== game.id) return
     // The page starts with only a few games. Wait for the rest of them.
-    const next = games.some(g=>g.id.startsWith('fest-') && !g.opening) ? nextOpening(games,shown) : null
+    const next = games.some(g=>g.id.startsWith('fest-') && !g.opening) ? nextOpening(games,shown,Math.random,read('taste',null)) : null
     nextUp.current = next?.id
     write('next',next)
   },[game?.id,games,page])
@@ -330,6 +332,7 @@ export default function App() {
     setMuted(!muted)
   }
   const recordPlay = useCallback(id => {
+    taste.played(id)
     setRecents(old => {
       if (old[0] === id) return old
       const next = [id,...old.filter(i => i !== id)].slice(0,50)
@@ -346,6 +349,7 @@ export default function App() {
   },[])
   const score = useCallback((id, value) => {
     if (!Number.isSafeInteger(value) || value < 0 || value >= 1e12) return
+    taste.finished(id)
     setBests(old => {
       if ((old[id] ?? -1) >= value) return old
       const next = {...old}
@@ -364,7 +368,7 @@ export default function App() {
       if (board?.mine) setRank({id:entry.id,version:entry.version,place:board.mine.rank})
     }).catch(() => {})
   },[])
-  const toggle = (field,entry=game) => reactTo(field,entry)
+  const toggle = (field,entry=game) => { taste.voted(field,entry);reactTo(field,entry) }
   const open = (name,run) => {
     setShareScore(name === 'share' && Number.isSafeInteger(run) && run > 0 ? run : null)
     const changing=name==='improve' || name==='remix'
