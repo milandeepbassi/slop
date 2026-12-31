@@ -98,6 +98,14 @@ try {
     await until('awake')
     await api('/generation',{order:{id:order,idea:'A small tent of cards'}})
     await until('ready')
+    // The phone opens that game's chat, asks for a change, and reads the answer there.
+    const {chats}=await api('/generation',{orders:true}),{id}=chats.find(chat=>chat.order===order)
+    await api('/generation',{chat:{id,ask:{id:'00000000-0000-4000-8000-000000000002',kind:'say',text:'Give it a gold table'}}})
+    for(const end=Date.now()+240_000;;await new Promise(resolve=>setTimeout(resolve,1000))) {
+      const {body,asks}=await api('/generation',{chat:{id}}),said=body?.lines.map(line=>line.kind+': '+line.text) ?? []
+      if(body?.state==='ready' && said.includes('you: Give it a gold table') && said.includes('said: The table is gold now.'))break
+      if(asks?.[0]?.error || Date.now()>end)throw Error('The chat on the phone never got there: '+JSON.stringify({asks,said}))
+    }
     await api('/generation',{order:{id:order,publish:true}})
     return (await until('published')).game
   })()

@@ -468,7 +468,7 @@ export function PromptDialog({generation,generate,close,change}) {
   return <Dialog title={copy?.title || 'Generate a game'} className="prompt-sheet" close={close}>
     {sent ? <div className="sheet-body prompt-progress">
       <h3>Sent to your computer</h3>
-      <ComputerGames orders={mine.orders.filter(({id})=>id===sent)} send={mine.send}/>
+      <ComputerGames orders={mine.orders.filter(({id})=>id===sent)} chats={mine.chats.filter(({order})=>order===sent)} computer={mine.computer} send={mine.send}/>
       <p className="body-copy">You can close Slop. Your computer goes on while it’s awake, and you’ll find the game under You → My games.</p>
       <button className="primary" onClick={()=>setSent('')}><Sparkles size={18}/>Make another</button>
       <button className="secondary" onClick={close}>Keep browsing</button>

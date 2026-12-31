@@ -52,13 +52,19 @@ The host serves a game only while Slop lists that exact version, so a hidden gam
 
 Deploy it with `npx wrangler deploy` in `host/`. Your own arcade sets `SLOP_FULL_HOST` to its address and `SITE` in `host/wrangler.jsonc` to its own.
 
-## Start a game from your phone
+## Use it from your phone
 
-On your phone, open Slop signed in to the same profile and choose **Generate**. If your computer is awake and Slop Maker is open, it makes the game with your own plan, unless you choose **Let Slop make it instead**. Follow it under **You**, then **My games**, and press **Publish** there when it is ready. Nobody else can play it before that. If the plan reaches its limit, the game goes on by itself when that resets.
+On your phone, open Slop signed in to the same profile and choose **Generate**. If your computer is awake and Slop Maker is open, it makes the game with your own plan, unless you choose **Let Slop make it instead**. Follow it under **You**, then **My games**. Nobody else can play it before that. If the plan reaches its limit, the game goes on by itself when that resets.
 
-If your computer is asleep, Slop makes the game itself, as before. To go on with such a game later, choose **Or go on with a game from Slop** under the message box in the app. Publishing it updates the same game.
+**On your computer**, under **My games**, lists every game in the app, also those you started there. Open one to read its chat as it happens, ask for a change, stop or continue the work, and publish it. Pictures and files, the choice of model and older versions are only in the app. If your computer is asleep, a message waits up to a week for it.
 
-The phone and the computer never talk directly. The app asks Slop every 25 seconds (`{computer: {…}}`), says how its games are going, and hears which to make or publish. Slop keeps an order for 30 days ([`server/orders.mjs`](../server/orders.mjs)). Anyone signed in to your profile can start games this way, which use your plan. The setup page says so, and **Settings** in the app has a switch to turn it off. All they can do is ask for games: the AI's tools reach only that game's folder.
+If your computer is asleep when you start a game, Slop makes it itself, as before. To go on with such a game later, choose **Or go on with a game from Slop** under the message box in the app. Publishing it updates the same game.
+
+The phone and the computer never talk directly. The app asks Slop every 25 seconds (`{computer: {…}}`), says how its games are going, and hears which to make or publish. Slop keeps an order for 30 days ([`server/orders.mjs`](../server/orders.mjs)). 
+
+The chats have their own request ([`server/chats.mjs`](../server/chats.mjs)). The app sends Slop the names of its 40 newest games, and a chat only while you have it open on a phone: what was said, without the pictures, and only the newest part of a long one. Slop keeps that copy, so you can read it while the computer is asleep, until you delete the game in the app or turn the phone off there. While nobody looks, Slop holds the app's request for up to 20 seconds and answers at once when a phone wants something.
+
+Anyone signed in to your profile can start games, read these chats and ask for changes this way, which use your plan. The setup page says so, and **Settings** in the app has a switch to turn it off. All they can do is talk to the AI, stop its work and publish: the AI's tools reach only that game's folder.
 
 ## What Slop accepts
 
@@ -74,6 +80,8 @@ Everything goes to `POST /api/generation`:
 | `{made: id, files: true}`, then `{made: id, full: {…}}` | The app | Publishes a full game, see above |
 | `{orders: true}`, `{order: {id, idea}}` | The phone | Shows and starts games on the player's computer. Also `publish: true` and `drop: true` |
 | `{computer: {id, able, take, games, gone}}` | The app | Says that it is awake and how games are going, and takes new ones |
+| `{chat: {id}}` | The phone | One game's chat. Also `ask: {id, kind, text}`, where the kind is `say`, `stop`, `resume` or `publish`, and `drop: askId` |
+| `{desk: {id, chats, chat, done, told}}` | The app | Brings what is new in the chats, and hears what the phone looks at and asks for |
 | The same with `replaces: gameId` | The app | Publishes a new version of your own game |
 
 The server trusts nothing from the app. It checks the code again and runs it only in players' browsers, in the sandbox. Such a game is public immediately, and one report hides it until review, like any other AI game. Each username can publish five new games and 20 updates an hour. If a game's frame opens another page, the feed closes it.

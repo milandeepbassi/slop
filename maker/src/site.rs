@@ -76,6 +76,12 @@ impl Site {
         self.call(&json!({ "computer": report }), Some(session))
     }
 
+    /// Brings what is new in the conversations, and hears what the phone wants. Slop answers when there is
+    /// something to do, or after 20 seconds.
+    pub fn desk(&self, news: &Value, session: &str) -> Result<Value, Fault> {
+        self.call(&json!({ "desk": news }), Some(session))
+    }
+
     /// Asks for a code that a player can allow on Slop, and the secret that fetches what comes of it.
     pub fn link(&self) -> Result<(String, String), Fault> {
         let said = self.call(&json!({ "link": true }), None)?;

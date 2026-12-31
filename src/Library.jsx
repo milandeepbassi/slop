@@ -377,7 +377,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
         </div>
       </div>}
       {mine && mode==='following' ? null : receiptMode ? <SubmissionList {...rest} move={move}/> : list.length ? <Tiles games={visible} move={play} {...{bests,toggle}}/> :
-        mine && mode==='created' && (creating.length || home.orders.length) ? null :
+        mine && mode==='created' && (creating.length || home.orders.length || home.chats.length) ? null :
         mine && mode==='created' && prompt ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Generate a game" onAction={prompt}/> :
         mine || saved ? <Empty icon={empty[0]} title={empty[1]} copy={empty[2]} action="Explore games" onAction={() => navigate('explore')}/> :
         <Empty icon={Search} title="No games found" copy="Try a different title or category." action="Show all games" onAction={() => filter('','')}/>}

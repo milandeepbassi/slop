@@ -113,7 +113,7 @@
       await says('@space_fox')
       ;(await until('Settings',()=>document.querySelector('.to-settings'))).click()
       for(const on of [false,true]) {
-        await press('Start games from your phone')
+        await press('Use Slop Maker from your phone')
         await until('the phone '+on,()=>state.phone===on)
       }
       // Only a release updates itself. test/update.sh tries that.

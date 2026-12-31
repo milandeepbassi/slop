@@ -62,6 +62,10 @@ impl Maker {
         lock(&self.phone).on
     }
 
+    pub(super) fn phone_id(&self) -> String {
+        lock(&self.phone).id.clone()
+    }
+
     /// Asks Slop for games for as long as the app runs.
     pub fn keep_phone(self: &Arc<Self>) {
         loop {

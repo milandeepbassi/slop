@@ -1,10 +1,11 @@
 import {profileStore} from './profiles.mjs'
 import {linkStore} from './links.mjs'
 import {orderStore} from './orders.mjs'
+import {chatStore} from './chats.mjs'
 import {ApiError,invalid,isGameId,isGeneratedId,text} from './validation.mjs'
 
 const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
-export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:40,draft:90,crash:20,computer:900}
+export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:40,draft:90,crash:20,computer:900,chat:6000}
 const who=p=>p?{username:p.username}:null
 
 // A profile session is independent of the anonymous visitor cookie. In
@@ -42,7 +43,7 @@ export function accountSession(db,headers,secure) {
     const key=await links.take(secret)
     return key===null ? {waiting:true} : profiles.open(key)
   }
-  return {route,current,requireProfile,link:links.create,allow,connect,orders:orderStore(db)}
+  return {route,current,requireProfile,link:links.create,allow,connect,orders:orderStore(db),chats:chatStore(db)}
 }
 
 export async function requestGame(context,studio,store,body,consume,browser) {
@@ -78,8 +79,17 @@ export async function requestGame(context,studio,store,body,consume,browser) {
   if(['orders','order','computer'].includes(step)) {
     if(others.length || (step==='orders' && input.orders!==true))throw invalid('Unexpected field.')
     await consume('computer')
-    const {orders}=context
-    return step==='orders' ? orders.look(profile.username) : step==='order' ? orders.order(profile.username,input.order) : orders.report(profile.username,input.computer)
+    const {orders,chats}=context,name=profile.username
+    if(step==='order')return orders.order(name,input.order)
+    if(step==='orders')return {...await orders.look(name),chats:await chats.list(name)}
+    if(input.computer?.off===true)await chats.forget(name,input.computer.id ?? '')
+    return orders.report(name,input.computer)
+  }
+  // The app's conversations, read and answered on a phone.
+  if(['chat','desk'].includes(step)) {
+    if(others.length)throw invalid('Unexpected field.')
+    await consume('chat')
+    return context.chats[step](profile.username,input[step])
   }
   // Slop Maker sends the code in parts, because hosts limit a request's size.
   if(Object.hasOwn(input,'made')) {

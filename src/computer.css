@@ -5,3 +5,38 @@
 .computer-game .spinner {width:16px;height:16px;margin:0;flex:none}
 .computer-game .text-link {display:inline-flex;align-items:center;gap:6px}
 .computer-game {grid-template-columns:minmax(0,1fr);text-align:left}
+.computer-chats {display:grid;margin:0 0 22px;padding:6px 0;border-radius:18px;background:#ffffff0a;border:1px solid #ffffff1c;max-width:560px}
+.computer-chats header {display:flex;align-items:center;gap:9px;padding:11px 16px 9px}
+.computer-chats header svg {color:var(--accent)}
+.computer-chats h2 {font-size:16px;letter-spacing:-.025em}
+.computer-chats header .subtle {margin-left:auto}
+.computer-chats>button {display:flex;align-items:center;gap:11px;min-height:48px;padding:0 13px 0 17px;text-align:left;font-size:15px;letter-spacing:-.015em}
+.computer-chats>button:not(.text-link) {border-top:1px solid #ffffff0f}
+.computer-chats>button span {flex:1;min-width:0}
+.computer-chats>button small {color:var(--muted);font-size:13px}
+.computer-chats>button svg {color:var(--muted)}
+.computer-chats>.text-link {justify-content:center;border-top:1px solid #ffffff0f}
+.chat-dot {flex:none;width:8px;height:8px;border-radius:50%;background:#ffffff3d}
+.chat-dot.working {background:var(--accent)}
+.chat-dot.problem {background:#ffa5ad}
+.computer-chat .chat-game .text-link {margin-left:auto;display:inline-flex;align-items:center;gap:6px;color:var(--accent)}
+.computer-chat .thread {padding:18px 22px;outline:none;font-size:15px;line-height:1.48;letter-spacing:-.011em}
+.computer-chat .thread>* {margin:0 0 14px}
+.computer-chat .thread p {overflow-wrap:anywhere;white-space:pre-wrap}
+.computer-chat .thread-state p {margin-top:12px;max-width:280px}
+.said-you {width:fit-content;max-width:88%;margin-left:auto!important}
+.said-you p {padding:10px 14px;border-radius:18px 18px 5px 18px;background:var(--raised)}
+.said-you.later p {background:none;border:1px dashed #ffffff33;color:var(--soft)}
+.said-you small {display:flex;align-items:center;justify-content:flex-end;gap:7px;margin-top:5px;color:var(--muted);font-size:12px}
+.said-you .text-link {font-size:12px;min-height:30px}
+.said-step {font-weight:640}
+.said-thought,.said-work,.said-note,.said-skipped {color:var(--muted);font-size:14px}
+.said-live {display:flex;align-items:center;gap:9px;color:var(--soft);font-size:14px}
+.said-live .spinner {width:16px;height:16px;margin:0;flex:none}
+.chat-next {display:flex;align-items:center;gap:12px;font-size:13px;line-height:1.45;color:var(--soft)}
+.chat-next span {flex:1}
+.chat-next button {min-height:40px;padding:0 16px;flex:none;font-size:14px}
+.computer-chat .compose-row textarea {max-height:130px}
+@media(max-width:760px) {
+  .computer-chat.sheet[open] {height:calc(var(--chat-height,100dvh) - 12px - env(safe-area-inset-top,0px));max-height:none;margin-bottom:var(--chat-bottom,0px)}
+}
