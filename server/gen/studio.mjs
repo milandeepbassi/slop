@@ -111,7 +111,8 @@ export function budgetConfig(env) {
   // A host that still sets the older monthly amount gets a quarter of it each
   // week, and never more than the default.
   const weeklyMicros=weekly ? micros(weekly) : monthly ? Math.min(60_000_000,Math.floor(micros(monthly)/4)) : 60_000_000
-  return {weeklyMicros,cooldownMs:+seconds*1000}
+  // Only the week is enforced. A host may still read back the monthly amount it set.
+  return {weeklyMicros,monthlyMicros:micros(monthly || '250'),cooldownMs:+seconds*1000}
 }
 
 // Scheduled designs and authenticated requests share one budget table,
