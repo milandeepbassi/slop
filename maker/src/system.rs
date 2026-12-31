@@ -50,6 +50,40 @@ pub fn open(page: &str) {
     }
 }
 
+/// While this is held, a computer that is left alone does not go to sleep and a Mac does not slow the app
+/// down. The screen may still turn off. It belongs to the thread that made it.
+pub struct Awake {
+    #[cfg(target_os = "macos")]
+    activity: objc2::rc::Retained<objc2::runtime::ProtocolObject<dyn objc2_foundation::NSObjectProtocol>>,
+}
+
+impl Awake {
+    #[cfg(target_os = "macos")]
+    pub fn new() -> Self {
+        use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
+        let why = NSString::from_str("Making a game");
+        Self { activity: NSProcessInfo::processInfo().beginActivityWithOptions_reason(NSActivityOptions::UserInitiated, &why) }
+    }
+    #[cfg(not(target_os = "macos"))]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        #[cfg(windows)]
+        windows::stay_awake(true);
+        Self {}
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        #[cfg(target_os = "macos")]
+        unsafe {
+            objc2_foundation::NSProcessInfo::processInfo().endActivity(&self.activity)
+        };
+        #[cfg(windows)]
+        windows::stay_awake(false);
+    }
+}
+
 #[cfg(windows)]
 pub use windows::{is_first, name_app, open, own_icon, quietly, registry_path};
 
@@ -66,6 +100,7 @@ pub mod windows {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, LocalFree, WAIT_OBJECT_0},
         Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData},
+        System::Power::{ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState},
         System::Threading::{CREATE_NO_WINDOW, CreateEventW, INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, SetEvent, WaitForSingleObject},
         UI::{
             Shell::{ExtractIconExW, SetCurrentProcessExplicitAppUserModelID, ShellExecuteW},
@@ -95,6 +130,10 @@ pub mod windows {
             LocalFree(to.pbData.cast());
             Ok(result)
         }
+    }
+
+    pub fn stay_awake(on: bool) {
+        unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
     }
 
     pub fn quietly(command: &mut Command) -> &mut Command {

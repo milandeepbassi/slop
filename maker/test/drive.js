@@ -13,7 +13,7 @@
       await wait(100)
     }
   }
-  const button=(name,scope=document)=>[...scope.querySelectorAll('button')].find(b=>b.textContent===name && !b.disabled)
+  const button=(name,scope=document)=>[...scope.querySelectorAll('button')].find(b=>(b.textContent===name || b.getAttribute('aria-label')===name) && !b.disabled)
   const press=async(name,scope)=>(await until('the button '+name,()=>button(name,scope?.()))).click()
   const box=()=>$('dialog').open ? $('dialog') : {querySelectorAll:()=>[]}
   const type=(field,text)=>{field.value=text;field.dispatchEvent(new Event('input'))}
@@ -35,8 +35,19 @@
       await press('Make it')
       type(await until('the wish',()=>$('wish')),'Give it a gold table')
       await press('Send')
-      await says('Your game is ready to play.',200)
-      if(!document.body.innerText.includes('The code had a mistake. Fixing it.'))throw Error('No fix')
+      // It waits its turn, and can be taken back until then.
+      await says('Up next')
+      await press('Remove')
+      await until('an empty queue',()=>!document.querySelector('.queued'))
+      type($('wish'),'Give it a gold table')
+      await press('Send')
+      await says('1-hour limit')
+      await says('Your game is ready to play.',420)
+      await says('The table is gold now.')
+      const work=await until('the folded work',()=>[...document.querySelectorAll('summary')].find(s=>s.textContent.startsWith('Worked for')))
+      work.click()
+      await says('Wrote it, with a mistake in the code')
+      await says('Looking at the table')
       await until('the game itself',()=>document.querySelector('.phone iframe') && heard.includes('slop:ready'))
       await wait(plan.pause)
       await press('Publish')
@@ -53,7 +64,7 @@
       ;(await until('the game in the list',()=>document.querySelector('#games button'))).click()
       type(await until('the wish',()=>$('wish')),'Something small')
       await press('Send')
-      await until('a finished change',()=>button('Publish update'),90)
+      await until('a finished change',()=>button('Publish update'),240)
       await publish('Publish update')
     }
   } catch(why) {error=why.message+'\n'+document.body.innerText.slice(-1500)}

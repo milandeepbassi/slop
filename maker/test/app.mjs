@@ -32,7 +32,7 @@ async function drive(plan) {
   await writeFile(script,'const plan='+JSON.stringify(plan)+'\n'+await readFile(join(here,'drive.js'),'utf8'))
   const app=spawn(program,[],{stdio:'inherit',env:{...process.env,SLOP_MAKER_DATA:join(folder,'data'),SLOP_MAKER_SITE:origin,SLOP_MAKER_CODEX:join(here,'fake-codex.mjs'),
     SLOP_MAKER_DRIVE:script,SLOP_MAKER_DRIVEN:driven,FAKE_CODEX_LOG:log,FAKE_CODEX_SIGNED_OUT:'0',FAKE_CODEX_DELAY:'300'}})
-  const timer=setTimeout(()=>app.kill(),240_000)
+  const timer=setTimeout(()=>app.kill(),500_000)
   if(shots)for(const [n,at] of [2000,8000,16000,24000].entries())setTimeout(()=>screen(join(shots,(plan.first ? 'first' : 'second')+'-'+n+'.png')),at).unref()
   const code=await new Promise((done,failed)=>app.on('exit',done).on('error',failed))
   clearTimeout(timer)

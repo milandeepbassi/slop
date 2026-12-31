@@ -78,6 +78,8 @@ impl Window for Desk {
                 Err(_) => thread::sleep(LOOK),
             }
         };
+        #[cfg(feature = "drive")]
+        let began = Instant::now();
         let (token, (to, said)) = (hex(&random::<16>()), mpsc::channel());
         lock(&self.0.jobs).insert(token.clone(), Job { recipe: recipe.to_string(), to });
         self.0.send(Ui::Test(token.clone()));
@@ -102,6 +104,8 @@ impl Window for Desk {
             let shots = if score > 0 { wait(Duration::from_secs(40))?.map(|s| save_shots(folder, &s["shots"])).unwrap_or_default() } else { vec![] };
             Ok(Tested { score, report: result["report"].as_str().unwrap_or("").chars().take(1000).collect(), shots })
         });
+        #[cfg(feature = "drive")]
+        eprintln!("[test] after {:.1} s: {result:?}", began.elapsed().as_secs_f32());
         lock(&self.0.jobs).remove(&token);
         self.0.send(Ui::Tested(token));
         result
@@ -170,6 +174,8 @@ impl Pane {
                 thread::spawn(move || responder.respond(answer(&request)));
             })
             // Nothing but the app's own pages is ever shown.
+            // A Mac would slow down or stop the page of a window that is hidden.
+            .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)
             .with_navigation_handler(move |url| url.starts_with(&own))
             .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
             .with_download_started_handler(|_, _| false)
@@ -241,9 +247,10 @@ pub fn run() -> ! {
     #[cfg(windows)]
     system::own_icon(tao::platform::windows::WindowExtWindows::hwnd(&main.frame));
 
-    let (checking, updating) = (maker.clone(), maker.clone());
+    let (checking, updating, going) = (maker.clone(), maker.clone(), maker.clone());
     thread::spawn(move || checking.check_codex());
     thread::spawn(move || updating.keep_updated());
+    thread::spawn(move || going.keep_going());
     #[cfg(feature = "drive")]
     if let Some(script) = std::env::var_os("SLOP_MAKER_DRIVE") {
         let _ = main.view.evaluate_script(&std::fs::read_to_string(script).expect("a script"));

@@ -13,11 +13,13 @@ use std::{
 pub struct Fault {
     pub code: String,
     pub message: String,
+    /// When it is over, in milliseconds, if that is known.
+    pub until: Option<i64>,
 }
 
 impl Fault {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.into(), message: message.into() }
+        Self { code: code.into(), message: message.into(), until: None }
     }
     pub fn stopped() -> Self {
         Self::new("STOPPED", "Stopped.")

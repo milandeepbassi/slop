@@ -1,6 +1,6 @@
 //! What the window can do: make games, change them, and publish them.
 use crate::{
-    codex::Codex,
+    codex::{Codex, Limit},
     games::{Game, Games, Held},
     making::{self, Kit, Note, Question, Tested},
     site::Site,
@@ -33,6 +33,7 @@ struct Ai {
     /// "checking", "missing", "downloading", "signed-out", "ready" or "failed".
     state: &'static str,
     plan: Option<String>,
+    limits: Vec<Limit>,
     problem: Option<String>,
     codex: Option<Arc<Codex>>,
 }
@@ -70,15 +71,17 @@ fn words(value: &Value, most: usize) -> Result<String, Fault> {
 }
 
 fn brief(game: &Game) -> Value {
-    json!({ "id": game.id, "title": game.title(), "state": game.state, "published": game.published.is_some(), "created": game.created })
+    json!({ "id": game.id, "title": game.title(), "state": game.state, "problem": game.problem.is_some(), "created": game.created,
+        "changed": game.log.last().map_or(game.created, |l| l.at) })
 }
 
 fn view(game: &Game) -> Value {
     let (last, out) = (game.latest(), game.published.as_ref());
     let mut seen = brief(game);
     let more = json!({
-        "idea": game.idea, "size": game.size, "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(200)..],
-        "requests": game.requests, "problem": game.problem, "versions": game.versions.len(), "recipe": last.map(|v| &v.recipe),
+        "idea": game.idea, "size": game.size, "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
+        "requests": game.requests, "problem": game.problem, "unfinished": game.unfinished(), "waits": game.waits,
+        "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| &v.recipe),
         "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url),
     });
     if let (Value::Object(seen), Value::Object(more)) = (&mut seen, more) {
@@ -97,7 +100,10 @@ struct Work {
 
 impl Kit for Work {
     fn ask(&self, question: &Question, stop: &Stop) -> Result<Value, Fault> {
-        self.codex.ask(question, &|note| self.note(note), stop)
+        let answer = self.codex.ask(question, &|note| self.note(note), stop);
+        let maker = self.maker.clone();
+        thread::spawn(move || maker.look_at_limits());
+        answer
     }
     fn play(&self, recipe: &Value, stop: &Stop) -> Result<Tested, Fault> {
         self.maker.window.play(recipe, &self.maker.games.folder(&self.id)?.join("shots"), stop)
@@ -108,6 +114,8 @@ impl Kit for Work {
     fn note(&self, note: Note) {
         let mut progress = json!({ "id": self.id });
         match note {
+            // It stays in the game's log, so a person can read later how it went.
+            Note::Thought(text) => return drop(self.change(&mut |g| g.say("thought", text.clone()))),
             Note::Thinking => progress["thinking"] = true.into(),
             Note::Written(count) => progress["written"] = count.into(),
             Note::Testing => progress["testing"] = true.into(),
@@ -137,7 +145,8 @@ impl Maker {
         games.sort_by_key(|g| std::cmp::Reverse(g["created"].as_i64()));
         let ai = lock(&self.ai).clone();
         json!({
-            "games": games, "username": lock(&self.person).username, "codex": { "state": ai.state, "plan": ai.plan, "problem": ai.problem },
+            "games": games, "username": lock(&self.person).username, "codex": { "state": ai.state, "plan": ai.plan, "problem": ai.problem,
+                "limits": ai.limits.iter().map(|l| json!({ "minutes": l.minutes, "used": l.used, "resets": l.resets })).collect::<Vec<_>>() },
             "update": lock(&self.updater.ready).as_ref().map(|u| &u.version),
         })
     }
@@ -173,9 +182,33 @@ impl Maker {
             codex
         };
         match codex.account() {
-            Ok(Some(account)) => self.set_ai("ready", account.plan, None),
+            Ok(Some(account)) => {
+                self.set_ai("ready", account.plan, None);
+                self.look_at_limits();
+            }
             Ok(None) => self.set_ai("signed-out", None, None),
             Err(why) => self.set_ai("failed", None, Some(why.message)),
+        }
+    }
+
+    fn look_at_limits(&self) {
+        let Some(codex) = lock(&self.ai).codex.clone() else { return };
+        let limits = codex.limits();
+        if !limits.is_empty() && std::mem::replace(&mut lock(&self.ai).limits, limits.clone()) != limits {
+            self.tell_state();
+        }
+    }
+
+    /// Goes on with games that wait for the plan's limit to reset, for as long as the app runs.
+    pub fn keep_going(self: &Arc<Self>) {
+        loop {
+            thread::sleep(Duration::from_secs(20));
+            let games: Vec<Held> = lock(&self.all).values().cloned().collect();
+            // A minute's grace, as clocks differ.
+            let due = |g: &Game| g.state == "paused" && g.waits && g.problem.as_ref().and_then(|p| p.until).is_some_and(|t| now_millis() > t + 60_000);
+            for game in games.iter().filter(|g| due(&lock(g))) {
+                let _ = self.start(game);
+            }
         }
     }
 
@@ -221,6 +254,7 @@ impl Maker {
         }
         let work = Work { maker: self.clone(), codex, game: game.clone(), id };
         thread::spawn(move || {
+            let _awake = system::Awake::new();
             loop {
                 if let Err(why) = making::build(&work.game, &work, &stop) {
                     eprintln!("[maker] {}", why.message);
@@ -256,22 +290,43 @@ impl Maker {
     fn ask(self: &Arc<Self>, id: &Value, wish: &Value) -> Result<Value, Fault> {
         let (game, wish) = (self.find(id)?, words(wish, 1000)?);
         // It joins the queue. A game that is being made picks it up after this step.
-        self.change(&game, |g| {
-            g.say("you", wish.clone());
-            g.requests.push(wish);
-        })?;
+        self.change(&game, |g| g.requests.push(wish))?;
         self.start(&game)?;
         Ok(view(&lock(&game)))
     }
 
-    fn back(&self, id: &Value) -> Result<Value, Fault> {
+    /// Takes back a request that has not been started. False when it has been.
+    fn unask(&self, id: &Value, place: &Value, wish: &Value) -> Result<Value, Fault> {
+        let place = place.as_u64().unwrap_or(u64::MAX) as usize;
+        let taken = self.change(&self.find(id)?, |g| {
+            let there = g.requests.get(place).is_some_and(|r| Some(r.as_str()) == wish.as_str());
+            if there {
+                g.requests.remove(place);
+            }
+            there
+        })?;
+        Ok(taken.into())
+    }
+
+    fn stop(&self, id: &Value) -> Result<(), Fault> {
+        let game = self.find(id)?;
+        if let Some(stop) = lock(&self.running).get(id.as_str().unwrap_or("")).cloned() {
+            // Someone who stops a request no longer wants it. The plan's own steps can go on later.
+            lock(&game).now = None;
+            stop.now();
+        }
+        Ok(())
+    }
+
+    fn back(&self, id: &Value, at: &Value) -> Result<Value, Fault> {
         let game = self.find(id)?;
         if lock(&self.running).contains_key(id.as_str().unwrap_or("")) {
             return Err(fault("Stop the game first."));
         }
         self.change(&game, |g| {
-            g.go_back();
-            g.say("back", "Went back one version.");
+            if g.go_back(at.as_i64().unwrap_or(0)) {
+                g.say("back", "Went back to an earlier version.");
+            }
         })?;
         Ok(view(&lock(&game)))
     }
@@ -399,13 +454,10 @@ impl Maker {
             "create" => self.create(arg(0), arg(1)),
             "ask" => self.ask(arg(0), arg(1)),
             "resume" => self.start(&self.find(arg(0))?).map(done),
-            "stop" => {
-                if let Some(stop) = lock(&self.running).get(arg(0).as_str().unwrap_or("")) {
-                    stop.now();
-                }
-                Ok(Value::Null)
-            }
-            "back" => self.back(arg(0)),
+            "stop" => self.stop(arg(0)).map(done),
+            "unask" => self.unask(arg(0), arg(1), arg(2)),
+            "wait" => self.change(&self.find(arg(0))?, |g| g.waits = args.get(1) == Some(&Value::Bool(true))).map(done),
+            "back" => self.back(arg(0), arg(1)),
             "remove" => self.remove(arg(0)).map(done),
             "publish" => self.publish(arg(0)),
             "connect" => self.connect(arg(0)),

@@ -36,9 +36,31 @@ fn failure(error: &Value) -> Fault {
     Fault::new(known.0, known.1)
 }
 
+/// How much of the person's plan is used, for one stretch of time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Limit {
+    pub minutes: i64,
+    pub used: i64,
+    /// In milliseconds.
+    pub resets: Option<i64>,
+}
+
+fn limits_in(said: &Value) -> Vec<Limit> {
+    let read = |w: &Value| Some(Limit { minutes: w["windowDurationMins"].as_i64()?, used: w["usedPercent"].as_f64()?.round() as i64, resets: w["resetsAt"].as_i64().map(|s| s * 1000) });
+    ["primary", "secondary"].iter().filter_map(|name| read(&said["rateLimits"][name])).collect()
+}
+
+/// The heading of a thought, once it is complete. Codex writes it first, between two pairs of stars.
+fn heading(thought: &str) -> Option<&str> {
+    let (heading, _) = thought.trim_start().strip_prefix("**")?.split_once("**")?;
+    Some(first(heading.trim(), 120)).filter(|h| !h.is_empty())
+}
+
 /// What a conversation hears.
 enum Heard {
     Note(Note),
+    /// A piece of a thought, and which one.
+    Thinking(String, String),
     Text(String),
     Done(Result<(), Fault>),
 }
@@ -114,6 +136,7 @@ impl Line {
         let item = &params["item"];
         let heard = match method {
             "item/agentMessage/delta" => Heard::Note(Note::Written(params["delta"].as_str().map_or(0, |d| d.chars().count()))),
+            "item/reasoning/summaryTextDelta" => Heard::Thinking(format!("{}/{}", params["itemId"], params["summaryIndex"]), params["delta"].as_str().unwrap_or("").into()),
             "item/started" if item["type"] == "reasoning" => Heard::Note(Note::Thinking),
             "item/completed" if item["type"] == "agentMessage" => Heard::Text(item["text"].as_str().unwrap_or("").into()),
             "turn/completed" => Heard::Done(match params["turn"]["status"].as_str() {
@@ -228,6 +251,12 @@ impl Codex {
         Ok((said["requiresOpenaiAuth"] != true).then_some(Account { plan: None }))
     }
 
+    /// How much of the plan is used. Empty when Codex doesn't say.
+    pub fn limits(&self) -> Vec<Limit> {
+        let said = self.line().and_then(|line| line.request("account/rateLimits/read", Value::Null, 30));
+        said.map(|s| limits_in(&s)).unwrap_or_default()
+    }
+
     /// Gives the page to sign in on, and what says when that is done.
     pub fn sign_in(&self) -> Result<(String, Receiver<Result<(), Fault>>), Fault> {
         let line = self.line()?;
@@ -252,14 +281,21 @@ impl Codex {
         lock(&line.waiting).conversations.insert(id.clone(), to);
         let answer = self.answer(&line, &id, question, note, stop, &heard);
         lock(&line.waiting).conversations.remove(&id);
-        answer
+        answer.map_err(|mut why| {
+            if why.code == "LIMIT" {
+                why.until = self.limits().iter().filter(|l| l.used >= 100).filter_map(|l| l.resets).max();
+            }
+            why
+        })
     }
 
     fn answer(&self, line: &Line, id: &str, question: &Question, note: &dyn Fn(Note), stop: &Stop, heard: &Receiver<Heard>) -> Result<Value, Fault> {
         let mut input = vec![json!({ "type": "text", "text": question.text })];
         input.extend(question.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
-        let started = line.request("turn/start", json!({ "threadId": id, "effort": question.effort, "outputSchema": question.schema, "input": input }), 60)?;
+        let started = line.request("turn/start", json!({ "threadId": id, "effort": question.effort, "summary": "auto", "outputSchema": question.schema, "input": input }), 60)?;
         let (mut text, mut written, mut told) = (String::new(), 0, Instant::now() - Duration::from_secs(1));
+        // The thought it is having, until its heading is known.
+        let (mut thought, mut part) = (String::new(), String::new());
         loop {
             if let Err(stopped) = stop.check() {
                 let _ = line.request("turn/interrupt", json!({ "threadId": id, "turnId": started["turn"]["id"] }), 5);
@@ -274,6 +310,18 @@ impl Codex {
                     }
                 }
                 Ok(Heard::Note(other)) => note(other),
+                Ok(Heard::Thinking(which, more)) => {
+                    if which != part {
+                        (part, thought) = (which, String::new());
+                    }
+                    let known = heading(&thought).is_some();
+                    if !known {
+                        thought += &more;
+                        if let Some(heading) = heading(&thought) {
+                            note(Note::Thought(heading.into()));
+                        }
+                    }
+                }
                 Ok(Heard::Text(said)) => text = said,
                 Ok(Heard::Done(how)) => {
                     how?;

@@ -2,7 +2,7 @@
 //! (`test/fake-codex.mjs`, which needs Node.js).
 use serde_json::{Value, json};
 use slop_maker::{
-    codex::{Account, Codex},
+    codex::{Account, Codex, Limit},
     games::{Game, Games, Held},
     making::{Kit, Note, Question, Tested, build},
     tools::Tool,
@@ -80,6 +80,11 @@ fn a_big_game_is_planned_built_in_steps_and_polished_and_a_bad_step_is_thrown_aw
     assert!(code.contains("#07041a") && code.contains("#ffe2b0") && !code.contains("nowhere") && !code.contains("sparkle"));
     assert!(last.recipe["code"].as_str().unwrap().contains("$slopTick"), "what is played has its loops held");
     assert_eq!(game.log.iter().filter(|l| l.kind == "skipped").count(), 1);
+    // Each version comes with a few words for the person, which are not part of the game.
+    let said: Vec<_> = game.log.iter().filter(|l| l.kind == "said" && l.version.is_some()).map(|l| (l.text.as_str(), l.version.unwrap())).collect();
+    assert_eq!(said[0], ("Draw three cards and read them.", game.versions[0].at));
+    assert_eq!(said.len(), game.versions.len());
+    assert!(last.source.get("said").is_none() && last.recipe.get("said").is_none());
     let asked = bench.asked.lock().unwrap();
     // Later steps see the pictures of the version they start from.
     assert_eq!(asked.last().unwrap().images, [std::path::PathBuf::from("a.jpg")]);
@@ -96,7 +101,7 @@ fn a_request_goes_before_the_rest_of_the_plan_and_a_finished_game_takes_more() {
     bench.wish("something small");
     let mut game = bench.build();
     assert_eq!((game.versions.len(), game.requests.len()), (before + 1, 0));
-    game.go_back();
+    assert!(game.go_back(game.versions[before - 1].at));
     assert_eq!(game.versions.len(), before);
 }
 
@@ -110,6 +115,9 @@ fn a_limit_pauses_the_game_and_continuing_picks_up_where_it_stopped() {
     bench.game = Arc::new(Mutex::new(bench.games.all().remove(0)));
     let game = bench.build();
     assert_eq!((game.state.as_str(), &names(&game)[..2]), ("ready", &["First version", "A darker sky"][..]));
+    // The step it was on carries on, and does not start a second time in the conversation.
+    assert_eq!(game.log.iter().filter(|l| l.kind == "step" && l.text == "A darker sky").count(), 1);
+    assert_eq!(game.log.iter().filter(|l| l.kind == "again").count(), 1);
 }
 
 #[test]
@@ -139,6 +147,12 @@ fn codex_answers_with_json_and_says_who_is_signed_in() {
     assert_eq!(done.recv().unwrap(), Ok(()));
     let question = Question { schema: json!({ "properties": { "steps": {} } }), effort: "low", ..Default::default() };
     assert_eq!(codex.ask(&question, &|_| {}, &Stop::default()).unwrap()["title"], "Velvet Tarot");
+    let thoughts = Mutex::new(vec![]);
+    codex.ask(&question, &|note| if let Note::Thought(text) = note { thoughts.lock().unwrap().push(text) }, &Stop::default()).unwrap();
+    assert_eq!(*thoughts.lock().unwrap(), ["Looking at the table"]);
+    assert_eq!(codex.limits(), [Limit { minutes: 60, used: 42, resets: Some(4_102_444_800_000) }]);
+    let why = codex.ask(&Question { text: "over the limit".into(), ..question.clone() }, &|_| {}, &Stop::default()).unwrap_err();
+    assert_eq!((why.code.as_str(), why.until), ("LIMIT", Some(4_102_444_800_000)));
     let stop = Stop::default();
     let stopper = stop.clone();
     assert_eq!(codex.ask(&question, &|note| if matches!(note, Note::Written(_)) { stopper.now() }, &stop).unwrap_err().code, "STOPPED");

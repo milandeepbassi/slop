@@ -44,12 +44,18 @@ pub struct Line {
     pub text: String,
     #[serde(default)]
     pub at: i64,
+    /// The version this work ended in, by when it was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Problem {
     pub code: String,
     pub message: String,
+    /// When a plan's limit resets, in milliseconds.
+    #[serde(default)]
+    pub until: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -83,8 +89,12 @@ pub struct Game {
     /// How many of the plan's steps are done.
     pub step: usize,
     pub polished: usize,
-    /// What the person asked for and has not got yet.
+    /// What the person asked for that has not been started.
     pub requests: Vec<String>,
+    /// The request that is being worked on.
+    pub now: Option<String>,
+    /// Go on without being asked once the plan's limit resets.
+    pub waits: bool,
     pub versions: Vec<Version>,
     pub log: Vec<Line>,
     /// "waiting", "working", "ready" or "paused".
@@ -106,12 +116,21 @@ impl Game {
         made.or(self.plan.as_ref().map(|p| p.title.as_str())).unwrap_or_else(|| first(&self.idea, 40))
     }
     pub fn say(&mut self, kind: &str, text: impl Into<String>) {
-        self.log.push(Line { kind: kind.into(), text: text.into(), at: now_millis() });
+        self.log.push(Line { kind: kind.into(), text: text.into(), at: now_millis(), version: None });
     }
-    pub fn go_back(&mut self) {
-        if self.versions.len() > 1 {
-            self.versions.pop();
-        }
+    /// Makes an earlier version the latest again.
+    pub fn go_back(&mut self, at: i64) -> bool {
+        let Some(place) = self.versions.iter().position(|v| v.at == at) else { return false };
+        self.versions.truncate(place + 1);
+        true
+    }
+    pub fn rounds(&self) -> usize {
+        if self.size == "big" { 2 } else { 1 }
+    }
+    /// Whether there is still something to do.
+    pub fn unfinished(&self) -> bool {
+        let steps = self.plan.as_ref().map_or(0, |p| p.steps.len());
+        self.versions.is_empty() || self.now.is_some() || !self.requests.is_empty() || self.step < steps || self.polished < self.rounds()
     }
 }
 

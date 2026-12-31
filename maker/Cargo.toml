@@ -36,6 +36,8 @@ tao = "0.38"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.17", default-features = false }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo", "NSString", "NSObject"] }
 
 # The app is not made for Linux, but it is tested there too.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -44,7 +46,7 @@ wry = { version = "0.58", features = ["linux-body"] }
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 windows-sys = { version = "0.60", features = [
-  "Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Threading",
+  "Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Power", "Win32_System_Threading",
   "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
 ] }
 
