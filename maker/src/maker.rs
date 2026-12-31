@@ -54,6 +54,12 @@ struct Person {
     session: Option<String>,
 }
 
+/// A code that is on screen, waiting for someone to allow it on Slop.
+struct Linking {
+    page: String,
+    secret: String,
+}
+
 pub struct Maker {
     data: PathBuf,
     games: Games,
@@ -68,6 +74,7 @@ pub struct Maker {
     site: Site,
     window: Box<dyn Window>,
     pub updater: Updater,
+    linking: Mutex<Option<Linking>>,
     downloading: Stop,
     /// What new games start with.
     pick: Mutex<Pick>,
@@ -187,7 +194,7 @@ impl Maker {
         let _ = std::fs::create_dir_all(data.join("work"));
         Arc::new(Self {
             games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }), phone: Mutex::new(phone::Phone::read(&data)), asking: Mutex::default(),
-            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), downloading: Stop::default(), pick: Mutex::new(pick), voice: Mutex::default(), data,
+            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), linking: Mutex::default(), downloading: Stop::default(), pick: Mutex::new(pick), voice: Mutex::default(), data,
         })
     }
 
@@ -202,7 +209,6 @@ impl Maker {
             "games": games, "username": lock(&self.person).username, "phone": self.phone_on(), "chatgpt": mind(Who::ChatGpt), "claude": mind(Who::Claude),
             "update": lock(&self.updater.ready).as_ref().map(|u| &u.version), "version": crate::update::VERSION,
             // What a release is made with. Without it, the app may be tried without an account.
-            "trial": option_env!("SLOP_MAKER_BUILD").is_none(),
             "pick": *lock(&self.pick), "voice": match *lock(&self.voice) { Some(_) => "downloading", None if voice::model(&self.data.join("voice")).is_some() => "ready", None => "missing" },
         })
     }
@@ -601,8 +607,22 @@ impl Maker {
         Ok(view(&lock(&game)))
     }
 
-    fn connect(&self, code: &Value) -> Result<Value, Fault> {
-        let (username, session) = self.site.connect(code.as_str().unwrap_or(""))?;
+    /// A new code to show, and the same as a QR code that opens Slop.
+    fn link(&self) -> Result<Value, Fault> {
+        let (code, secret) = self.site.link()?;
+        let page = format!("{}/#slop-maker={}", self.site.origin, code.replace('-', ""));
+        let drawn = qrcodegen::QrCode::encode_text(&page, qrcodegen::QrCodeEcc::Medium).map_err(|_| fault("The code can’t be shown."))?;
+        let dark = (0..drawn.size()).flat_map(|y| (0..drawn.size()).map(move |x| (x, y))).filter(|(x, y)| drawn.get_module(*x, *y));
+        let path: String = dark.map(|(x, y)| format!("M{x} {y}h1v1h-1z")).collect();
+        *lock(&self.linking) = Some(Linking { page, secret });
+        Ok(json!({ "code": code, "size": drawn.size(), "path": path }))
+    }
+
+    /// Whether someone has allowed the code by now. The page asks this while it shows one.
+    fn linked(&self) -> Result<Value, Fault> {
+        let Some(secret) = lock(&self.linking).as_ref().map(|l| l.secret.clone()) else { return Ok(Value::Null) };
+        let Some((username, session)) = self.site.connect(&secret)? else { return Ok(Value::Null) };
+        *lock(&self.linking) = None;
         system::keep_secret(&self.data.join("slop-session"), &session)?;
         *lock(&self.person) = Person { username: Some(username.clone()), session: Some(session) };
         self.keep_settings()?;
@@ -654,8 +674,11 @@ impl Maker {
     fn open_link(&self, kind: &Value, id: &Value) -> Result<(), Fault> {
         match kind.as_str() {
             Some("claude") => system::open("https://code.claude.com/docs/en/setup"),
-            // Slop shows the code there.
-            Some("site") => system::open(&format!("{}/#slop-maker", self.site.origin)),
+            // The same page that the QR code opens.
+            Some("site") => {
+                let page = lock(&self.linking).as_ref().map(|l| l.page.clone());
+                system::open(&page.ok_or_else(|| fault("Get a new code first."))?);
+            }
             Some("game") => {
                 let game = self.find(id)?;
                 let page = lock(&game).published.as_ref().map(|p| p.id.clone()).filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
@@ -693,7 +716,8 @@ impl Maker {
             "remove" => self.remove(arg(0)).map(done),
             "publish" => self.publish(arg(0), arg(1)),
             "screens" => self.screens(arg(0), arg(1)),
-            "connect" => self.connect(arg(0)),
+            "link" => self.link(),
+            "linked" => self.linked(),
             "disconnect" => {
                 self.leave_phone();
                 self.disconnect().map(done)

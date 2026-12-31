@@ -42,8 +42,17 @@ pub fn read_secret(file: &Path) -> Option<String> {
     String::from_utf8(data).ok()
 }
 
-#[cfg(not(windows))]
+/// Opens a web page in the person's browser. A test only notes which.
 pub fn open(page: &str) {
+    #[cfg(feature = "drive")]
+    if let Some(file) = std::env::var_os("SLOP_MAKER_OPENED") {
+        return std::fs::write(file, page).expect("a file");
+    }
+    show(page);
+}
+
+#[cfg(not(windows))]
+fn show(page: &str) {
     let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
     if let Ok(mut child) = std::process::Command::new(opener).arg(page).spawn() {
         std::thread::spawn(move || child.wait());
@@ -85,7 +94,9 @@ impl Drop for Awake {
 }
 
 #[cfg(windows)]
-pub use windows::{is_first, name_app, open, own_icon, quietly, registry_path};
+pub use windows::{is_first, name_app, own_icon, quietly, registry_path};
+#[cfg(windows)]
+use windows::show;
 
 #[cfg(windows)]
 pub mod windows {
@@ -154,7 +165,7 @@ pub mod windows {
     }
 
     /// Opens a web page the way double-clicking it does.
-    pub fn open(page: &str) {
+    pub fn show(page: &str) {
         unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(page).as_ptr(), null(), null(), SW_SHOWNORMAL) };
     }
 

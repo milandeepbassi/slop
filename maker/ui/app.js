@@ -206,11 +206,23 @@ function stage() {
 
 // "games" or "settings". Setting up comes before either.
 let place='games',settingUp=false
+// Starting Codex and Claude Code takes a moment when the app opens. Someone who has set the app up waits for the
+// AI they use, but not for long. Anyone else sees the setup page at once, which says what has been found so far.
+let opening=true
+setTimeout(()=>{if(opening) {opening=false;show()}},12_000)
+function stillOpening() {
+  const {username,pick}=state,looking=who=>state[who].state==='checking'
+  opening&&=Boolean(username) && (pick.lead ? looking(pick.lead) || !works(pick.lead) && looking(others[pick.lead]) : !set() && Object.keys(names).some(looking))
+  return opening
+}
 function show() {
   if(!state)return
-  // Both are looked at when the app opens, which takes a moment.
-  const looking=['chatgpt','claude'].some(who=>state[who].state==='checking'),ready=set()
-  if(!ready && !current && place==='games' && !looking)settingUp=true
+  if(stillOpening()) {
+    document.body.classList.add('first')
+    if(!main.querySelector('.opening'))main.replaceChildren(el('div',{class:'opening',role:'status'},slopMark(),el('p',{class:'muted'},'Getting Slop Maker ready…')))
+    return
+  }
+  if(!set() && !current && place==='games' && !Object.keys(names).some(who=>state.username && state[who].state==='checking'))settingUp=true
   const setsUp=settingUp && !current && place==='games'
   document.body.classList.toggle('first',setsUp && !state.games.length)
   side()
@@ -224,7 +236,6 @@ function show() {
     writing=null
   }
   else if(game) {drawGame();writing=page.box}
-  else if(!ready && looking) {main.replaceChildren(el('p',{class:'muted looking'},'Looking for ChatGPT and Claude…'));writing=null}
   else {
     const shown=startPage()
     if(shown.parentNode!==main) {main.replaceChildren(shown);start.box.text.focus()}
