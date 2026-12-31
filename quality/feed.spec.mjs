@@ -51,6 +51,7 @@ test('a game reacting on pointer down counts the tap and hold but ignores a swip
   await drag(page,x,y,0,-box.height*.35)
   await current(page,'stack')
   await page.waitForTimeout(360)
+  await settled(page)
   expect(await page.evaluate(()=>window.playSignals)).toBe(0)
   const next=page.frames().find(f=>f.url().includes('/games/stack'))
   await next.evaluate(()=>addEventListener('pointerdown',()=>window.SlopFeed.play(),{capture:true}))
