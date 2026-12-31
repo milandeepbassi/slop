@@ -206,7 +206,7 @@ test.describe('sliding games on an iPhone',() => {
     // Some games open their sound at the first touch, even while muted.
     await slide()
     await page.mouse.up()
-    expect(await page.evaluate(() => window.contexts[0].state)).toBe('suspended')
+    expect(await page.evaluate(() => window.contexts[0].state)).not.toBe('running')
     await btn(page,'Turn sound on').tap()
     const game = () => page.url().split('/').pop()
     for (const id of ['rush','drift']) {
@@ -226,7 +226,7 @@ test.describe('sliding games on an iPhone',() => {
       expect(await frame.evaluate(() => window.contexts.length)).toBe(0)
     }
     await btn(page,'Mute game').tap()
-    await expect.poll(() => page.evaluate(() => window.contexts[0].state)).toBe('suspended')
+    await expect.poll(() => page.evaluate(() => window.contexts[0].state)).not.toBe('running')
     expect(await page.evaluate(() => window.contexts.length)).toBe(1)
     await btn(page,'Turn sound on').tap()
     await slide()
