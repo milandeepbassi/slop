@@ -15,7 +15,9 @@ const gameId = /^ai-[a-f0-9]{24}$/
 // Kept for the operator, because a rejected game has no page. The player's
 // words are left out.
 const claimedKey = id => 'games/'+id+'/v1/reviewed.json'
-const rejectedKey = id => 'games/'+id+'/v1/rejected.json'
+// The attempt that paid for a draft. The game gets its own when published.
+const draftJob = 'draft-'
+const rejectedKey = id => 'games/'+id.replace(draftJob,'ai-')+'/v1/rejected.json'
 const partBytes = 15_000
 const maxParts = 6
 const encoder = new TextEncoder()
@@ -25,7 +27,9 @@ const promptCooldown = 2000
 // Slop's own 3D games cost as much as a player's, so only a few are made a day.
 const ownGamesDaily = 5
 const dayMs = 24*3600_000
-const playerHourly = 5
+// For each player. A remix is a new game, and an improvement is an edit.
+const gamesHourly = 5
+const editsHourly = 15
 // Players' ideas miss more often than Slop's own briefs. The budget still caps
 // the cost, so a few odd requests should not close generation for everyone.
 const promptFailures = 24
@@ -49,7 +53,8 @@ const promptLimits = {
   DAY_LIMIT:'Today’s AI budget is used up. Try again after midnight UTC.',
   MONTH_LIMIT:'This month’s AI budget is used up. Try again next month.',
   ROLLOVER:'The daily AI budget is about to reset. Try again after midnight UTC.',
-  PLAYER_LIMIT:'You’ve made five games or changes in the last hour. Please try again later.'
+  PLAYER_LIMIT:`You’ve made ${gamesHourly} new games in the last hour, which is the most for now. You can still improve the games you have.`,
+  EDIT_LIMIT:`You’ve made ${editsHourly} edits in the last hour, which is the most for now. Please try again later.`
 }
 const promptError = code => Object.hasOwn(promptLimits,code)
   ? new ApiError(429,code,promptLimits[code])
@@ -357,13 +362,16 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       if(Date.parse(current.day.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
       // Count successful publications even if they have since been hidden.
       // A failed or rejected attempt never consumes a player's hourly slot.
-      const owner=await db.prepare(`SELECT p.username, COUNT(b.job_id) AS made
+      // New games are drafts, or published at once under their attempt's own ID.
+      const owner=await db.prepare(`SELECT p.username, COUNT(b.job_id) AS total,
+          COUNT(CASE WHEN b.job_id GLOB '${draftJob}*' OR EXISTS (SELECT 1 FROM ${await gamesTable()} g WHERE g.id=b.job_id) THEN 1 END) AS made
         FROM profiles p LEFT JOIN game_owners o ON o.username=p.username
         LEFT JOIN generation_budget b ON b.job_id=o.game_id AND b.outcome='success' AND b.charged_micros>0 AND b.finished_ms>?
         WHERE p.username=? AND p.profile_key=? GROUP BY p.username`)
         .bind(checkedAt-3600_000,profile.username,profile.key).first()
       if(!owner)throw signIn()
-      if(owner.made>=playerHourly)throw promptError('PLAYER_LIMIT')
+      if(change?.kind==='improve' ? owner.total-owner.made>=editsHourly : owner.made>=gamesHourly)
+        throw promptError(change?.kind==='improve' ? 'EDIT_LIMIT' : 'PLAYER_LIMIT')
       const request=changing?.request ?? {schema:craftSchema,brief:description,instructions:newGameInstructions,effort:'low'}
       const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
       // The conditional reserve excludes any publication in the preceding
@@ -480,7 +488,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   async function generate(job,funds,kind,username=null,changing=null,drafting=null) {
     const improved=changing?.kind==='improve' ? changing.target : null
     // A draft has its own ID, because its game gets a ledger row when published.
-    const id=idForGame(),fileId=drafting?.id ?? id
+    const id=(drafting ? draftJob : '')+idForGame().slice(drafting ? 3 : 0),fileId=drafting?.id ?? id
     const hold=await funds.reserve(job.maxMicros,id)
     if(!hold.ok) return {state:hold.code}
     let actualMicros=null, reason='provider', draft=null

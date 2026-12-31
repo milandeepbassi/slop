@@ -27,6 +27,7 @@ test('a funded design is playable and shareable, and a report hides its recipe',
     await budget.click()
     const dialog=page.getByRole('dialog')
     await expect(dialog.getByText('$7.92 left')).toBeVisible()
+    await expect(dialog.getByText('5 new games and 15 edits an hour')).toBeVisible()
     await expect(dialog.getByText('$249.85 left')).toBeVisible()
     await expect(dialog.getByText('1 AI game created')).toBeVisible()
     await btn('Close').click()

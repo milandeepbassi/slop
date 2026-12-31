@@ -2,7 +2,7 @@ import {profileStore} from './profiles.mjs'
 import {ApiError,invalid,isGameId,isGeneratedId,text} from './validation.mjs'
 
 const profilePath=/^\/api\/profile(?:\/(claim|login|logout|rotate))?$/
-export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:20,draft:90,crash:20}
+export const accountHourly={claim:8,login:40,rotate:12,logout:60,prompt:40,draft:90,crash:20}
 const who=p=>p?{username:p.username}:null
 
 // A profile session is independent of the anonymous visitor cookie. In
