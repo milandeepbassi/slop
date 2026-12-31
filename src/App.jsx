@@ -17,6 +17,7 @@ import { useReactions } from './useReactions.js'
 import Comments from './Comments.jsx'
 import Leaderboard from './Leaderboard.jsx'
 import { rankRun } from './scores.js'
+import { setSound } from './sound.js'
 import Submit from './Submit.jsx'
 import {CreateDialog, GameReady, GenerationDialog, PromptDialog, useGeneration} from './Generation.jsx'
 import {HomeScreenCard, HomeScreenSteps, standalone, useHomeScreen} from './HomeScreen.jsx'
@@ -321,13 +322,11 @@ export default function App() {
     setModal(null)
     history.replaceState({},'','/me')
   }
-  // iOS mutes Web Audio in silent mode unless the page plays as media. That can
-  // stop the player's own music, so only ask for it while sound is on.
-  useEffect(() => {
-    if (navigator.audioSession) navigator.audioSession.type = muted ? 'auto' : 'playback'
-  },[muted])
+  useEffect(() => setSound(!muted),[muted])
   function changeSound() {
     write('muted',!muted)
+    // Open it during the tap, before the games hear that sound is on.
+    setSound(muted)
     setMuted(!muted)
   }
   const recordPlay = useCallback(id => {

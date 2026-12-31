@@ -161,6 +161,80 @@ test('sound plays as media only while it is on',async ({ page,local }) => {
   await expect.poll(type).toBe('auto')
 })
 
+test.describe('sliding games on an iPhone',() => {
+  test.use({viewport:{width:390,height:760},hasTouch:true})
+  test('one tap on the sound button gives every later game sound from a slide',async ({page,local}) => {
+    // Stand in for iOS: a page can start sound only after a tap on that page or
+    // on a page inside it. Record what really reaches the speakers.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator,'audioSession',{value:{type:'auto'}})
+      Object.defineProperty(navigator,'maxTouchPoints',{value:5})
+      let tapped = false
+      addEventListener('click',() => {tapped = true},true)
+      window.contexts = []
+      const Native = window.AudioContext
+      window.AudioContext = class extends Native {
+        constructor(...args) {
+          super(...args)
+          this.meter = this.createAnalyser()
+          super.suspend()
+          window.contexts.push(this)
+        }
+        resume() {return tapped ? super.resume() : new Promise(() => {})}
+      }
+      const connect = AudioNode.prototype.connect
+      AudioNode.prototype.connect = function(to,...rest) {
+        if (to === this.context.destination) connect.call(this,this.context.meter)
+        return connect.call(this,to,...rest)
+      }
+      window.loudness = () => {
+        const wave = new Float32Array(2048)
+        window.contexts[0]?.meter.getFloatTimeDomainData(wave)
+        return Math.max(...wave.map(Math.abs))
+      }
+    })
+    const slide = async () => {
+      const box = await active(page).boundingBox()
+      const y = box.y+box.height*.6
+      await page.mouse.move(box.x+box.width*.3,y)
+      await page.mouse.down()
+      await page.mouse.move(box.x+box.width*.7,y,{steps:14})
+    }
+    const heard = () => expect.poll(() => page.evaluate(() => window.loudness()),{intervals:[20]}).toBeGreaterThan(.001)
+    await page.goto(local.root+'/g/rush')
+    await current(page,'rush')
+    // Some games open their sound at the first touch, even while muted.
+    await slide()
+    await page.mouse.up()
+    expect(await page.evaluate(() => window.contexts[0].state)).toBe('suspended')
+    await btn(page,'Turn sound on').tap()
+    const game = () => page.url().split('/').pop()
+    for (const id of ['rush','drift']) {
+      while (game() !== id) {
+        const last = game()
+        await page.keyboard.press('j')
+        await expect.poll(game).not.toBe(last)
+        await current(page,game())
+        await settled(page)
+      }
+      await current(page,id)
+      await settled(page)
+      await slide()
+      await heard()
+      await page.mouse.up()
+      const frame = page.frames().find(f => f.url().includes('/games/'+id))
+      expect(await frame.evaluate(() => window.contexts.length)).toBe(0)
+    }
+    await btn(page,'Mute game').tap()
+    await expect.poll(() => page.evaluate(() => window.contexts[0].state)).toBe('suspended')
+    expect(await page.evaluate(() => window.contexts.length)).toBe(1)
+    await btn(page,'Turn sound on').tap()
+    await slide()
+    await heard()
+    await page.mouse.up()
+  })
+})
+
 test('desktop player, navigation, replay and saved library',async ({ page,local }) => {
   await page.goto(local.root)
   await current(page,'rush')
