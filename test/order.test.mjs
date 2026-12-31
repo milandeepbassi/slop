@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Journey,openingGame } from '../src/order.js'
 import { families, mixGame, mixID, parseMix } from '../mix/index.mjs'
 import { buildRecipe } from '../mix/build.mjs'
-import { routeFrom, swipeDirection, advanceWheel } from '../src/model.js'
+import { launchRoute, routeFrom, swipeDirection, advanceWheel } from '../src/model.js'
 import catalog from '../public/catalog.json' with {type:'json'}
 
 test('the first eight stay curated, the feed continues and backtracking is exact',()=>{
@@ -104,6 +104,18 @@ test('only an unambiguous match link opens a seat and overrides any score',()=>{
   assert.deepEqual([routeFrom('/explore','?player=space_fox')].map(r=>[r.page,r.player]),[['player','space_fox']])
   for(const value of ['','ab','Space','___','a b c','fox&player=owl'])assert.equal(routeFrom('/explore','?player='+value).page,'explore')
   assert.equal(routeFrom('/me','?player=space_fox').player,'')
+})
+
+test('an iPhone Home Screen app only stays on its last game for a short break',()=>{
+  const now=1e12, minute=60*1000
+  const open=(path,query,app,left)=>launchRoute(routeFrom(path,query),app,left,now).id
+  assert.equal(open('/g/putt','',true,0),undefined)
+  assert.equal(open('/g/putt','',true,now-16*minute),undefined)
+  assert.equal(open('/g/putt','',true,now-2*minute),'putt')
+  assert.equal(open('/g/putt','',false,0),'putt')
+  assert.equal(open('/g/putt','?beat=12',true,0),'putt')
+  assert.equal(open('/g/putt','?match='+'d'.repeat(32),true,0),'putt')
+  assert.equal(launchRoute(routeFrom('/me'),true,0,now).page,'me')
 })
 
 test('removing an approved game purges history and the queue',()=>{
