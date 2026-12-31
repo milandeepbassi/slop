@@ -14,7 +14,7 @@ const january=Date.UTC(2028,0,1,12)
 function simulation() {
   const sim={
     clock:january,runs:0,max:25_000,cost:15_000,objects:new Map(),schedule:false,
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'3.10'},
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_SCHEDULED:'2d',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'0.10'},
     now:()=>sim.clock,
     assets:{
       async put(key,body){sim.objects.set(key,new TextEncoder().encode(body))},
@@ -86,7 +86,6 @@ test('only authenticated POST can turn the quoted idea into a credited public ga
   assert.match(await image.text(),/^<svg /)
   assert.deepEqual([...sim.objects.keys()],['games/'+id+'/v1/code-0.json','games/'+id+'/v1/game.json'])
   assert.ok(!JSON.stringify(result).includes(idea))
-  await request('generation',{prompt:idea},429)
   assert.equal(sim.runs,1)
 })
 
@@ -111,7 +110,7 @@ test('invalid, invisible or sensitive ideas never reach a provider or reserve bu
 test('self-hosting requires opt-in',async t=>{
   const {sim,store,profile}=await fixture(t)
   for(const env of [{SLOP_AI_ENABLED:'1'},{SLOP_AI_ENABLED:'0',SLOP_AI_PROMPTS:'1'},
-    {...sim.env,SLOP_MONTHLY_USD:'0'},{...sim.env,SLOP_AI_PROMPTS:'0'}]){
+    {...sim.env,SLOP_WEEKLY_USD:'0'},{...sim.env,SLOP_AI_PROMPTS:'0'}]){
     const studio=studioFor({...sim,store,env})
     assert.ok(!(await studio.status()).prompts)
     await assert.rejects(studio.prompt(idea,profile),{status:503})
@@ -119,43 +118,62 @@ test('self-hosting requires opt-in',async t=>{
   assert.equal(sim.runs,0)
 })
 
-test('manual and scheduled jobs share one hold and a hard daily and monthly stop',async t=>{
-  const {sim,studio,submit}=await fixture(t)
+test('several players can make games at once, up to a limit each and a hard weekly stop',async t=>{
+  const {sim,studio,submit,users}=await fixture(t)
   assert.equal((await studio.tick()).state,'published')
-  await assert.rejects(submit(),{code:'COOLDOWN'})
-  sim.clock+=2000
-  const entered=Promise.withResolvers(),gate=Promise.withResolvers()
-  sim.craft=async()=>{entered.resolve();await gate.promise;return tarot}
-  const active=submit()
-  await Promise.race([entered.promise,active])
+  const other=(await users.claim('moon_frog')).profile
+  sim.max=sim.cost=2_000
+  const gate=Promise.withResolvers()
+  let writing=0
+  sim.craft=async()=>{const n=++writing;await gate.promise;return {...tarot,title:'Table '+n}}
+  const until=async n=>{while(writing<n)await new Promise(resolve=>setTimeout(resolve,1))}
+  const active=[submit(),studio.prompt(idea,other),submit(),submit()]
+  await until(4)
   try{
-    await assert.rejects(submit(),{status:429,code:'BUSY'})
+    await assert.rejects(submit(),{status:429,code:'PLAYER_BUSY',message:/3 games/})
+    active.push(studio.prompt(idea,other))
+    await until(5)
+    // Slop's own games wait until no player is making one.
     assert.equal((await studio.tick()).state,'waiting')
-    assert.equal((await studio.status()).day.heldMicros,sim.max)
+    const {state,day}=await studio.status()
+    assert.equal(state,'ready')
+    assert.equal(day.heldMicros,5*sim.max)
   }finally{gate.resolve()}
-  await active
+  assert.equal(new Set(await Promise.all(active)).size,5)
+  assert.deepEqual((await studio.status()).day,{...(await studio.status()).day,heldMicros:0,remainingMicros:100_000-15_000-5*sim.cost,games:6})
   sim.clock+=2000
   assert.equal((await studio.tick()).state,'waiting')
-  sim.max=80_000
-  await assert.rejects(submit(),{status:429,code:'DAY_LIMIT'})
-  sim.max=3_100_000
-  await assert.rejects(submit(),{status:429,code:'MONTH_LIMIT'})
-  sim.clock=Date.UTC(2028,0,1,23,59)
+  sim.max=90_000
+  await assert.rejects(submit(),{status:429,code:'WEEK_LIMIT',message:/refills on Monday/})
+  sim.max=25_000
+  // Midnight is only a stop at the end of the week, a Sunday.
+  sim.clock=Date.UTC(2028,0,2,23,59)
   await assert.rejects(submit(),{status:429,code:'ROLLOVER'})
-  assert.equal(sim.runs,2)
+  assert.equal(sim.runs,6)
+})
+
+test('requests that arrive together cannot exceed an hourly allowance',async t=>{
+  const {sim,submit}=await fixture(t)
+  sim.max=sim.cost=2_000
+  for(let i=0;i<4;i++)await submit()
+  const results=await Promise.allSettled([submit(),submit(),submit()])
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,1)
+  assert.ok(results.every(({reason})=>!reason || reason.code==='PLAYER_LIMIT'))
+  assert.equal(sim.runs,5)
 })
 
 test('the rolling hourly allowance follows the creator and counts only successes',async t=>{
   const {sim,submit,studio,users,db}=await fixture(t)
   sim.craft=()=>({...tarot,code:'return {start('})
   await assert.rejects(submit(),{status:503,code:'FAILED'})
-  assert.deepEqual([...sim.objects.keys()].map(key=>key.split('/').at(-1)),['rejected.json'])
+  // The correction failed as well.
+  assert.deepEqual([...sim.objects.keys()].map(key=>key.split('/').at(-1)),['rejected.json','rejected.json'])
   sim.craft=()=>tarot
   sim.max=sim.cost=2_000
   for(let i=0;i<5;i++){sim.clock+=2000;await submit()}
   sim.clock+=2000
   await assert.rejects(submit(),{status:429,code:'PLAYER_LIMIT'})
-  assert.equal(sim.runs,6)
+  assert.equal(sim.runs,7)
   await studio.prompt(idea,(await users.claim('moon_frog')).profile)
   sim.clock=january+3600_000+2000
   await submit()
@@ -268,7 +286,7 @@ test('Slop makes at most five of its own 3D games a day, spread out, whatever pl
   sim.clock=Date.UTC(2028,0,2,0,1)
   let n=0
   sim.craft=()=>({...tarot3d,title:'Table '+ ++n})
-  sim.env.SLOP_AI_SCHEDULED='3d'
+  Object.assign(sim.env,{SLOP_AI_SCHEDULED:'3d',SLOP_WEEKLY_USD:'1'})
   const studio=studioFor({...sim,store})
   const made=[]
   for(let hour=0;hour<24;hour++) {
@@ -403,7 +421,7 @@ test('a new game stays a private draft until its maker has tested and published 
   const budget=await studio.status()
   assert.equal(budget.totalGames,1)
   assert.deepEqual((await rows()).map(row=>[row.outcome,row.charged_micros]),[['success',15_000],['success',15_000],['success',0]])
-  assert.equal(await db.prepare('SELECT count(*) AS n FROM game_owners').first('n'),2)
+  assert.equal(await db.prepare('SELECT count(*) AS n FROM game_owners').first('n'),1)
 })
 
 test('drafts count once each towards the hourly allowance',async t=>{

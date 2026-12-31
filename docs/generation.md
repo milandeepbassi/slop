@@ -9,7 +9,7 @@ There are two kinds of AI game:
 
 ## Player prompts
 
-Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off and set `SLOP_AI_SCHEDULED` to run only scheduled jobs. A request uses the same daily and monthly budget as the scheduler. In any rolling hour, each username can make up to five new games, remixes included, and 15 edits with Improve.
+Set `SLOP_AI_PROMPTS=1` together with `SLOP_AI_ENABLED=1` to let signed-in players request a game. Leave prompts off and set `SLOP_AI_SCHEDULED` to run only scheduled jobs. A request uses the same weekly budget as the scheduler. In any rolling hour, each username can make up to five new games, remixes included, and 15 edits with Improve. Up to 12 games can be written at once, three of them for the same player. Each one reserves its full cost first, so games that overlap cannot exceed the budget.
 
 Players can describe their idea in up to 240 characters. The configured provider receives the text. Slop saves the checked game and the creator’s username.
 
@@ -28,7 +28,7 @@ In the app, a new game or remix takes several steps, and **My games** shows whic
 4. The browser tests the new version. If it still has errors, there is one more review.
 5. The best version is published. A game that stops or shows nothing in every version is not.
 
-A draft has no page or listing. Only its maker can review or publish it, for 24 hours. The browser remembers its ID, so a reload continues the work, but never the idea. A test cannot judge whether a game is fun, and random play rarely wins. Each review is a paid request of its own, and the whole game counts once towards the player's hourly limit.
+A draft has no page or listing. Only its maker can review or publish it, for 24 hours. The browser remembers its ID, so a reload continues the work, but never the idea. It can work on three games at once, and tests them one at a time. A test cannot judge whether a game is fun, and random play rarely wins. Each review is a paid request of its own, and the whole game counts once towards the player's hourly limit.
 
 The app sends `{prompt, test: draftId}` with a new random ID, then `{draft: id, report, prompt}` for a review and `{publish: id}` at the end. `{draft: id}` alone reads a draft again. Without `test`, a request publishes the first version directly.
 
@@ -66,7 +66,7 @@ Edit a private `.env` based on [docker.env.example](../docker.env.example). Use 
 
 ```dotenv
 SLOP_AI_ENABLED=0
-SLOP_MONTHLY_USD=31
+SLOP_WEEKLY_USD=10
 SLOP_AI_INTERVAL_SECONDS=3600
 SLOP_AI_PROVIDER=openai
 OPENAI_API_KEY=replace-with-a-dedicated-server-key
@@ -97,7 +97,7 @@ For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_A
 
 ## Understand the spending guard
 
-- `SLOP_MONTHLY_USD` defaults to $250. Zero disables generation. The [ledger](../server/gen/budget.mjs) divides the limit across the calendar month, assigning spare cents to the earliest dates. The $31 example gives $1 per day in a 31-day month. Unused daily funds expire at midnight UTC. Both balances must cover a full reservation.
+- `SLOP_WEEKLY_USD` defaults to $60 and covers Monday to Sunday, UTC. Zero disables generation. The [ledger](../server/gen/budget.mjs) has no daily limit, so a busy day can use the whole week's budget. Unused funds expire at the end of the week. What is left must cover a full reservation. If only the older `SLOP_MONTHLY_USD` is set, the week gets a quarter of it, at most $60.
 - Slop budgets 32,768 input tokens for a new game, assuming one per request byte plus 4,096 for formatting. Improving or remixing budgets for the larger request. Output is capped at 12,000 tokens including reasoning. Requests omit cache writes.
 - Slop releases the unused reservation after charging verified usage, rounded up to a microdollar. For example, 1,000 input and 1,000 output tokens on the default OpenAI model cost $0.048, even for an invalid design. Timeouts, unknown usage and expired five-minute reservations count in full.
 - **Set independent provider spending controls.** Estimates cover one persistent SQLite database. Separate databases, restored balances, price changes, provider accounting, storage and taxes can affect your bill.
@@ -106,7 +106,7 @@ For another compatible, token-billed model, set `SLOP_AI_MODEL` and both `SLOP_A
 
 Set `SLOP_AI_ENABLED=1` and restart with `node --env-file=.env server/index.mjs` after building, or follow the [Docker instructions](docker.md). Set it back to `0` and restart to stop new requests. In-flight work may still be billed.
 
-With `SLOP_AI_SCHEDULED` set, checks start after five seconds and repeat about once a minute. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes before midnight UTC.
+With `SLOP_AI_SCHEDULED` set, checks start after five seconds and repeat about once a minute. Scheduled jobs wait until nobody else's game is being written. Each attempt starts a cooldown on completion (default 3,600 seconds, range 60–86,400). After publishing two games, Studio only runs if someone played within the last hour or cooldown period, whichever is longer. Three failures pause generation for the UTC day. New jobs pause in the last five minutes of the week.
 
 Enabling generation or setting `SLOP_SHOW_BUDGET=1` makes balances in microdollars, game counts and resets public at `GET /api/generation`. The `ready` state still respects activity and timing rules.
 

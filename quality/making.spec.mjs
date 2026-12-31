@@ -13,7 +13,7 @@ async function arcade(page,answer) {
   const objects=new Map(),asked=[]
   let clock=Date.UTC(2028,0,1,8)
   const app=createArcade({port:0,dataDir:':memory:',generation:{
-    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250'},schedule:false,now:()=>clock+=50,
+    env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'60'},schedule:false,now:()=>clock+=50,
     makeProvider:()=>({prepare:input=>({maxMicros:500000,run:async()=>{asked.push(input);return {costMicros:150000,data:await answer(input,asked.length)}}})}),
     assets:{put:async(k,s)=>objects.set(k,new TextEncoder().encode(s)),get:async k=>objects.get(k)}
   }})
@@ -57,10 +57,43 @@ test('a broken game is found, fixed and published, with its progress in My games
     await expect(card).toHaveCount(0)
     await expect(page.locator('.tile')).toHaveCount(1)
     expect(asked).toHaveLength(2)
-    expect(await page.evaluate(()=>localStorage.getItem('slop.v1.draft'))).toBeNull()
+    expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('slop.v1.making')))).toEqual([])
     await button(ready,'Play').click()
     await expect(page.locator('.slide.live iframe:not(.waiting)')).toBeVisible()
   } finally {gates.forEach(gate=>gate.resolve());await app.close()}
+})
+
+test('two games can be made at once, and a reload picks both up',async({page},info)=>{
+  test.setTimeout(120000)
+  await page.setViewportSize({width:390,height:844})
+  const hold=Promise.withResolvers()
+  let ideas=0
+  const {app,home}=await arcade(page,async input=>{
+    if(input.schema!==craftSchema)return {...fix,edits:[]}
+    const n=++ideas
+    await hold.promise
+    return {...tarot,title:n===1 ? 'First Table' : 'Second Table'}
+  })
+  const dialog=page.getByRole('dialog'),making=dialog.getByRole('status',{name:'Being made'})
+  try {
+    await start(page,home,'A tarot card game')
+    await expect(dialog.locator('[aria-current=step]')).toContainText('Writing your game')
+    await button(page,'Make another').click()
+    await expect(page.getByLabel('Describe your game')).toHaveValue('')
+    await page.getByLabel('Describe your game').fill('Another tarot card game')
+    await button(page,'Generate').click()
+    await expect(making).toHaveCount(2)
+    await expect.poll(()=>ideas).toBe(2)
+    await info.attach('two at once',{body:await page.screenshot(),contentType:'image/png'})
+    await page.reload()
+    hold.resolve()
+    await button(page,'Your profile').click()
+    await page.getByRole('button',{name:/^My games/}).click()
+    await expect(page.locator('.tile')).toHaveCount(2,{timeout:90000})
+    await expect(page.getByRole('status',{name:'Being made'})).toHaveCount(0)
+    const {games}=await (await page.request.get(home+'/api/games')).json()
+    expect(games.filter(game=>game.owner==='space_fox').map(game=>game.title).sort()).toEqual(['First Table','Second Table'])
+  } finally {hold.resolve();await app.close()}
 })
 
 test('a reload during the test picks the game up again',async({page})=>{

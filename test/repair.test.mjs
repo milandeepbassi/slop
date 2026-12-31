@@ -16,7 +16,7 @@ async function fixture(t,env={}) {
   const objects=new Map(),store=openStore(':memory:',[])
   t.after(()=>store.close())
   const db=store.generationDb,{profile}=await profileStore(db,{now:()=>sim.clock}).claim('space_fox')
-  const studio=studioFor({store,now:()=>sim.clock,env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_MONTHLY_USD:'250',...env},
+  const studio=studioFor({store,now:()=>sim.clock,env:{SLOP_AI_ENABLED:'1',SLOP_AI_PROMPTS:'1',SLOP_WEEKLY_USD:'60',...env},
     assets:{async put(k,v){assert.ok(!objects.has(k));objects.set(k,new TextEncoder().encode(v))},async get(k){return objects.get(k)}},
     makeProvider:()=>({prepare:input=>({maxMicros:900_000,async run(){
       sim.jobs.push(input)
