@@ -190,6 +190,8 @@ function modelPicker(button,now,choose) {
     foot.replaceChildren(...limits(state[query ? now.lead : shown]))
   }
   draw()
-  popup(button,el('div',{class:'picker'},el('div',{class:'picker-main'},rail,el('div',{class:'picker-list'},el('label',{class:'search'},icon(icons.search),search),list),efforts),foot),'model-popup')
+  const node=el('div',{class:'picker'},el('div',{class:'picker-main'},rail,el('div',{class:'picker-list'},el('label',{class:'search'},icon(icons.search),search),list),efforts),foot)
+  node.redraw=draw
+  popup(button,node,'model-popup')
   search.focus()
 }

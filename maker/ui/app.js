@@ -344,7 +344,8 @@ maker.onChange(change=>{
     // Typing an idea should not be interrupted by another game's progress.
     if(before!==about(state)) {
       show()
-      $('voice-popup')?.redraw()
+      // What is open over the page shows it too, such as models that have just been found.
+      document.querySelector('.popup > *')?.redraw?.()
     } else side()
   }
   if(change.game?.id===current) {game=change.game;progress={};show()}
