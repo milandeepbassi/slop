@@ -66,7 +66,7 @@ function aiRow(who,settings) {
 }
 
 const phoneWords=()=>state.username ? 'Open Slop on your phone as @'+state.username+' and describe a game. This computer builds it, on your plan, while Slop Maker is open. Anyone signed in to that account can do this.'
-  : 'You can start games from your phone too, and this computer builds them on your plan. Anyone signed in to your Slop account can do this.'
+  : 'You can start games from your phone too, built here on your plan. Anyone signed in to your Slop account can do this.'
 const group=(title,about,...rows)=>el('section',{class:'set-group'},el('h2',{},title),about && el('p',{class:'muted small'},about),el('div',{class:'set-rows'},rows))
 const plainRow=(picture,title,about,act)=>el('div',{class:'set-row'},el('div',{class:'set-head'},el('span',{class:'set-mark'},picture),el('div',{},el('strong',{},title),el('span',{class:'muted small'},about)),act))
 
@@ -81,7 +81,7 @@ function setupPage() {
   return el('div',{class:'setup'},el('header',{},el('h1',{},'Set up Slop Maker'),el('p',{class:'muted'},'Connect your Slop account and an AI, and you can build games.')),
     group('Your account',null,accountRow()),
     group('Who builds your games','Your own plan does the work. Connect one, or both to use them together.',aiRow('chatgpt'),aiRow('claude')),
-    el('p',{class:'phone-line muted small'},icon(icons.phone),el('span',{},phoneWords()+' You can turn this off in Settings.')),
+    el('p',{class:'phone-line muted small'},icon(icons.phone),el('span',{},phoneWords()+' You can turn it off in Settings.')),
     el('footer',{},el('button',{class:'primary',type:'button',disabled:!ready,onclick:()=>{settingUp=false;opened.clear();show()}},'Start making games'),
       state.trial && !state.username && !tryIt && el('button',{class:'link small',type:'button',onclick:()=>{tryIt=true;opened.delete('slop');show()}},'Try it without an account (test version only)')))
 }
