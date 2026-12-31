@@ -2,13 +2,13 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Journey } from './order.js'
 import { mixGame } from '../mix/index.mjs'
 
-export function useFeed(games, id, recents, mixState) {
+export function useFeed(games, id, recents, mixState, shown) {
   const journey=useRef()
   const [ids,setIds]=useState([])
   const byId=useMemo(()=>new Map(games.map(game=>[game.id,game])),[games])
   useLayoutEffect(()=>{
     if(!journey.current)journey.current=new Journey()
-    setIds(journey.current.seek(games,id,recents,byId).ids)
+    setIds(journey.current.seek(games,id,recents,byId,shown).ids)
   },[games,id,byId])
   // Legacy share links and saved cards are still playable on direct visits.
   const entries=ids.map(key=>byId.get(key)||mixGame(key,mixState[key])).filter(Boolean)

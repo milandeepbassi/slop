@@ -71,6 +71,26 @@ test.describe('iPhone',()=>{
     await page.goto(home+'/g/putt?beat=12')
     await expect(showing).toHaveAttribute('data-game','putt')
   })
+  test('each launch starts on a game from the full catalogue that was not shown before',async({page,home})=>{
+    const game=(id,extra)=>({id,title:id,creator:'Slop Arcade',category:'Racing',color:'#ff5267',description:'A game.',controls:'Drag.',
+      action:'Drag',input:'point',source:'seed',url:'/games/'+id+'/index.html',art:'/games/'+id+'/cover.webp',render:'webgl',
+      likeCount:0,playCount:0,liked:false,saved:false,...extra})
+    const games=Array.from({length:12},(_,i)=>game('fest-visit-'+i))
+    await page.route('**/api/games?compact=1',async route=>{
+      const reply=await route.fetch(), body=await reply.json()
+      await route.fulfill({response:reply,json:{games:[...body.games,...games]}})
+    })
+    const showing=page.locator('.slide.live'), opened=[]
+    for(let visit=0;visit<4;visit++){
+      await page.goto(home)
+      await expect(showing).toHaveAttribute('data-game',visit?/^fest-visit-/:'rush')
+      const id=await showing.getAttribute('data-game')
+      expect(opened).not.toContain(id)
+      opened.push(id)
+      await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('slop.v1.next'))?.id)).toMatch(/^fest-visit-/)
+      await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('slop.v1.next')).id)).not.toBe(id)
+    }
+  })
   test('asks after three swipes, and closing it lasts 14 days',async({page,home})=>{
     await page.goto(home)
     await swipe(page,2)

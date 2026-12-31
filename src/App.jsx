@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
-import {openingGame} from './order.js'
+import {addShown, nextOpening, openingGame, savedOpening} from './order.js'
 import { api, availableGames, loadCatalog, post, read, sessionId, write } from './api.js'
 import { launchRoute, routeFrom, wasAway } from './model.js'
 import { mixGame, parseMix } from '../mix/index.mjs'
@@ -30,14 +30,16 @@ if(location.pathname==='/mix') history.replaceState({},'','/')
 const initialPage = initial.modal ? 'feed' : initial.page
 const getRoute = () => routeFrom(location.pathname, location.search)
 const link = (page,id) => page === 'feed' ? (id ? '/g/' + id : '/') : '/' + page
-const bundled = availableGames({games:__SLOP_BUNDLED__}).games.map(g=>({...g,source:'seed',likeCount:0,playCount:0,liked:false,saved:false}))
+const saved = savedOpening(read('next',null))
+const bundled = availableGames({games:[...__SLOP_BUNDLED__,...(saved && !__SLOP_BUNDLED__.some(g=>g.id===saved.id) ? [saved] : [])]}).games.map(g=>({...g,source:'seed',likeCount:0,playCount:0,liked:false,saved:false}))
 // Boot local games from the JS bundle. The API request only hydrates
 // community entries and counts. It never has to delay the first frame.
 const instant = initialPage==='feed' && !initial.missing && !initial.invite && (!initial.id || parseMix(initial.id) || bundled.some(g=>g.id===initial.id))
 
 const visits=read('openings',[])
 const home = instant && !initial.id && !initial.modal
-const start = home ? openingGame(bundled,visits,read('recents',[])) : initial.id || bundled[0]?.id
+const shownBefore = [].concat(read('shown',[]))
+const start = home ? bundled.find(g=>g.id===saved?.id)?.id || openingGame(bundled,visits,read('recents',[])) : initial.id || bundled[0]?.id
 
 export default function App() {
   const [games, setGames] = useState(instant ? bundled : [])
@@ -83,7 +85,7 @@ export default function App() {
   useEffect(()=>{if(players.found && players.found.id===invite.id)players.clearFound()},[players.found,players.clearFound,invite.id])
   const {mixState,toggle:reactTo,onComments}=useReactions({current,setGames,updated,pending,hydrated,notify})
   const game = mixGame(current,mixState[current]) || games.find(x => x.id === current) || games[0]
-  const feed = useFeed(games,game?.id,recents,mixState)
+  const feed = useFeed(games,game?.id,recents,mixState,shownBefore)
   const extra = page==='me' || page==='saved' ? Array.from(new Set([...Object.keys(mixState),...recents]))
     .map(id=>mixGame(id,mixState[id])).filter(Boolean) : []
   const load = useCallback(async (silent = false) => {
@@ -184,6 +186,18 @@ export default function App() {
     setTarget(0)
     if (page === 'feed' && !modal) history.replaceState({},'', '/')
   },[current, games, page, modal])
+
+  const nextUp = useRef(start===saved?.id ? null : saved?.id)
+  useEffect(() => {
+    if (page !== 'feed' || !game) return
+    const shown = addShown(read('shown',[]),game.id)
+    write('shown',shown)
+    if (nextUp.current && nextUp.current !== game.id) return
+    // The page starts with only a few games. Wait for the rest of them.
+    const next = games.some(g=>g.id.startsWith('fest-') && !g.opening) ? nextOpening(games,shown) : null
+    nextUp.current = next?.id
+    write('next',next)
+  },[game?.id,games,page])
 
   const move = useCallback(id => {
     if (!id) return
