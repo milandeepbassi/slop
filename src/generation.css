@@ -57,6 +57,8 @@
 .prompt-progress h3 {font-size:22px}
 .prompt-progress p {max-width:33ch}
 .prompt-progress button {margin-top:10px;width:100%}
+.prompt-progress .making {width:100%;max-width:none;margin:0;text-align:left}
+.prompt-progress button + button {margin-top:0}
 .making-steps {display:grid;gap:11px;margin:4px 0;padding:0;list-style:none;text-align:left;font-size:15px;letter-spacing:-.02em}
 .making-steps li {display:flex;align-items:center;gap:11px;color:var(--ink);font-weight:620}
 .making-steps li>span {width:22px;height:22px;flex:none;display:grid;place-items:center;border-radius:50%;border:1.5px solid #ffffff2b}
