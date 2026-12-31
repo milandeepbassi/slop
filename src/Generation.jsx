@@ -260,11 +260,11 @@ export function GenerationDialog({budget:b,close,prompt}) {
         </div>
         {b.week ? <>
           <Allowance label="This week" period={b.week}/>
-          <p className="body-copy">{hourly}</p>
         </> : <>
           <Allowance label="Today" period={b.day}/>
           <Allowance label="This month" period={b.month}/>
         </>}
+        <p className="body-copy">{hourly}</p>
         <p className="body-copy">Slop reserves the cost of each new game before it starts. If the next game won’t fit, generation stops. {b.week ? 'The budget refills every Monday at midnight UTC.' : 'The daily budget resets at midnight UTC.'}</p>
         <p className="subtle">These figures track Slop’s generation budget in USD. They include pending requests. Playing games is always free.</p>
       </>}
@@ -369,7 +369,7 @@ export function PromptDialog({generation,generate,close,change}) {
       <p id="prompt-privacy" className="subtle">The AI provider sees your prompt{change && ' and this game'}. {change?.kind==='improve'
         ? 'The new version replaces this one. Its name, link and votes stay the same.'
         : <>Your {change ? 'remix' : 'game'} is public under {profile ? <strong>@{profile.username}</strong> : 'your username'}{change ? ' and credits the original' : ', and anyone can remix it'}.</>}</p>
-      {budget?.week && <p className="subtle">{hourly}</p>}
+      <p className="subtle">{hourly}</p>
       <ErrorNote message={error || unavailable}/>
       <button className="primary" disabled={!ready || !idea.trim() || !!unavailable} onClick={()=>generate(idea,change)}>
         <Sparkles size={18}/>{copy?.verb || 'Generate'}

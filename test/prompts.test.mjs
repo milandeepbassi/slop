@@ -407,13 +407,16 @@ test('a new game stays a private draft until its maker has tested and published 
 })
 
 test('drafts count once each towards the hourly allowance',async t=>{
-  const {sim,studio,profile}=await replies(t,Array(6).fill({data:tarot3d}),5)
+  const {sim,store,studio,profile}=await replies(t,[...Array(5).fill({data:tarot3d}),{data:{...tarot3d,code:'',cover:[],edits:[{find:'Tap the deck to draw',replace:'Pick 1'}]}}],5)
   sim.max=sim.cost=2_000
   for(const n of Array.from({length:5},(_,i)=>i+1)) {
     await studio.publishDraft((await studio.prompt(idea,profile,null,draftId(n))).id,profile)
     sim.clock+=2000
   }
   await assert.rejects(studio.prompt(idea,profile,null,draftId(6)),{code:'PLAYER_LIMIT'})
+  // Edits have an allowance of their own.
+  const [game]=store.games()
+  await studio.prompt('Better',profile,{kind:'improve',id:game.id})
 })
 
 test('a draft gets two reviews, expires after a day and survives a bad review',async t=>{
