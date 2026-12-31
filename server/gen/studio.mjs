@@ -53,8 +53,10 @@ const needsPerson = 'Game crashed, needs a person'
 const promptLimits = {
   BUSY:'Lots of games are being made right now. Please try again in a moment.',
   PLAYER_BUSY:`You already have ${mostEach} games being written. You can start another when one is done.`,
+  DAY_LIMIT:'Today’s AI budget is used up. Try again after midnight UTC.',
   WEEK_LIMIT:'This week’s AI budget is used up. It refills on Monday.',
-  ROLLOVER:'The weekly AI budget is about to refill. Try again in a few minutes.',
+  MONTH_LIMIT:'This month’s AI budget is used up. Try again next month.',
+  ROLLOVER:'The AI budget is about to reset. Try again in a few minutes.',
   PLAYER_LIMIT:`You’ve made ${gamesHourly} new games in the last hour, which is the most for now. You can still improve the games you have.`,
   EDIT_LIMIT:`You’ve made ${editsHourly} edits in the last hour, which is the most for now. Please try again later.`
 }
@@ -102,6 +104,10 @@ const crafted = {
 
 const describe = recipe => isCrafted(recipe) ? describeCraft(recipe) : describeDesign(recipe)
 
+// Everyone shares this each week, unless the host sets another amount. The
+// monthly limit still applies on top of it.
+const weeklyDefault = 60_000_000
+
 export function budgetConfig(env) {
   const {SLOP_WEEKLY_USD:weekly,SLOP_MONTHLY_USD:monthly}=env
   const seconds=String(env.SLOP_AI_INTERVAL_SECONDS ?? '3600').trim()
@@ -111,10 +117,7 @@ export function budgetConfig(env) {
     if(!/^(?:0|[1-9][0-9]{0,5})(?:[.][0-9]{1,2})?$/.test(money)) throw Error('Invalid budget amount')
     return Math.round(Number(money)*100)*10_000
   }
-  // A host that still sets the older monthly amount gets a quarter of it each
-  // week, and never more than the default.
-  const weeklyMicros=weekly ? micros(weekly) : monthly ? Math.min(60_000_000,Math.floor(micros(monthly)/4)) : 60_000_000
-  return {weeklyMicros,cooldownMs:+seconds*1000}
+  return {monthlyMicros:micros(monthly || '250'),...(weekly && {weeklyMicros:micros(weekly)}),cooldownMs:+seconds*1000}
 }
 
 // Scheduled designs and authenticated requests share one budget table,
@@ -122,15 +125,17 @@ export function budgetConfig(env) {
 export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
   const db=store.generationDb
   let config
-  try {config=budgetConfig(env)} catch {}
+  try {config={weeklyMicros:weeklyDefault,...budgetConfig(env)}} catch {}
   const show=env.SLOP_SHOW_BUDGET==='1' || env.SLOP_AI_ENABLED==='1'
-  const enabled=!!config?.weeklyMicros && env.SLOP_AI_ENABLED==='1' && !!assets
-  const ledger=createBudget(db,{...(config??{weeklyMicros:0}),now})
+  const enabled=!!config?.monthlyMicros && config.weeklyMicros!==0 && env.SLOP_AI_ENABLED==='1' && !!assets
+  const ledger=createBudget(db,{...(config??{monthlyMicros:0,weeklyMicros:0}),now})
   // Slop's own games are off unless the host asks for '3d' ones or the cheap '2d' arcade format.
   const own=['3d','2d'].includes(env.SLOP_AI_SCHEDULED) ? env.SLOP_AI_SCHEDULED : 'off'
   const requests=enabled && env.SLOP_AI_PROMPTS==='1'
     ? createBudget(db,{...config,now,most:mostAtOnce}) : null
   const corrections=requests && createBudget(db,{...config,now,most:mostContinuing})
+  // Leave time for a job to finish in the period that pays for it.
+  const endsSoon=({day,week,month})=>Math.min(...[week ?? day,month].map(period=>Date.parse(period.resetAt)))-now()<utcReserveWindow
   async function prepare(input) {
     const factory=makeProvider || providerFor
     return factory(env).prepare(input)
@@ -154,15 +159,13 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const current=await (requests ?? ledger).snapshot()
     let maxMicros=0
     try { if(enabled) maxMicros=(await prepare({schema,brief:brief(0)})).maxMicros } catch {}
-    const {day,week,totalGames,busy}=current
+    const {day,week,month,totalGames,busy}=current
     const state=!maxMicros ? 'paused' : busy ? 'building' : day.failures>=(requests?promptFailures:3) ? 'paused'
-      : week.remainingMicros<maxMicros ? 'week' : 'ready'
+      : month.remainingMicros<maxMicros ? 'month' : week?.remainingMicros<maxMicros ? 'week' : day.remainingMicros<maxMicros ? 'day' : 'ready'
     function safe({limitMicros,remainingMicros,heldMicros,games,resetAt}){
       return {limitMicros,remainingMicros,heldMicros,games,resetAt}
     }
-    return {visible:true,state,totalGames,day:safe(day),week:safe(week),
-      // Pages opened before the budget became weekly still look for a month.
-      month:safe(week),
+    return {visible:true,state,totalGames,day:safe(day),month:safe(month),...(week && {week:safe(week)}),
       ...(requests && maxMicros>0 && {prompts:true})}
   }
 
@@ -189,7 +192,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const current=await ledger.snapshot()
     if(current.busy || current.nextAttemptAt) return {state:'waiting'}
     if(current.day.failures>=3) return {state:'paused'}
-    if(Date.parse(current.week.resetAt)-now()<utcReserveWindow) return {state:'rollover'}
+    if(endsSoon(current)) return {state:'rollover'}
     // Prime two games, then pause production when the arcade is quiet.
     if(current.totalGames>=2) {
       const last=await db.prepare('SELECT last_play_ms FROM generation_activity WHERE singleton=1').first()
@@ -240,7 +243,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     if(!waiting.length)return null
     const current=await requests.snapshot()
     if(current.busy || current.day.failures>=promptFailures ||
-       Date.parse(current.week.resetAt)-now()<utcReserveWindow)return null
+       endsSoon(current))return null
     const {results:tried}=await db.prepare('SELECT game_id,details,created_at FROM reports WHERE reason IN (?,?,?) ORDER BY created_at DESC LIMIT 500')
       .bind(...Object.values(repairing)).all()
     const recent=tried.filter(report=>report.created_at>since)
@@ -371,7 +374,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
       const current=await requests.snapshot()
       if(current.busy)throw promptError('BUSY')
       if(current.day.failures>=promptFailures)throw promptError('PAUSED')
-      if(Date.parse(current.week.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
+      if(endsSoon(current))throw promptError('ROLLOVER')
       const owner=await db.prepare('SELECT username FROM profiles WHERE username=? AND profile_key=?')
         .bind(profile.username,profile.key).first()
       if(!owner)throw signIn()
@@ -438,7 +441,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now}) {
     const startedAt=now(),current=await corrections.snapshot()
     if(current.busy)throw promptError('BUSY')
     if(current.day.failures>=promptFailures)throw promptError('PAUSED')
-    if(Date.parse(current.week.resetAt)-now()<utcReserveWindow)throw promptError('ROLLOVER')
+    if(endsSoon(current))throw promptError('ROLLOVER')
     const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
     // Each draft is reviewed once, however often it is asked for.
     if(await assets.get(claimedKey(id)).catch(()=>null))throw noDraft()

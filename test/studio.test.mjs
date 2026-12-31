@@ -20,7 +20,7 @@ function simulation() {
   const sim = {
     clock: january, max: 25_000, cost: 15_000, runs: 0, reads: 0, writes: 0,
     objects: new Map(), inputs: [],
-    env: { SLOP_AI_ENABLED: '1', SLOP_AI_SCHEDULED: '2d', SLOP_WEEKLY_USD: '0.10', SLOP_AI_INTERVAL_SECONDS: '60' },
+    env: { SLOP_AI_ENABLED: '1', SLOP_AI_SCHEDULED: '2d', SLOP_MONTHLY_USD: '3.10', SLOP_WEEKLY_USD: '0.10', SLOP_AI_INTERVAL_SECONDS: '60' },
     now: () => sim.clock,
     async generate() { return { costMicros: sim.cost, data: example(sim.runs) }; },
     makeProvider() {
@@ -111,14 +111,11 @@ test('a second job draws on the previous published recipe without an extra model
 })
 
 test('studio configuration accepts whole cents and rejects invalid limits and unbounded cadence', () => {
-  assert.deepEqual(budgetConfig({}), { weeklyMicros: 60_000_000, cooldownMs: 3_600_000 });
-  assert.deepEqual(budgetConfig({ SLOP_WEEKLY_USD: ' 0.29 ', SLOP_AI_INTERVAL_SECONDS: '60' }),
-    { weeklyMicros: 290_000, cooldownMs: minute });
-  // A host may still set the older monthly amount, or pass empty settings.
-  for (const [monthly, weekly] of [['250', 60_000_000], ['1000', 60_000_000], ['40', 10_000_000], ['0', 0], ['', 60_000_000]]) {
-    assert.equal(budgetConfig({ SLOP_MONTHLY_USD: monthly, SLOP_WEEKLY_USD: '' }).weeklyMicros, weekly);
-    assert.equal(budgetConfig({ SLOP_MONTHLY_USD: monthly, SLOP_WEEKLY_USD: '12' }).weeklyMicros, 12_000_000);
-  }
+  assert.deepEqual(budgetConfig({}), { monthlyMicros: 250_000_000, cooldownMs: 3_600_000 });
+  assert.deepEqual(budgetConfig({ SLOP_MONTHLY_USD: ' 0.29 ', SLOP_AI_INTERVAL_SECONDS: '60' }),
+    { monthlyMicros: 290_000, cooldownMs: minute });
+  assert.deepEqual(budgetConfig({ SLOP_MONTHLY_USD: '', SLOP_WEEKLY_USD: '60' }),
+    { monthlyMicros: 250_000_000, weeklyMicros: 60_000_000, cooldownMs: 3_600_000 });
   for (const value of ['-1', '12.345', '1e2', 'n/a', '1000000', 'Infinity']) {
     assert.throws(() => budgetConfig({ SLOP_WEEKLY_USD: value }));
     assert.throws(() => budgetConfig({ SLOP_MONTHLY_USD: value }));
@@ -132,8 +129,10 @@ test('disabled, paused and unconfigured instances cannot spend', async t => {
   for (const options of [
     { env: { SLOP_AI_ENABLED: '0' } },
     { env: { SLOP_AI_ENABLED: '0', SLOP_SHOW_BUDGET: '1' } },
+    { env: { SLOP_MONTHLY_USD: '0' } },
     { env: { SLOP_WEEKLY_USD: '0' } },
     { env: { SLOP_WEEKLY_USD: 'invalid' } },
+    { env: { SLOP_MONTHLY_USD: 'invalid' } },
     { noAssets: true },
   ]) {
     const { status, tick, sim } = await fixture(t, options);
@@ -164,7 +163,8 @@ test('public reads never generate work, concurrent ticks reserve once and expose
   });
   assert.equal(initial.week.limitMicros, 100_000);
   assert.equal(initial.week.resetAt, '2028-01-03T00:00:00.000Z');
-  assert.deepEqual(initial.month, initial.week, 'Open older pages still read a month');
+  assert.equal(initial.month.limitMicros, 3_100_000);
+  assert.equal(initial.month.resetAt, '2028-02-01T00:00:00.000Z');
   await api('generation', { body: { prompt: diagnostic }, expected: 401 });
   await api('generation?prompt=arbitrary-input&monthlyMicros=1');
   await api('games/ai-000000000000000000000000/recipe', { expected: 404 });
@@ -183,7 +183,7 @@ test('public reads never generate work, concurrent ticks reserve once and expose
     const during = await status();
     assert.equal(during.state, 'building');
     assert.equal(during.day.heldMicros, sim.max);
-    assert.equal(during.week.heldMicros, sim.max);
+    assert.equal(during.month.heldMicros, sim.max);
     assert.equal(during.day.remainingMicros, 100_000 - sim.max);
     assert.equal(during.totalGames, 0);
     assert.equal(sim.runs, 1);
@@ -203,8 +203,8 @@ test('public reads never generate work, concurrent ticks reserve once and expose
   const paid = await status();
   assert.equal(paid.day.heldMicros, 0);
   assert.equal(paid.day.remainingMicros, 100_000 - sim.cost);
-  assert.equal(paid.week.remainingMicros, 100_000 - sim.cost);
-  assert.deepEqual([paid.totalGames, paid.week.games, paid.day.games], [1, 1, 1]);
+  assert.equal(paid.month.remainingMicros, 3_100_000 - sim.cost);
+  assert.deepEqual([paid.totalGames, paid.month.games, paid.day.games], [1, 1, 1]);
 });
 
 test('public posters use the approved recipe, support embeds and recheck reports before caching', async t => {
@@ -335,8 +335,11 @@ test('two prime games, then only a fresh, valid play wakes production', async t 
   assert.equal(sim.runs, 4);
 });
 
-test('the weekly ceiling blocks the provider, including when the actual cost might be lower', async t => {
+test('weekly and monthly ceilings block the provider, including when the actual cost might be lower', async t => {
   const { tick, status, sim } = await fixture(t);
+  sim.max = 3_100_001;
+  assert.equal((await status()).state, 'month');
+  assert.equal((await tick()).state, 'MONTH_LIMIT');
   sim.max = 100_001;
   assert.equal((await status()).state, 'week');
   assert.equal((await tick()).state, 'WEEK_LIMIT');
@@ -349,17 +352,42 @@ test('the weekly ceiling blocks the provider, including when the actual cost mig
   assert.equal(sim.runs, 1);
 });
 
-test('no job starts close to the end of the week, and a new week keeps historical games only', async t => {
-  const { tick, status, sim } = await fixture(t);
-  sim.clock = Date.UTC(2028, 2, 5, 23, 50);
+test('everyone shares $60 a week unless the host says otherwise', async t => {
+  const { status } = await fixture(t, { env: { SLOP_MONTHLY_USD: '250', SLOP_WEEKLY_USD: '' } });
+  const { day, week, month } = await status();
+  assert.deepEqual([day.limitMicros, week.limitMicros, month.limitMicros], [60_000_000, 60_000_000, 250_000_000]);
+});
+
+test('a day has no share of its own and the month still has its limit', async t => {
+  const { tick, status, sim } = await fixture(t, { env: { SLOP_WEEKLY_USD: '1' } });
+  const { day, week, month } = await status();
+  assert.deepEqual([day.limitMicros, week.limitMicros, month.limitMicros], [1_000_000, 1_000_000, 3_100_000]);
+  assert.equal(week.resetAt, '2028-01-03T00:00:00.000Z');
+  sim.max = 1_000_001;
+  assert.equal((await status()).state, 'week');
+  assert.equal((await tick()).state, 'WEEK_LIMIT');
+  sim.max = 3_100_001;
+  assert.equal((await status()).state, 'month');
+  assert.equal((await tick()).state, 'MONTH_LIMIT');
+  assert.equal(sim.runs, 0);
+  sim.max = 1_000_000;
+  sim.clock = Date.UTC(2028, 0, 1, 23, 58); // A Saturday, so the week goes on.
   assert.equal((await tick()).state, 'published');
-  sim.clock = Date.UTC(2028, 2, 5, 23, 55, 1);
+  sim.clock = Date.UTC(2028, 0, 2, 23, 58);
+  assert.equal((await tick()).state, 'rollover');
+});
+
+test('no job starts close to the end of the month, and a new month keeps historical games only', async t => {
+  const { tick, status, sim } = await fixture(t);
+  sim.clock = Date.UTC(2028, 1, 29, 23, 50);
+  assert.equal((await tick()).state, 'published');
+  sim.clock = Date.UTC(2028, 1, 29, 23, 55, 1);
   assert.equal((await tick()).state, 'rollover');
   assert.equal(sim.runs, 1);
-  sim.clock = Date.UTC(2028, 2, 6);
+  sim.clock = Date.UTC(2028, 2, 1);
   const next = await status();
-  assert.deepEqual([next.day.games, next.week.games, next.totalGames], [0, 0, 1]);
-  assert.equal(next.week.remainingMicros, 100_000);
+  assert.deepEqual([next.day.games, next.month.games, next.totalGames], [0, 0, 1]);
+  assert.equal(next.month.remainingMicros, 3_100_000);
   assert.equal((await tick()).state, 'published');
   assert.equal((await status()).totalGames, 2);
 });
