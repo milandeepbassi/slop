@@ -53,7 +53,7 @@ export function socialPreviewForGame(path, target, origin, game) {
   // An invite preview must work for a messenger's link scanner without
   // exposing a private link in the canonical URL or looking up either seat.
   const inviteIds = new URLSearchParams(target.includes('?') ? target.slice(target.indexOf('?') + 1) : '').getAll('match');
-  const invite = game?.source === 'seed' && game.turns === true &&
+  const invite = ['seed', 'ai'].includes(game?.source) && game.turns === true &&
     inviteIds.length === 1 && /^[a-f0-9]{32}$/.test(inviteIds[0]);
   const beat = !invite && game && challenge(target);
   const url = game ? origin + '/g/' + game.id + (beat ? '?beat=' + beat : '') : origin + '/';

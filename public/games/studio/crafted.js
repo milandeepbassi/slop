@@ -5,7 +5,8 @@
 (() => {
   'use strict'
   const W=360,H=600,loopBudget=4e6
-  const {min,max,PI,sin,cos,random,round}=Math
+  const {min,max,PI,sin,cos,round}=Math
+  let random=Math.random
   const post=(type,data={})=>parent.postMessage({type:'slop:'+type,...data},'*')
   const status=document.querySelector('#status')
   const clamp=(n,l,h)=>min(h,max(l,n))
@@ -17,6 +18,14 @@
   let audio,master,stage
   let slipped=null,failing=0,strikes=0
   let trial=null
+  /* A game for two people. In the feed they share one screen. In a match, the
+    page around this frame sends the saved position and whose turn it is, and
+    takes one new position back. Its server checks the seat and the turn. */
+  const duel=new URLSearchParams(location.search).get('duel')==='1',positionBytes=6000
+  let turn=1,match=null,pending=false,sent=null,queued=null,passes=0
+  const pair=()=>recipe.players===2
+  // Whether this screen may act now.
+  const mine=()=>!duel||(!!match&&match.seat===turn&&match.turn===turn&&!pending&&!sent&&!queued)
 
   // Name the line in the game's own code, so the report can be acted on.
   // Stored code starts with a "use strict" line that its source doesn't have.
@@ -150,6 +159,7 @@
   function button(label,x,y,w,h,{fill=recipe.accent,color,size=18,disabled=false}={}) {
     const held=press?.button && inside(press.x,press.y,x,y,w,h)
     ctx.save()
+    disabled||=!mine()
     if(disabled)ctx.globalAlpha*=.4
     box(x,y+(held?2:0),w,h,{r:14,fill})
     text(label,x+w/2,y+h/2+(held?2:0),{size,color:color??ink(fill),width:w-14,lines:1})
@@ -196,8 +206,23 @@
       if(motes.length>240)motes.splice(0,motes.length-240)
     },
     shake(seconds=.25) {shaking=clamp(seconds,0,.6)},
+    get turn(){return turn},
+    who:player=>duel&&match?.seat?player===match.seat?'You':'Opponent':'Player '+player,
+    endTurn(next=3-turn) {
+      if(!pair()||state!=='play'||queued||!mine())return
+      queued={turn:next===turn?turn:3-turn,winner:null}
+      turn=queued.turn
+      passes++
+    },
     finish(result={}) {
       if(state!=='play')return
+      if(pair()) {
+        if(!queued&&!mine())return
+        const known=[0,1,2].includes(result.winner)
+        if(trial&&!known)throw Error('S.finish needs winner: 1, 2 or 0')
+        result={...result,score:undefined}
+        if(duel)queued={turn:0,winner:known?result.winner:0}
+      }
       const score=Number.isFinite(result.score)?max(0,round(result.score)):null
       over={title:String(result.title||'Finished!'),message:String(result.message||''),score}
       state='over'
@@ -449,12 +474,83 @@
   const tools=()=>Object.freeze(Object.defineProperties({},{...Object.getOwnPropertyDescriptors(kit),
     ...(stage&&Object.getOwnPropertyDescriptors(stage.kit))}))
 
-  function reset() {
+  // The position as plain data. Without it a match can't go on.
+  function pack() {
+    const data=safely(()=>{
+      const copy=JSON.parse(JSON.stringify(game.save())??'null')
+      if(!copy||typeof copy!=='object'||Array.isArray(copy))throw Error('save() must return an object')
+      if(new TextEncoder().encode(JSON.stringify(copy)).length>positionBytes)throw Error('save() returned more than '+positionBytes+' characters')
+      return copy
+    })
+    return broken?null:data
+  }
+  // Runs between frames, after the game has finished changing its own data.
+  function hand() {
+    if(!queued||broken)return
+    const next=queued
+    queued=null
+    if(duel) {
+      const data=pack()
+      if(!data)return
+      sent={revision:match.revision,move:{data,...next},seen:false}
+      post('move',{revision:sent.revision,move:sent.move})
+    } else if(trial) {
+      // Carry on from the saved position, as the other phone would.
+      const data=pack()
+      if(!data)return
+      reset(structuredClone(data))
+      const again=pack()
+      for(const name of again?Object.keys(data):[])if(JSON.stringify(data[name])!==JSON.stringify(again[name]))
+        trial.fault(Error('load(data) did not restore '+name))
+    }
+  }
+  function show() {
+    const {state:{data},winner,seat}=match
+    sent=queued=null
+    state=winner===null?'play':'over'
+    turn=match.turn||turn
+    reset(data&&structuredClone(data))
+    status.textContent=recipe.title+'. '+(winner!==null?'Finished.':seat===turn?'Your turn. '+recipe.controls:'Waiting for the other player.')
+  }
+  function receive(next,busy) {
+    const old=match
+    match=next
+    pending=!!busy
+    if(!game||broken)return
+    if(!old)return show()
+    if(next.revision!==old.revision) {
+      // This screen already shows its own move.
+      const own=sent&&next.revision===sent.revision+1&&next.turn===sent.move.turn&&JSON.stringify(next.state.data)===JSON.stringify(sent.move.data)
+      if(!own)return show()
+      sent=null
+      turn=next.turn||turn
+    } else if(sent) {
+      if(pending)sent.seen=true
+      else if(sent.seen)show() // It could not be saved, so take it back.
+      else if(!frozen)post('move',{revision:sent.revision,move:sent.move})
+    }
+  }
+  // Both phones have to deal the same first layout.
+  function seeded(seed) {
+    return ()=>{
+      seed=seed+0x6d2b79f5|0
+      let n=Math.imul(seed^seed>>>15,1|seed)
+      n=n+Math.imul(n^n>>>7,61|n)^n
+      return ((n^n>>>14)>>>0)/4294967296
+    }
+  }
+  function reset(data) {
     tweens=[];timers=[];motes=[];buttons=[]
     click=press=over=null
     clock=shaking=failing=strikes=0
     slipped=null
-    safely(()=>{stage?.reset();game.start()})
+    if(!duel&&!data) {turn=1;queued=null}
+    safely(()=>{
+      stage?.reset()
+      if(match)random=seeded(match.state.seed)
+      try {game.start()} finally {random=Math.random}
+      if(data)game.load(data)
+    })
   }
   function begin() {
     if(state==='over')reset()
@@ -547,7 +643,8 @@
       circle(m.x,m.y,m.r,{fill:m.color})
     }
     ctx.globalAlpha=1
-    if(state==='idle')panel(recipe.title,recipe.controls,null,'Tap to start',1)
+    if(duel)return
+    if(state==='idle')panel(recipe.title,recipe.controls+(pair()?'\n\nTake turns on this screen, or choose Play 2-player to use two phones.':''),null,'Tap to start',1)
     // Leave the final move on screen for a moment before covering it.
     if(state==='over'&&overAt>.7)panel(over.title,over.message,over.score,'Tap to replay',min(1,(overAt-.7)/.25))
   }
@@ -558,6 +655,7 @@
     const passed=last?(stamp-last)/1000:0
     if(stage&&dt)stage.pace(passed)
     last=stamp
+    hand()
     attempt(()=>advance(dt))
     safely(paint)
     settle(passed)
@@ -580,18 +678,19 @@
     if(game&&!broken)safely(paint)
   }
 
+  const ours=()=>state==='play'&&mine()
   const point=e=>({x:(e.clientX-view.x)/view.s,y:(e.clientY-view.y)/view.s})
   const drop=()=>{
     const held=press
     press=null
-    if(held && !held.button && state==='play')attempt(()=>game.up?.(held.x,held.y),true)
+    if(held && !held.button && ours())attempt(()=>game.up?.(held.x,held.y),true)
   }
   // A key let go while paused or outside the frame never sends its keyup.
   const keys=new Set()
   function release() {
     const held=[...keys]
     keys.clear()
-    if(state==='play')for(const name of held)attempt(()=>game.key?.(name,false),true)
+    if(ours())for(const name of held)attempt(()=>game.key?.(name,false),true)
   }
   function listen() {
     addEventListener('pointerdown',e=>{
@@ -600,13 +699,13 @@
       press={id:e.pointerId,sx:e.clientX,sy:e.clientY,moved:false,state,...p,
         button:buttons.some(b=>inside(p.x,p.y,...b))}
       try {canvas.setPointerCapture(e.pointerId)} catch {}
-      if(state==='play'&&!press.button&&attempt(()=>game.down?.(p.x,p.y),true)===true)window.SlopFeed?.claim(e.pointerId)
+      if(ours()&&!press.button&&attempt(()=>game.down?.(p.x,p.y),true)===true)window.SlopFeed?.claim(e.pointerId)
     })
     addEventListener('pointermove',e=>{
       if(!press||e.pointerId!==press.id)return
       Object.assign(press,point(e))
       if(Math.hypot(e.clientX-press.sx,e.clientY-press.sy)>11)press.moved=true
-      if(state==='play'&&press.state==='play'&&!press.button)attempt(()=>game.move?.(press.x,press.y),true)
+      if(ours()&&press.state==='play'&&!press.button)attempt(()=>game.move?.(press.x,press.y),true)
     })
     addEventListener('pointerup',e=>{
       if(!press||e.pointerId!==press.id)return
@@ -615,9 +714,10 @@
       if(done.state!==state)return
       if(state==='play') {
         if(done.button) {if(!done.moved)click=done;return}
+        if(!mine())return
         attempt(()=>game.up?.(done.x,done.y),true)
-        if(!done.moved&&state==='play')attempt(()=>game.tap?.(done.x,done.y),true)
-      } else if(!done.moved&&(state==='idle'||overAt>1.1))begin()
+        if(!done.moved&&ours())attempt(()=>game.tap?.(done.x,done.y),true)
+      } else if(!duel&&!done.moved&&(state==='idle'||overAt>1.1))begin()
     })
     addEventListener('pointercancel',e=>{if(press?.id===e.pointerId)drop()})
     addEventListener('blur',()=>{drop();release()})
@@ -629,8 +729,8 @@
       if(down&&e.repeat)return
       if(down)keys.add(name)
       else if(!keys.delete(name))return
-      if(state==='play')attempt(()=>game.key?.(name,down),true)
-      else if(down&&name==='space'&&(state==='idle'||overAt>1.1))begin()
+      if(state==='play') {if(mine())attempt(()=>game.key?.(name,down),true)}
+      else if(!duel&&down&&name==='space'&&(state==='idle'||overAt>1.1))begin()
     })
     addEventListener('resize',resize)
   }
@@ -735,6 +835,7 @@
         if((wait-=step)<=0)act()
         attempt(()=>advance(step))
       }
+      hand()
       if(broken)return false
       looked=round(time*30)%23===0
       safely(paint)
@@ -753,6 +854,7 @@
       if(blank>3)lines.push('The 3D view looked empty, in one plain colour.')
       if(ends.length)lines.push('It reached the end '+ends.length+' times, after '+ends.map(e=>round(e.at)).join(', ')+' seconds, showing '+short(ends[0].title)+'.')
       if(!ends.length&&!broken)lines.push('Random play did not reach an end in '+round(time)+' seconds.')
+      if(pair()&&!passes)lines.push('S.endTurn was never called, so player 2 never had a turn.')
       if(ends.some(e=>e.at<6))lines.push('A round that ends within 6 seconds is probably unfair.')
       often(crowded,'Text that seems to overlap:')
       often(outside,'Text partly off the screen:')
@@ -813,7 +915,7 @@
     game=safely(()=>make(tools(),stage&&window.THREE,tick,(run,ms=0)=>kit.after(ms/1000,run),timer=>{timers=timers.filter(t=>t!==timer)}))
     if(broken)return
     stage?.ready()
-    if(typeof game?.start!=='function'||typeof game.draw!=='function')return crash(Error('Incomplete game'))
+    if(typeof game?.start!=='function'||typeof game.draw!=='function'||(pair()&&(typeof game.save!=='function'||typeof game.load!=='function')))return crash(Error('Incomplete game'))
     // Fonts and layout are ready, so a game that cannot draw fails here.
     stage?.resize()
     reset()
@@ -821,7 +923,8 @@
     if(broken)return
     listen()
     playback()
-    status.textContent=recipe.title+'. '+recipe.controls+' Tap to start.'
+    if(match)show()
+    else if(!duel)status.textContent=recipe.title+'. '+recipe.controls+' Tap to start.'
     post('ready')
   }
   addEventListener('message',e=>{
@@ -832,6 +935,8 @@
       if(!recipe) {recipe=e.data.recipe;build()}
     } else if(type==='slop:test') {
       if(game&&!broken&&!trial)test()
+    } else if(type==='slop:turn') {
+      if(duel&&recipe&&e.data.match)receive(e.data.match,e.data.pending)
     } else if(type==='slop:pause') {
       // The feed repeats this message. Only a change may interrupt a press.
       if(frozen===!!e.data.paused)return
@@ -842,7 +947,7 @@
     } else if(type==='slop:mute') {
       muted=e.data.muted!==false
       soundLevel()
-    } else if(type==='slop:restart'&&game&&!broken) {
+    } else if(type==='slop:restart'&&!duel&&game&&!broken) {
       keys.clear()
       state='idle'
       reset()

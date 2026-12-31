@@ -51,6 +51,12 @@
 .prompt-field .prompt-clear {color:var(--soft)}
 .prompt-sheet .subtle {margin:0}
 .prompt-sheet .subtle strong {color:var(--soft);font-weight:600}
+.two-player-note {display:flex;gap:11px;padding:12px 14px;border-radius:14px;background:var(--raised);font-size:14px;line-height:1.4}
+.two-player-note svg {flex:none;margin-top:1px;color:var(--accent)}
+.two-player-note[data-limited=true] svg {color:#ffd579}
+.two-player-note strong {display:block}
+.two-player-note p {margin:0;color:var(--soft)}
+.two-player-note p + strong {margin-top:7px}
 .prompt-sheet .primary {width:100%;min-height:48px;font-size:15px}
 .prompt-sheet .prompt-progress {text-align:center;align-items:center;gap:13px;padding-top:26px}
 .prompt-progress .spinner {width:32px;height:32px;margin-bottom:5px;color:var(--accent)}

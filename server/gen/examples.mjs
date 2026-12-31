@@ -1,5 +1,5 @@
 /*
- * Two finished games the model sees before it writes one. Both are played from
+ * Finished games the model sees before it writes one. They are played from
  * start to finish by quality/crafted.spec.mjs, so what they show really works.
  */
 export const shooter3dCode=`
@@ -179,6 +179,76 @@ function draw() {
     S.finish({ title: 'Your reading', message: cards.map((c, i) => SPOTS[i] + ': ' + c.data[2] + '.').join('\\n') });
 }
 return { start, update, draw, tap };`
+export const fourInARowCode=`
+const COLORS = ['', '#ff5a4e', '#ffd23e'], N = 6;
+let cells, last, busy, lanes;
+const at = (c, r) => ({ x: (c - 2.5) * 0.98, y: 0.7 + r * 0.98 });
+function piece(i, drop, done) {
+  const { x, y } = at(i % N, Math.floor(i / N));
+  const disc = S.mesh('cylinder', [0.42, 0.42, 0.3], COLORS[cells[i]], { x, y: drop ? 7.4 : y, rx: Math.PI / 2, rough: 0.3 });
+  S.mesh('torus', [0.26, 0.05], '#ffffff', { parent: disc, y: 0.16, rx: Math.PI / 2 });
+  if (drop) S.tween(disc.position, { y }, 0.55, { done });
+}
+function start() {
+  cells = Array(N * N).fill(0);
+  last = -1;
+  busy = false;
+  S.sky('#4b8fd8', '#ffe2b8', 60);
+  S.view([1.6, 6.4, 13.6], [0, 3.1, 0]);
+  S.mesh('floor', [60, 60], '#e9c58d');
+  S.mesh('box', [6.9, 0.4, 1.5], '#7a4a2b', { y: 0.1 });
+  lanes = [];
+  for (let c = 0; c < N; c++) lanes.push(S.mesh('box', [0.9, 6.1, 0.12], '#2f6fd0', { x: at(c, 0).x, y: 3.2, z: -0.3 }));
+  for (let c = 0; c <= N; c++) S.mesh('box', [0.09, 6.2, 0.5], '#1d4f9e', { x: (c - 3) * 0.98, y: 3.2 });
+  for (const s of [-1, 1]) {
+    S.mesh('cylinder', [0.12, 0.2, 5], '#9a6a3c', { x: s * 5, y: 2.5, z: -5 });
+    for (let k = 0; k < 6; k++) S.mesh('cone', [0.35, 2.6], '#3d9a5b', { x: s * 5 + Math.cos(k) * 1.1, y: 5, z: -5 + Math.sin(k) * 1.1, rz: Math.cos(k) * 1.9, rx: Math.sin(k) * -1.9 });
+  }
+}
+function save() { return { cells: [...cells], last }; }
+function load(data) {
+  cells = [...data.cells];
+  last = data.last;
+  cells.forEach((player, i) => { if (player) piece(i, i === last); });
+}
+function won(i) {
+  const c = i % N, r = Math.floor(i / N);
+  const run = (dc, dr) => {
+    let n = 0;
+    for (let x = c + dc, y = r + dr; x >= 0 && x < N && y >= 0 && y < N && cells[y * N + x] === cells[i]; x += dc, y += dr) n++;
+    return n;
+  };
+  return [[1, 0], [0, 1], [1, 1], [1, -1]].some(([a, b]) => run(a, b) + run(-a, -b) >= 3);
+}
+function tap(x, y) {
+  if (busy) return;
+  const c = lanes.indexOf(S.hit(x, y, lanes));
+  if (c < 0) return;
+  let r = 0;
+  while (r < N && cells[r * N + c]) r++;
+  if (r === N) { S.sound('bad'); return; }
+  const player = S.turn;
+  last = r * N + c;
+  cells[last] = player;
+  busy = true;
+  S.sound('tap');
+  piece(last, true, () => {
+    busy = false;
+    S.sound('good');
+    if (won(last)) S.finish({ winner: player, title: S.who(player) + ' got four in a row', message: 'A clean line of four.' });
+    else if (cells.every(Boolean)) S.finish({ winner: 0, title: 'A draw', message: 'The board is full.' });
+    else S.endTurn();
+  });
+}
+function draw() {
+  S.box(90, 16, 180, 40, { r: 20, fill: COLORS[S.turn] });
+  S.text(S.who(S.turn) + ' to play', 180, 36, { size: 17, color: '#1d1929' });
+}
+return { start, draw, tap, save, load };`
+export const twoPlayerExample=`
+
+Example 3, a game for two players. It shows S.turn, S.who, S.endTurn, S.finish, save and load working together:
+${fourInARowCode.trim()}`
 export const examples=`
 
 Two finished games follow, one in real time and one in turns. They show the structure, helpers and finish that work here. Never reuse their subject, names, colours, text or rules unless the idea asks for them.

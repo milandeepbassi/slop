@@ -3,7 +3,7 @@ import { createBudget } from './budget.mjs'
 import { providerFor } from './providers.mjs'
 import { schema, brief, describeDesign, validateDesign } from './design.mjs'
 import { changeBrief, houseIdea, pictureInstructions, playerBrief, playerPicture, playerText } from './player-idea.mjs'
-import { changeInstructions, craftGame, craftSchema, describeCraft, isCrafted, newGameInstructions, sourceCode, storedCraft } from './craft.mjs'
+import { changeInstructions, craftGame, newGame, craftSchema, describeCraft, isCrafted, newGameInstructions, sourceCode, storedCraft } from './craft.mjs'
 import { changedGame, correctRequest, editInstructions, editSchema, repairRequest, reviewRequest } from './edits.mjs'
 import { workStore } from './work.mjs'
 import { mixGame } from '../../mix/index.mjs'
@@ -400,7 +400,7 @@ export function studioFor({store,assets,env={},makeProvider,now=Date.now,pause=m
       const used=await requests.player(owner.username,checkedAt-hourMs)
       if(editing ? used.edited>=editsHourly : used.made>=gamesHourly)throw promptError(editing ? 'EDIT_LIMIT' : 'PLAYER_LIMIT')
       if(used.open>=mostEach)throw promptError('PLAYER_BUSY')
-      const request=styled(changing?.request ?? {schema:craftSchema,brief:description,instructions:newGameInstructions,effort:'low'},picture)
+      const request=styled(changing?.request ?? {...newGame(input),brief:description,effort:'low'},picture)
       const job=await prepare(request).catch(()=>{throw promptError('UNAVAILABLE')})
       if(draftId && (await assets.get(fileKey(draftId)).catch(()=>null) || !await work.begin(draftId,owner.username)))throw noDraft()
       const drafting=draftId ? {id:draftId,round:0,key:draftId,how:changing ? 'remix' : 'new',base:changing?.target.files} : null
