@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Bookmark, ChevronDown, ChevronLeft, ChevronRight, Copy, Box, Users, Zap, History, Inbox, LayoutGrid, Play, Plus, RefreshCw, Search, Shuffle, Sparkles, ThumbsUp, Trophy, X } from 'lucide-react'
-import { ProfilePanel, useProfile } from './Profile.jsx'
+import { ProfileHeading, ProfilePanel, useProfile } from './Profile.jsx'
 import { Avatar, Cover, Dialog, Empty, FollowContext, ErrorNote, Spinner } from './ui.jsx'
 import { copyText, post, read, write } from './api.js'
 import { searchGames, simpleNumber } from './model.js'
@@ -322,8 +322,7 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
   return <main className="library" ref={scroll}>
     <div className="library-content">
       <header className="library-head">
-        {mine && <Avatar/>}
-        <h1>{mine ? 'You' : saved ? 'Saved' : 'Explore'}</h1>
+        {mine ? <><Avatar/><ProfileHeading/></> : <h1>{saved ? 'Saved' : 'Explore'}</h1>}
         {explore && prompt && <div className="game-actions">
           <button className="secondary generate-btn" aria-label="Generate a game" aria-haspopup="dialog" onClick={prompt}>
             <Sparkles size={17}/><span>Generate<span className="game-label"> a game</span></span>
@@ -337,7 +336,6 @@ export default function Library({page,games,bests,recents,move,toggle,navigate,i
             }}/>
           {term && <button aria-label="Clear search" onClick={() => {filter('',genre);search.current.focus()}}><X size={18}/></button>}
         </div>}
-        {mine && <button onClick={rest.submit} className="secondary"><Plus size={17}/>Submit a game</button>}
       </header>
       {mine && <><ProfilePanel/><MatchList {...{games,visitMatch,hydrated}}/></>}
       {mine && <div className="filters" aria-label="Profile sections">

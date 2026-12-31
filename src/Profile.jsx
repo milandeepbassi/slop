@@ -99,6 +99,16 @@ export function ProfileProvider({children}) {
   </ProfileContext.Provider>
 }
 
+// Signed in, the page heading is the username. Everyone else gets the panel below.
+export function ProfileHeading() {
+  const {profile,offline,openProfile}=useProfile()
+  if(!profile || offline) return <h1>You</h1>
+  return <>
+    <h1 className="profile-name"><PlayerLink name={'@'+profile.username}/></h1>
+    <button className="secondary" onClick={()=>openProfile('manage')}><KeyRound size={17}/>Manage profile</button>
+  </>
+}
+
 export function ProfilePanel() {
   const {profile,ready,offline,openProfile,refreshProfile}=useProfile()
   if(!ready) return <section className="profile-panel"><Spinner label="Checking sign-in"/></section>
@@ -106,10 +116,7 @@ export function ProfilePanel() {
     <div className="profile-intro"><p>Can’t check your profile right now.</p></div>
     <button className="secondary" onClick={refreshProfile}><RefreshCw size={17}/>Try again</button>
   </section>
-  if(profile) return <section aria-label="Your username" className="profile-panel signed">
-    <div className="profile-intro"><strong><PlayerLink name={'@'+profile.username}/></strong></div>
-    <button className="secondary" onClick={()=>openProfile('manage')}><KeyRound size={17}/>Manage profile</button>
-  </section>
+  if(profile) return null
   return <section aria-label="Your username" className="profile-panel">
     <div className="profile-intro"><AtSign size={24}/><p>Put your name on your games and comments.</p></div>
     <div className="profile-actions">
