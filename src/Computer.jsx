@@ -3,6 +3,7 @@ import {Laptop, X} from 'lucide-react'
 import {api} from './api.js'
 import {ErrorNote, Spinner} from './ui.jsx'
 import {useProfile} from './Profile.jsx'
+import {ComputerChats} from './ComputerChat.jsx'
 import './computer.css'
 
 /* Games that Slop Maker makes on the player's own computer. A phone sends the
@@ -43,8 +44,9 @@ export function useComputer(wanted=true,published) {
     document.addEventListener('visibilitychange',look)
     return ()=>{over=true;clearTimeout(timer);document.removeEventListener('visibilitychange',look)}
   },[name,wanted,take])
+  const reload=useCallback(()=>tell.current?.(),[])
   const send=useCallback(async order=>take(await ask({order})),[take])
-  return {computer:seen?.computer ?? null,orders:seen?.orders.filter(live) ?? [],send}
+  return {computer:seen?.computer ?? null,orders:seen?.orders.filter(live) ?? [],chats:seen?.chats ?? [],send,reload}
 }
 
 // Who makes the game, in one line. The player's own computer does whenever it can.
@@ -76,4 +78,8 @@ function ComputerGame({order:{id,idea,title,state,note,screens,game},send}) {
     </div>
   </section>
 }
-export const ComputerGames=({orders,send})=>orders.map(order=><ComputerGame key={order.id} order={order} send={send}/>)
+// A game that is on the computer by now has its chat there. An older Slop Maker sends none.
+export function ComputerGames({orders,chats=[],computer,send,reload}) {
+  const begun=new Set(chats.map(({order})=>order))
+  return <>{orders.filter(({id})=>!begun.has(id)).map(order=><ComputerGame key={order.id} order={order} send={send}/>)}<ComputerChats {...{chats,computer,reload}}/></>
+}

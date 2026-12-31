@@ -1,4 +1,5 @@
 //! What the window can do: make games, change them, and publish them.
+mod chat;
 mod phone;
 
 use crate::{
@@ -68,6 +69,8 @@ pub struct Maker {
     publishing: Mutex<HashSet<String>>,
     person: Mutex<Person>,
     phone: Mutex<phone::Phone>,
+    /// What each game's AI is doing right now, for the phone.
+    doing: Mutex<HashMap<String, String>>,
     /// Slop is asked for games one time at a time, so none is made twice.
     asking: Mutex<()>,
     minds: [Mutex<Mind>; 2],
@@ -161,6 +164,17 @@ impl Kit for Work {
         self.maker.change(&self.game, change)
     }
     fn note(&self, note: Note) {
+        let doing = match &note {
+            Note::Doing(text) => Some(text.to_string()),
+            Note::Written(_) => Some("Writing".into()),
+            Note::Testing => Some("Playing it to find problems".into()),
+            Note::Compacting => Some("Compacting the conversation to make room".into()),
+            Note::Context { .. } => None,
+            _ => Some("Thinking".into()),
+        };
+        if let Some(doing) = doing {
+            lock(&self.maker.doing).insert(self.id.clone(), doing);
+        }
         let mut progress = json!({ "id": self.id });
         match note {
             // It stays in the game's log, so a person can read later how it went.
@@ -193,7 +207,7 @@ impl Maker {
         let site = Site::new(&std::env::var("SLOP_MAKER_SITE").unwrap_or_else(|_| SITE.into()));
         let _ = std::fs::create_dir_all(data.join("work"));
         Arc::new(Self {
-            games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }), phone: Mutex::new(phone::Phone::read(&data)), asking: Mutex::default(),
+            games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }), phone: Mutex::new(phone::Phone::read(&data)), asking: Mutex::default(), doing: Mutex::default(),
             minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), linking: Mutex::default(), downloading: Stop::default(), pick: Mutex::new(pick), voice: Mutex::default(), data,
         })
     }

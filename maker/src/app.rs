@@ -278,7 +278,7 @@ pub fn run() -> ! {
     #[cfg(windows)]
     system::own_icon(tao::platform::windows::WindowExtWindows::hwnd(&main.frame));
 
-    let (updating, going, calling) = (maker.clone(), maker.clone(), maker.clone());
+    let (updating, going, calling, talking) = (maker.clone(), maker.clone(), maker.clone(), maker.clone());
     for who in Who::ALL {
         let checking = maker.clone();
         thread::spawn(move || checking.check(who));
@@ -286,6 +286,7 @@ pub fn run() -> ! {
     thread::spawn(move || updating.keep_updated());
     thread::spawn(move || going.keep_going());
     thread::spawn(move || calling.keep_phone());
+    thread::spawn(move || talking.keep_chats());
 
     let mut tester: Option<(String, Pane)> = None;
     let closed = OnceLock::new();

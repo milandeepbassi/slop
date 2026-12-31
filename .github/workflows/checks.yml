@@ -34,7 +34,8 @@ jobs:
       - name: Start an isolated arcade
         run: |
           trap 'docker compose down --volumes' EXIT
-          docker compose up --build --wait --wait-timeout 120
+          # The container is gone after this step, so say why it did not start.
+          docker compose up --build --wait --wait-timeout 120 || { docker compose ps --all; docker compose logs; exit 1; }
           curl -fsS http://127.0.0.1:8787/api/health
           curl -fsS http://127.0.0.1:8787/api/generation | grep '"visible":false'
 

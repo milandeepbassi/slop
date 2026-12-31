@@ -100,8 +100,8 @@ function aiRow(who,settings) {
     wait:now==='checking',done:ready && 'Ready',name:body && {ready:'Details',missing:'Set up',downloading:'Show','signed-out':'Sign in',failed:'Look'}[now],body})
 }
 
-const phoneWords=()=>state.username ? 'Open Slop on your phone as @'+state.username+' and describe a game. This computer builds it, on your plan, while Slop Maker is open. Anyone signed in to that account can do this.'
-  : 'You can start games from your phone too, built here on your plan. Anyone signed in to your Slop account can do this.'
+const phoneWords=()=>state.username ? 'Open Slop on your phone as @'+state.username+' to start games, read their chats and ask for changes, under You, then My games. This computer does the work, on your plan, while Slop Maker is open. Anyone signed in to that account can do this.'
+  : 'You can also start games, read their chats and ask for changes from your phone. This computer does the work, on your plan. Anyone signed in to your Slop account can do this.'
 const group=(title,about,...rows)=>el('section',{class:'set-group'},el('h2',{},title),about && el('p',{class:'muted small'},about),el('div',{class:'set-rows'},rows))
 const plainRow=(picture,title,about,act)=>el('div',{class:'set-row'},el('div',{class:'set-head'},el('span',{class:'set-mark'},picture),el('div',{},el('strong',{},title),el('span',{class:'muted small'},about)),act))
 
@@ -141,7 +141,7 @@ function settings(who) {
 }
 function settingsPage() {
   const {phone,username,voice,version,update}=state
-  const flip=el('button',{class:'switch',type:'button',role:'switch','aria-checked':String(Boolean(username && phone)),'aria-label':'Start games from your phone',disabled:!username,onclick:attempt(()=>maker.phone(!phone))},el('i'))
+  const flip=el('button',{class:'switch',type:'button',role:'switch','aria-checked':String(Boolean(username && phone)),'aria-label':'Use Slop Maker from your phone',disabled:!username,onclick:attempt(()=>maker.phone(!phone))},el('i'))
   return el('div',{class:'setup'},el('header',{},el('h1',{},'Settings')),
     group('Your account',null,accountRow(true),plainRow(icon(icons.phone),'Your phone',phoneWords(),flip)),
     group('Who builds your games','You choose the model in the message box.',aiRow('chatgpt',true),aiRow('claude',true)),
