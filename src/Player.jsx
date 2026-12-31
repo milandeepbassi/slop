@@ -4,6 +4,7 @@ import { Cover, Spinner } from './ui.jsx'
 import { api, post } from './api.js'
 import { FixButton } from './Generation.jsx'
 import { recipeFor } from './maker.js'
+import { FullSlide } from './FullGame.jsx'
 import { closeSound, gateSound, heardSound, onSound, soundOffer } from './sound.js'
 
 export const FRAME_ATTRS = {
@@ -19,7 +20,7 @@ export function toFrame(frame, action, extra) {
 
 // AI games take a route that keeps them in the feed. Reports on Slop's own
 // games never hide them.
-function CrashPanel({game,crashed,error,version,retry,skip,open,budget}) {
+export function CrashPanel({game,crashed,error,version,retry,skip,skipName='Next game',open,budget}) {
   const [report,setReport] = useState('')
   async function send() {
     setReport('sending')
@@ -38,11 +39,13 @@ function CrashPanel({game,crashed,error,version,retry,skip,open,budget}) {
       {report==='sent' ? <Check size={16}/> : <Flag size={16}/>}
       <span aria-live="polite">{{sending:'Sending…',sent:'Reported, thank you',failed:'Couldn’t send. Try again'}[report] || (crashed ? 'Report this bug' : 'Report this problem')}</span>
     </button>}
-    <button className="plain" onClick={skip}><SkipForward size={15}/> Next game</button>
+    <button className="plain" onClick={skip}><SkipForward size={15}/> {skipName}</button>
   </div>
 }
 
-export function Player({ game, slot, play, blocked, paused, muted, onEvent, activeFrame, cycle, retry, skip, unavailable, open, budget }) {
+export const Player = props => props.game.screens ? <FullSlide {...props}/> : <FramePlayer {...props}/>
+
+function FramePlayer({ game, slot, play, blocked, paused, muted, onEvent, activeFrame, cycle, retry, skip, unavailable, open, budget }) {
   const frame = useRef(null)
   const latest = useRef()
   latest.current = { onEvent, active:slot === 0, muted, blocked, paused }
@@ -54,11 +57,12 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
   const [lite,setLite] = useState(!!game.liteMode)
   const canRetryLite = game.render==='webgl' && game.fallback && !lite
   const [bridged, setBridged] = useState(false)
+  const [left, setLeft] = useState(false)
   const builtin = game.source !== 'community'
   const active = slot === 0
   const [remote,setRemote] = useState('cover')
   const [activated,setActivated] = useState(false)
-  const showFrame = play && (builtin || (active && !blocked && remote === 'allowed'))
+  const showFrame = play && !left && (builtin || (active && !blocked && remote === 'allowed'))
   const launch = active && !builtin && !blocked && activated
   useLayoutEffect(() => {
     if (!active) setActivated(false)
@@ -108,6 +112,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     return () => closeSound(el)
   },[showFrame,cycle,game.id,lite])
 
+  useLayoutEffect(() => setLeft(false),[cycle,game.id])
   useLayoutEffect(() => {
     if (!showFrame) return
     setReady(false)
@@ -117,6 +122,7 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
     let seen = false
     let disposed = false
     let focusTimer
+    let loads = 0
     const fail = window.setTimeout(() => {
       if(seen)return
       if(canRetryLite)setLite(true)
@@ -165,6 +171,14 @@ export function Player({ game, slot, play, blocked, paused, muted, onEvent, acti
       latest.current.onEvent(msg)
     }
     function loaded() {
+      // Slop's own frame loads once. After that, the game's code has opened
+      // another page in it, which nobody has reviewed.
+      if (game.source==='ai' && ++loads>1) {
+        setError('The game tried to open another page')
+        setBroken('crashed')
+        setLeft(true)
+        return
+      }
       toFrame(frame.current,'hello')
       configure()
       if (!builtin) {

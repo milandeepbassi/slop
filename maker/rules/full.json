@@ -1,0 +1,42 @@
+{
+ "type": "object",
+ "properties": {
+  "title": {
+   "type": "string",
+   "description": "The game's title, at most 40 characters. Keep it once it has one"
+  },
+  "description": {
+   "type": "string",
+   "description": "What the game is, for its page, at most 160 characters"
+  },
+  "controls": {
+   "type": "string",
+   "description": "How to play, at most 110 characters, such as: WASD to move, mouse to aim, click to fire"
+  },
+  "category": {
+   "type": "string",
+   "enum": [
+    "Arcade",
+    "Action",
+    "Racing",
+    "Puzzle",
+    "Sports",
+    "Strategy",
+    "Simulation",
+    "Other"
+   ]
+  },
+  "accent": {
+   "type": "string",
+   "description": "The colour that fits the game best, as #rrggbb"
+  }
+ },
+ "required": [
+  "title",
+  "description",
+  "controls",
+  "category",
+  "accent"
+ ],
+ "additionalProperties": false
+}

@@ -1,0 +1,48 @@
+{
+ "type": "object",
+ "properties": {
+  "title": {
+   "type": "string",
+   "description": "Original title, 2 to 4 words, at most 40 characters"
+  },
+  "pitch": {
+   "type": "string",
+   "description": "What makes it fun, in one or two plain sentences"
+  },
+  "first": {
+   "type": "string",
+   "description": "What the first version holds: the place, the controls, the camera and the main action, and how each should feel"
+  },
+  "steps": {
+   "type": "array",
+   "minItems": 5,
+   "maxItems": 12,
+   "description": "What to add after that, in order. Each step leaves a complete, playable game",
+   "items": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "description": "2 to 5 words a player understands"
+     },
+     "goal": {
+      "type": "string",
+      "description": "What to add, how it looks and how it should feel, in three to six sentences"
+     }
+    },
+    "required": [
+     "name",
+     "goal"
+    ],
+    "additionalProperties": false
+   }
+  }
+ },
+ "required": [
+  "title",
+  "pitch",
+  "first",
+  "steps"
+ ],
+ "additionalProperties": false
+}

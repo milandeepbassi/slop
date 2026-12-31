@@ -47,6 +47,10 @@ The model receives the player's text and the current game, without usernames. A 
 
 `POST /api/generation` accepts `{prompt}`, `{prompt, improve: id}`, `{prompt, remix: id}` or `{undo: id}`.
 
+## Bigger games from a computer
+
+[Slop Maker](slop-maker.md) is a desktop app that makes games with the player's own ChatGPT plan and publishes them here. These games use none of the AI budget, but only work while player prompts are on.
+
 ## Automatic repairs
 
 When player prompts are on, Slop also tries to fix [reported crashes](review.md#respond-to-reports) in 3D and newer 2D AI games. The scheduled job picks the oldest report from the last day that names a line in the game's current version. The model gets the error, that line and the game, and may only edit the code. The game keeps its name, look, address, votes and owner, who can undo the repair like any other improvement.

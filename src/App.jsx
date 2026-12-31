@@ -406,7 +406,7 @@ export default function App() {
     {loading ? <main className="startup"><Spinner label="Loading the feed"/></main>
     : failure ? <main className="startup"><Empty title="The feed didn’t load" copy={failure} action="Try again" onAction={() => load()} icon={AlertTriangle}/></main>
     : <>
-      {game && <Feed games={feed} {...{hydrated,game,move,muted,changeSound,score,rankGame,toggle,target,navigate,unavailable,open,budget}} best={bests[game.id]} online={players.online}
+      {game && <Feed games={feed} {...{hydrated,game,move,muted,changeSound,score,rankGame,toggle,target,navigate,unavailable,notify,open,budget}} best={bests[game.id]} online={players.online}
         rank={rank?.id===game.id && rank.version===game.version ? rank.place : 0} swiped={homeScreen.swiped} recordPlay={id=>{recordPlay(id);homeScreen.played()}}
         visible={page === 'feed'} blocked={!!modal || page !== 'feed'} />}
       {!game && page === 'feed' && <main className="startup"><Empty title="It’s quiet here" copy="Be the first to submit a game." action="Submit game" onAction={submit}/></main>}
