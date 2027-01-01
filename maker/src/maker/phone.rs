@@ -153,7 +153,7 @@ impl Maker {
             match (mine.get(id), order["state"].as_str()) {
                 // A game that was deleted here a moment ago is not made again.
                 (None, Some("making")) if !lock(&self.phone).gone.iter().any(|g| g == id) => {
-                    if let Err(why) = self.make(&order["idea"], &Value::Null, Some(id.into())) {
+                    if let Err(why) = self.make(&order["idea"], &Value::Null, &Value::Null, Some(id.into())) {
                         eprintln!("[phone] {}", why.message);
                     }
                 }

@@ -46,6 +46,7 @@ struct Job {
     recipe: String,
     /// The folder of a full game.
     root: Option<PathBuf>,
+    wide: bool,
     to: Sender<Value>,
 }
 
@@ -85,7 +86,7 @@ impl Window for Desk {
         #[cfg(feature = "drive")]
         let began = Instant::now();
         let (token, (to, said)) = (hex(&random::<16>()), mpsc::channel());
-        lock(&self.0.jobs).insert(token.clone(), Job { recipe: recipe.to_string(), root: root.map(Into::into), to });
+        lock(&self.0.jobs).insert(token.clone(), Job { recipe: recipe.to_string(), root: root.map(Into::into), wide: root.is_some() && recipe["shape"] != "portrait", to });
         self.0.send(Ui::Test(token.clone()));
         let wait = |limit: Duration| {
             let end = Instant::now() + limit;
@@ -302,8 +303,8 @@ pub fn run() -> ! {
             }
             Event::UserEvent(Ui::Test(token)) => {
                 // Linux gives a page no size until its window shows. Only tests run there.
-                let full = lock(&shared.jobs).get(&token).is_some_and(|job| job.root.is_some());
-                let size = if full { LogicalSize::new(1280.0, 720.0) } else { LogicalSize::new(390.0, 760.0) };
+                let wide = lock(&shared.jobs).get(&token).is_some_and(|job| job.wide);
+                let size = if wide { LogicalSize::new(1280.0, 720.0) } else { LogicalSize::new(390.0, 760.0) };
                 let look = WindowBuilder::new().with_title("Slop Maker test").with_inner_size(size).with_visible(cfg!(target_os = "linux"));
                 // A browser of its own, so a game that hangs cannot hold up the window.
                 match Pane::new(target, WebContext::new(Some(data.join("test"))), &answer, look, &format!("/tester/index.html#{token}")) {

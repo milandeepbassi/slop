@@ -6,8 +6,8 @@ Slop Maker is a desktop app that makes games for Slop on your own computer. It u
 
 1. Open the app and scan the QR code with your phone. Slop opens and asks if you want to connect this computer. If you have no username yet, you choose one there first. You can also use the computer's own browser, or type the code under **You**, **Manage profile**, **Connect Slop Maker**.
 2. Connect ChatGPT, Claude or both. If the app finds Codex on your computer, it uses that and the account it is signed in to. If not, it offers to download Codex from OpenAI and opens OpenAI's own sign-in page. For Claude, install Claude Code from Anthropic. The app finds it and starts its own sign-in.
-3. Describe a game. You can add pictures, sounds, models and other files, or speak instead of typing. The AI decides how big the game should be and which screens it suits, and says so. Tell it if you want something else.
-4. Play it at any time, and ask for changes in your own words. Go back a version if you don't like one.
+3. Describe a game. You can add pictures, sounds, models and other files, or speak instead of typing. The AI decides how big the game should be and which screens it suits, and says so. Tell it if you want something else. Next to the model you can choose **Portrait** or **Horizontal**, or leave it on **Auto**. Horizontal games are always [full games](#full-games).
+4. Play it at any time. **View portrait** and **View horizontal** show it in the other shape, without changing the game. Ask for changes in your own words. Go back a version if you don't like one.
 5. Press **Publish**. It goes on Slop under your username.
 
 The layout follows [T3 Code](https://github.com/pingdotgg/t3code). In the message box you choose the model and how hard it thinks, for new games and at any point in a chat. The box also shows how full the AI’s context is. When it is nearly full, the AI compacts it and goes on.
@@ -41,6 +41,8 @@ What you send while it works reaches it right away, and it takes that in at its 
 Models that offer it have **Persistent** as an effort. The AI then builds the whole game in one run, which Codex lets go on for up to 24 hours, and hands you a version to play after each large improvement. This uses much more of your plan. You can stop it at any time, and the last version stays.
 
 With both AIs connected, the one that builds also gets a `delegate` tool. It hands a piece of work to the other one, such as a review or, from Claude to ChatGPT, making a picture. The other one has the same tools and folder, but can't delegate again. T3 Code's agents hand each other work in a similar way.
+
+A full game is horizontal, unless you choose or ask for portrait. The AI designs it for that shape, and the app plays it in a window of that shape. You can ask for the other one later.
 
 Each version keeps all its files, so you can go back. **Open folder** shows the project, where you can add files of your own. The game runs without access to the internet, your files or the app. When you publish, you choose **Desktop only** or **Phone and desktop**, and you can change that later. Desktop-only games get a shelf in Explore on computers. On a phone they show a short clip and a link to play them on a computer.
 

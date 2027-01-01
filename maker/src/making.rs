@@ -155,7 +155,18 @@ fn take(reply: &mut Value, name: &str) -> Value {
 struct Decision {
     size: String,
     screens: String,
+    #[serde(default)]
+    shape: String,
     said: String,
+}
+
+/// What an AI that builds a full game is told about its shape.
+fn shaped(shape: &str) -> &'static str {
+    if shape == "portrait" {
+        "It is a portrait game: design every screen for an upright window, about 9 by 16 and from 360 by 640 up. In a wide window, keep the play area upright in the middle at full height, with a calm background beside it. The play tool shows it in an upright window."
+    } else {
+        "It is a horizontal game: design it for a wide window, about 16 by 9."
+    }
 }
 
 fn take_said(reply: &mut Value) -> Option<String> {
@@ -238,6 +249,7 @@ struct Worker<'a> {
 fn leading() -> [Value; 2] {
     let mut about: Value = serde_json::from_str(include_str!("../rules/full.json")).expect("valid JSON");
     about = with(about, "screens", json!({ "type": "string", "enum": ["desktop", "both"], "description": "Where it is meant to be played: desktop for computers only, both for phones too. Keep it as it is unless the player asks" }));
+    about["properties"]["shape"] = json!({ "type": "string", "enum": ["portrait", "horizontal"], "description": "Leave this out, unless the player asks for the other shape: portrait is upright, horizontal is wide. Then set it first, and lay every screen out again for it" });
     [json!({ "name": "describe_game", "description": "Sets what the game is called and how its page describes it. Needed once, before the first version, and again when something in it is no longer right.", "inputSchema": about }),
         json!({ "name": "share_version", "description": "Tests the game as it is now and, if it works, gives it to the player as a new version to play while you go on. Says how the test went.",
             "inputSchema": { "type": "object", "properties": { "said": { "type": "string", "description": "One to three short sentences to the player: what is new, and what to try. Plain words, nothing about code" } }, "required": ["said"], "additionalProperties": false } })]
@@ -390,10 +402,13 @@ impl Worker<'_> {
                 return Err(format!("{name} is missing or can’t be that."));
             }
         }
-        let screens = take(&mut about, "screens");
+        let (screens, shape) = (take(&mut about, "screens"), take(&mut about, "shape"));
         self.making.kit.change(&mut |g| {
             g.about = about.clone();
             g.screens = screens.as_str().unwrap_or("desktop").into();
+            if let Some(shape) = shape.as_str().filter(|s| ["portrait", "horizontal"].contains(s)) {
+                g.shape = shape.into();
+            }
         }).map_err(|f| f.message)?;
         Ok("Saved.".to_string().into())
     }
@@ -436,8 +451,8 @@ impl Making<'_> {
     }
 
     fn version(&self, project: &Project, tested: &Tested) -> Result<Version, Fault> {
-        let source = lock(self.game).about.clone();
-        Ok(Version { source, files: project.snapshot(&tested.pictures)?, score: tested.score, report: tested.report.clone(), shots: tested.shots.clone(), ..Default::default() })
+        let (source, shape) = { let g = lock(self.game); (g.about.clone(), g.shape().to_string()) };
+        Ok(Version { source, shape, files: project.snapshot(&tested.pictures)?, score: tested.score, report: tested.report.clone(), shots: tested.shots.clone(), ..Default::default() })
     }
 
     /// Gives the player a version while the AI goes on.
@@ -597,12 +612,12 @@ impl Making<'_> {
             // From before games kept this themselves.
             self.kit.change(&mut |g| if let Some(v) = g.versions.last().filter(|v| !v.files.is_empty()) { g.about = v.source.clone() })?;
         }
-        let (plan, before, asked, screens, about, knows) = {
+        let (plan, before, asked, screens, shape, about, knows) = {
             let g = lock(self.game);
             let asked: Vec<String> = g.log.iter().filter(|l| ["you", "step", "said"].contains(&l.kind.as_str())).map(|l| format!("{}: {}", if l.kind == "said" { "Built" } else { "Asked" }, l.text)).collect();
             // One from when it was a smaller game has no files to go back to.
             let before = g.latest().filter(|v| !v.files.is_empty()).cloned();
-            (g.plan.clone(), before, asked[asked.len().saturating_sub(30)..].join("\n"), g.screens.clone(), g.about.clone(), g.talk.as_ref().and_then(|t| t.at.filter(|_| !t.stale)))
+            (g.plan.clone(), before, asked[asked.len().saturating_sub(30)..].join("\n"), g.screens.clone(), shaped(g.shape()), g.about.clone(), g.talk.as_ref().and_then(|t| t.at.filter(|_| !t.stale)))
         };
         let plays = if screens == "both" { "computers, and phones by touch too: touch controls that only show on a touch screen, a layout that also fits a small screen held upright or sideways, and lighter effects there" } else { "computers, with a keyboard, a mouse and a large screen" };
         // What has happened to the folder that the conversation doesn't know of.
@@ -621,7 +636,7 @@ impl Making<'_> {
         let goal = format!("{goal}{also}");
         let mut question = Question {
             instructions: format!("{}{}", include_str!("../rules/full.md"), include_str!("../rules/talk.md")),
-            text: format!("The idea:\n{}\n\nThe plan:\n{}\n\nWhat has happened so far:\n{asked}\n\nWhat the game is called and how it is described now:\n{about}\n\nIt is played on {plays}. Files the player adds are in new/.\n\nThe folder may hold unfinished work on this step. Do this now:\n{goal}{words}", json!(self.idea), json!(plan)),
+            text: format!("The idea:\n{}\n\nThe plan:\n{}\n\nWhat has happened so far:\n{asked}\n\nWhat the game is called and how it is described now:\n{about}\n\nIt is played on {plays}. {shape} Files the player adds are in new/.\n\nThe folder may hold unfinished work on this step. Do this now:\n{goal}{words}", json!(self.idea), json!(plan)),
             more: Some(format!("{folder}Do this now:\n{goal}{words}")),
             effort,
             images: pictures,
@@ -730,7 +745,9 @@ impl Making<'_> {
         if take(&mut reply, "outgrows") == true {
             return self.kit.change(&mut |g| {
                 g.say("said", said.clone().unwrap_or_else(|| "That needs a larger game, so I’m building it again for computers.".into()));
-                (g.size, g.screens, g.plan, g.step, g.polished) = ("full".into(), "desktop".into(), None, 0, 0);
+                let upright = g.wants == "portrait";
+                (g.size, g.screens, g.plan, g.step, g.polished) = ("full".into(), if upright { "both" } else { "desktop" }.into(), None, 0, 0);
+                g.shape = if upright { "portrait" } else { "horizontal" }.into();
             });
         }
         match self.finish(Some(now.source), reply)? {
@@ -747,18 +764,26 @@ impl Making<'_> {
     fn decide(&self) -> Result<(), Fault> {
         self.begin("step", "Working out what to make")?;
         let (words, images) = self.given(&lock(self.game).files.clone())?;
+        let wants = lock(self.game).wants.clone();
+        let chose = match wants.as_str() {
+            "portrait" => "\n\nThe player chose a portrait game, held upright. Any size can be that.",
+            "horizontal" => "\n\nThe player chose a horizontal game, so its size is full.",
+            _ => "",
+        };
         let answer = self.ask(&Question {
             instructions: include_str!("../rules/decide.md").trim_end().to_string() + DIRECT, schema: serde_json::from_str(include_str!("../rules/decide.json")).expect("valid JSON"),
-            text: format!("The idea:\n{}{words}{}", json!(self.idea), if self.persistent() { "\n\nThe player chose to have the AI work on it for a long time, so its size is full." } else { "" }), images, effort: "low", ..Default::default()
+            text: format!("The idea:\n{}{words}{chose}{}", json!(self.idea), if self.persistent() { "\n\nThe player chose to have the AI work on it for a long time, so its size is full." } else { "" }), images, effort: "low", ..Default::default()
         })?;
-        let Decision { mut size, screens, said } = serde_json::from_value(answer).map_err(|_| Fault::new("UNREADABLE", "The AI gave an answer that can’t be used."))?;
-        // A long run needs a game with room to grow.
-        if self.persistent() {
+        let Decision { mut size, screens, shape, said } = serde_json::from_value(answer).map_err(|_| Fault::new("UNREADABLE", "The AI gave an answer that can’t be used."))?;
+        // A long run needs a game with room to grow, and only full games can be wide.
+        if self.persistent() || wants == "horizontal" {
             size = "full".into();
         }
         self.kit.change(&mut |g| {
             g.size = if ["full", "quick"].contains(&size.as_str()) { size.clone() } else { "big".into() };
             g.screens = if g.size == "full" && screens != "both" { "desktop" } else { "both" }.into();
+            let upright = g.size != "full" || if wants.is_empty() { shape == "portrait" } else { wants == "portrait" };
+            g.shape = if upright { "portrait" } else { "horizontal" }.into();
             g.say("said", first(said.trim(), 600));
         })
     }
@@ -768,14 +793,15 @@ impl Making<'_> {
         let (rules, schema) = if self.full() { (include_str!("../rules/plan-full.md"), include_str!("../rules/plan-full.json")) } else { (include_str!("../rules/plan.md"), include_str!("../rules/plan.json")) };
         let instructions = rules.trim_end().replace("{most}", &self.facts["most"].to_string()) + DIRECT;
         let schema = serde_json::from_str(schema).expect("valid JSON");
-        let (files, smaller, asked, screens) = {
+        let (files, smaller, asked, screens, shape) = {
             let g = lock(self.game);
-            (g.files.clone(), g.latest().map(|v| json!({ "title": v.source["title"], "description": v.source["description"], "controls": v.source["controls"] })), g.log.iter().filter(|l| l.kind == "you").map(|l| l.text.clone()).collect::<Vec<_>>(), g.screens.clone())
+            (g.files.clone(), g.latest().map(|v| json!({ "title": v.source["title"], "description": v.source["description"], "controls": v.source["controls"] })), g.log.iter().filter(|l| l.kind == "you").map(|l| l.text.clone()).collect::<Vec<_>>(), g.screens.clone(), shaped(g.shape()))
         };
         let (words, images) = self.given(&files)?;
         let mut text = format!("The idea:\n{}{words}", json!(self.idea));
         if self.full() {
             text += if screens == "both" { "\n\nIt has to play well on phones by touch too." } else { "\n\nIt is for computers only." };
+            text += &format!(" {shape}");
         }
         // It was a smaller game until the person asked for more than that could be.
         if let Some(smaller) = smaller {

@@ -28,7 +28,7 @@ let start=null
 function startPage() {
   if(!start) {
     const box=composer({key:'new',id:'idea',label:'Describe your game',pick:()=>usual(),choose:next=>maker.choose(null,next),
-      placeholder:()=>'Describe your game. Add pictures, sounds or models if you have them.',send:async(text,files)=>open(await maker.create(text,files))})
+      placeholder:()=>'Describe your game. Add pictures, sounds or models if you have them.',shapes:true,send:async(text,files,_,shape)=>open(await maker.create(text,files,shape))})
     start={box,node:el('div',{class:'start'},el('h1',{},'What should we build?'),box.node,
       el('p',{class:'muted small hint'},'The AI works out how big it should be and which screens it suits. ',el('button',{class:'link',type:'button',onclick:attempt(()=>state.username ? bringDialog() : connectDialog(bringDialog))},'Or go on with a game from Slop')))}
   }
@@ -184,7 +184,7 @@ function note() {
 function drawGame() {
   if(page?.id!==game.id) {page=makePage(game.id);follow=true}
   const {head,log,queue,seen}=page
-  head.replaceChildren(el('div',{},el('h2',{},game.title),el('span',{class:'muted small'},(!game.size ? 'New game' : game.meant==='desktop' ? 'For computers' : 'For phones and computers')+(game.phone ? ', started on your phone' : ''))),el('div',{class:'row'},
+  head.replaceChildren(el('div',{},el('h2',{},game.title),el('span',{class:'muted small'},(!game.size ? 'New game' : shapeNames[game.shape]+(game.meant==='desktop' ? ', for computers' : ', for phones and computers'))+(game.phone ? ', started on your phone' : ''))),el('div',{class:'row'},
     game.size==='full' && el('button',{class:'link',title:'Add pictures, sounds or models of your own, then ask for them to be used',onclick:attempt(()=>maker.openLink('folder',game.id))},'Open folder'),
     el('button',{class:'link',onclick:()=>removeDialog()},'Delete')))
   const list=[{kind:'you',text:game.idea,files:game.files},...pieces(game)]
@@ -207,12 +207,15 @@ function drawGame() {
   if(follow)toEnd()
 }
 
+// A person can look at a game in the other shape too. It starts in its own.
+let turned=null
+const frameClass=()=>(game.shape==='portrait')!==(turned===game.id) ? 'phone' : 'screen'
 function closePreview() {document.body.classList.remove('large');preview?.close();preview=null;shownAt=null}
 function stage() {
   if(!game || place!=='games') {closePreview();$('stage').replaceChildren();return}
   if(!game.recipe) {
     closePreview()
-    $('stage').replaceChildren(...game.size ? [el('div',{class:game.size==='full' ? 'screen' : 'phone'},el('div',{class:'wait'},'You can play here as soon as the first version works.'))] : [])
+    $('stage').replaceChildren(...game.size ? [el('div',{class:game.shape==='portrait' ? 'phone' : 'screen'},el('div',{class:'wait'},'You can play here as soon as the first version works.'))] : [])
     return
   }
   const key=game.id+game.made
@@ -227,12 +230,14 @@ function stage() {
       if(type==='slop:save' && typeof data==='string' && data.length<=200_000)localStorage.setItem(saves,data)
       if(type==='slop:failed')toast('This version stopped with an error. Ask for a fix below.')
     }})
-    $('stage').replaceChildren(el('div',{class:full ? 'screen' : 'phone'},preview.frame),el('div',{class:'row',id:'actions'}))
+    $('stage').replaceChildren(el('div',{class:frameClass()},preview.frame),el('div',{class:'row',id:'actions'}))
   }
   const changed=game.publishedAt!==game.made
   const full=Boolean(game.recipe.full),large=document.body.classList.contains('large')
+  preview.frame.parentNode.className=frameClass()
   $('actions').replaceChildren(...[
     full && el('button',{class:'secondary',onclick:()=>{document.body.classList.toggle('large');preview.frame.focus();stage()}},large ? 'Smaller' : 'Fill the window'),
+    !large && el('button',{class:'secondary turn',title:'Only changes how you see it here',onclick:()=>{turned=turned===game.id ? null : game.id;stage();$('actions').querySelector('.turn').focus()}},icon(icons[frameClass()==='phone' ? 'horizontal' : 'portrait']),frameClass()==='phone' ? 'View horizontal' : 'View portrait'),
     el('button',{class:'secondary',onclick:()=>{muted=!muted;preview.send('mute',{muted});stage()}},muted ? 'Sound on' : 'Sound off'),
     game.url && el('button',{class:'secondary',onclick:attempt(()=>maker.openLink('game',game.id))},'Open on Slop'),
     full && game.url && !changed && el('button',{class:'secondary',onclick:()=>screensDialog()},'Where it plays'),

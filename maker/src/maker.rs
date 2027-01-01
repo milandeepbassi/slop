@@ -113,7 +113,7 @@ fn view(game: &Game) -> Value {
         "idea": game.idea, "files": game.files, "size": game.size, "lead": Who::from(&game.pick.lead).id(), "model": game.pick.model, "effort": game.pick.effort, "context": game.context, "phone": game.order.is_some(), "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
         "requests": game.requests, "problem": game.problem, "unfinished": game.unfinished(), "waits": game.waits,
         "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| if !v.files.is_empty() { json!({ "full": format!("{}.{}", game.id, v.at) }) } else { v.recipe.clone() }),
-        "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url), "screens": out.map(|p| &p.screens), "meant": game.screens,
+        "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url), "screens": out.map(|p| &p.screens), "meant": game.screens, "shape": if game.size.is_empty() && !game.wants.is_empty() { &game.wants } else { game.shape() },
     });
     if let (Value::Object(seen), Value::Object(more)) = (&mut seen, more) {
         seen.extend(more);
@@ -159,7 +159,12 @@ impl Kit for Work {
         Ok(Project::new(&self.maker.games.folder(&self.id)?))
     }
     fn play(&self, recipe: &Value, root: Option<&Path>, stop: &Stop) -> Result<Tested, Fault> {
-        self.maker.window.play(recipe, root, &self.maker.games.folder(&self.id)?.join("shots"), stop)
+        // A full game is tried in a window of its own shape.
+        let mut recipe = recipe.clone();
+        if root.is_some() {
+            recipe["shape"] = lock(&self.game).shape().into();
+        }
+        self.maker.window.play(&recipe, root, &self.maker.games.folder(&self.id)?.join("shots"), stop)
     }
     fn change(&self, change: &mut dyn FnMut(&mut Game)) -> Result<(), Fault> {
         self.maker.change(&self.game, change)
@@ -404,10 +409,11 @@ impl Maker {
         Pick { lead: chosen.other().id().into(), ..Default::default() }
     }
 
-    fn make(self: &Arc<Self>, idea: &Value, files: &Value, order: Option<String>) -> Result<Value, Fault> {
+    fn make(self: &Arc<Self>, idea: &Value, files: &Value, shape: &Value, order: Option<String>) -> Result<Value, Fault> {
         let files = given::read(files)?;
         let mut game = Game::new(&words(idea, 8000, !files.is_empty())?, "");
         (game.pick, game.order) = (self.usual(), order);
+        game.wants = shape.as_str().filter(|s| ["portrait", "horizontal"].contains(s)).unwrap_or("").into();
         if self.ready(Who::from(&game.pick.lead)).is_none() {
             return Err(fault("Connect ChatGPT or Claude first."));
         }
@@ -728,7 +734,7 @@ impl Maker {
         match name {
             "state" => Ok(self.state()),
             "game" => Ok(view(&lock(&*self.find(arg(0))?))),
-            "create" => self.make(arg(0), arg(1), None),
+            "create" => self.make(arg(0), arg(1), arg(2), None),
             "choose" => self.choose(arg(0), arg(1)),
             "getVoice" => self.get_voice().map(done),
             "hear" => self.hear(arg(0), arg(1), arg(2), arg(3)),

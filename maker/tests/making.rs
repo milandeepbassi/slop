@@ -87,6 +87,22 @@ fn the_ai_decides_what_kind_of_game_it_is_and_says_so() {
 }
 
 #[test]
+fn a_person_can_choose_the_shape() {
+    // Only full games can be wide, and only the small ones are always upright.
+    for (idea, wants, size, shape) in [("a tarot reading", "", "quick", "portrait"), ("a tarot reading", "portrait", "quick", "portrait"), ("a tarot reading", "horizontal", "full", "horizontal"),
+        ("a knot in a quiet room", "", "full", "horizontal"), ("a knot in a quiet room", "portrait", "full", "portrait")] {
+        let bench = Bench::new("");
+        { let mut g = bench.game.lock().unwrap(); (g.idea, g.wants) = (idea.into(), wants.into()); }
+        let game = bench.build();
+        assert_eq!((game.state.as_str(), game.size.as_str(), game.shape()), ("ready", size, shape), "{idea} {wants} {:?}", game.problem);
+        if size == "full" {
+            assert!(bench.asked.lock().unwrap().iter().filter(|q| q.text.contains("The plan:")).all(|q| q.text.contains(&format!("It is a {shape} game"))));
+            assert_eq!(game.latest().unwrap().shape, shape);
+        }
+    }
+}
+
+#[test]
 fn a_request_can_turn_a_small_game_into_a_full_one_and_back() {
     let bench = Bench::new("quick");
     let small = bench.build();

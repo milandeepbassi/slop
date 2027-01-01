@@ -4,7 +4,7 @@ How the game is put together
 - index.html is the page. Keep its first script, slop.js, which Slop adds itself. Your code is ES modules in src/, split into files of up to about 500 lines, each with one job: main, input, player, enemies, world, effects, sound, interface, and data tables for levels, weapons and waves.
 - lib/three.js is three.js r180 with add-ons, as one module: import * as THREE from '../lib/three.js', or by name. It also exports EffectComposer, RenderPass, ShaderPass, OutputPass, UnrealBloomPass, GTAOPass, SMAAPass, BokehPass, CSM, Sky, Water, Lensflare, LensflareElement, RoomEnvironment, Octree, Capsule, SimplexNoise, ImprovedNoise, ConvexGeometry, RoundedBoxGeometry, DecalGeometry, PointerLockControls, OrbitControls, GLTFLoader, BufferGeometryUtils and SkeletonUtils.
 - Nothing can come from the network. Every path is relative and in small letters. eval, localStorage, cookies, popups, links to other pages, <audio> and <video> do not work. Load sound files with fetch and decodeAudioData.
-- The game fills its window at any size and sharpness, from 960 by 540 up. Cap the pixel ratio at 2, and lower the quality by itself when frames take too long. Aim for 60 frames a second on an ordinary laptop: instancing, merged geometry, pools instead of new objects, few lights with shadows.
+- The game fills its window at any size and sharpness, from 960 by 540 up, or from 360 by 640 up if it is a portrait game. Cap the pixel ratio at 2, and lower the quality by itself when frames take too long. Aim for 60 frames a second on an ordinary laptop: instancing, merged geometry, pools instead of new objects, few lights with shadows.
 - Pointer lock works after a click. Show how to get the mouse back, and pause when it is lost.
 
 What Slop gives the page

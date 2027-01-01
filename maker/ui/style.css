@@ -81,7 +81,7 @@ meter::-webkit-meter-optimum-value{background:#8d8e99}meter::-webkit-meter-subop
 .phone iframe{width:100%;height:100%;border:0;display:block}
 .screen{width:min(46vw,900px);aspect-ratio:16/9;border-radius:16px;overflow:hidden;border:1px solid #3a3b43;background:#000}
 .screen iframe{width:100%;height:100%;border:0;display:block}
-.large{grid-template-columns:1fr}.large>aside,.large>main{display:none}.large #stage{padding:0 0 12px;border:0}.large .screen{width:100%;flex:1;aspect-ratio:auto;border:0;border-radius:0}
+.large{grid-template-columns:1fr}.large>aside,.large>main{display:none}.large #stage{padding:0 0 12px;border:0}.large :is(.screen,.phone){width:100%;flex:1;aspect-ratio:auto;border:0;border-radius:0}
 .screen .wait,.phone .wait{height:100%;display:grid;place-items:center;text-align:center;padding:30px;color:var(--muted);background:var(--panel)}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:22px;padding:26px;width:min(430px,92vw)}
 dialog::backdrop{background:#000a}
@@ -158,3 +158,7 @@ dialog:has(.seen){width:min(1100px,94vw)}.seen{display:block;max-width:100%;max-
 .dock,.composer,.composer>*{min-width:0}.dock{grid-template-columns:minmax(0,1fr)}.tools{min-width:0}.tool.model{min-width:0;flex-shrink:1}.tool.model>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plan-use>p{margin-bottom:8px}
 .bar{container-type:inline-size}@container (max-width:400px){.context{font-size:0;gap:0}.bar .tool{padding-inline:5px}.tool.model{font-size:13px;gap:5px}.tool.model>.muted{flex-shrink:0}}
+.large .phone{height:auto}
+.tool.shape>svg:last-child{width:15px}.turn{display:flex;align-items:center;gap:7px}.turn svg{width:16px}
+.shapes{width:300px;padding:6px;display:grid;gap:2px}.shapes button{display:flex;align-items:flex-start;gap:10px;text-align:left;padding:9px;border-radius:10px;font-size:14px}.shapes button:hover,.shapes [aria-selected=true]{background:var(--raised)}
+.shapes span{flex:1}.shapes b{font-weight:550;display:block}.shapes small{color:var(--muted);font-size:12.5px;line-height:1.4}.shapes svg{width:18px;color:var(--muted)}.shapes svg:last-child{color:var(--accent);width:15px}

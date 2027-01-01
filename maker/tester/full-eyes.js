@@ -151,20 +151,38 @@
     for(let n=0;n<data.length;n+=4) {const light=(data[n]+data[n+1]+data[n+2])/3;least=Math.min(least,light);most=Math.max(most,light)}
     return most-least<6
   }
+  // Lists show games in wide frames, so an upright game stands in the middle of one, in front of itself.
+  async function framed(url) {
+    if(innerWidth>=innerHeight)return url
+    const image=new Image(),canvas=document.createElement('canvas'),pen=canvas.getContext('2d')
+    image.src=url
+    await image.decode()
+    const {width:w,height:h}=image
+    canvas.height=h
+    canvas.width=Math.round(h*16/9)
+    pen.fillStyle='#000'
+    pen.fillRect(0,0,canvas.width,h)
+    pen.globalAlpha=.35
+    const tall=canvas.width*h/w
+    pen.drawImage(image,0,(h-tall)/2,canvas.width,tall)
+    pen.globalAlpha=1
+    pen.drawImage(image,(canvas.width-w)/2,0)
+    return canvas.toDataURL('image/jpeg',.82)
+  }
   async function test(steps,strip) {
-    const said=[],shots=[],small=[],began=performance.now()
+    const said=[],shots=[],small=[],began=performance.now(),upright=innerHeight>innerWidth,wide=upright ? 560 : 1024
     let done=false
     // A strip of twelve small moving pictures, for lists and phones.
     const filming=strip && (async()=>{
       await wait(3500)
-      while(!done && small.length<12) {small.push(await picture(320,.7,false));await wait(280)}
+      while(!done && small.length<12) {small.push(await framed(await picture(upright ? 102 : 320,.7,false)));await wait(280)}
     })()
     for(const step of steps ?? usual) {
       if(performance.now()-began>60_000) {said.push('The run took 60 seconds, so the rest was left out.');break}
-      if(step.do==='picture') {if(shots.length<6)shots.push(await picture(1024))}
+      if(step.do==='picture') {if(shots.length<6)shots.push(await picture(wide))}
       else if(act[step.do]) {const text=await act[step.do](step);if(text)said.push(text)}
     }
-    if(!shots.length)shots.push(await picture(1024))
+    if(!shots.length)shots.push(await picture(wide))
     await filming
     done=true
     const recent=frames.slice(-240),spent=recent.map(([,ms])=>ms).sort((a,b)=>a-b),slow=spent[Math.floor(spent.length*.95)] ?? 0
@@ -176,12 +194,12 @@
     const errors=[...problems].slice(0,8).map(([text,times])=>text+(times>1 ? ' ('+times+' times)' : ''))
     let cover=null,clip=null
     if(strip) {
-      cover=await picture(960,.82)
+      cover=await framed(await picture(upright ? 304 : 960,.82))
       if(small.length===12) {
-        const sheet=document.createElement('canvas'),pen=sheet.getContext('2d'),h=Math.round(320*innerHeight/innerWidth)
+        const sheet=document.createElement('canvas'),pen=sheet.getContext('2d'),h=Math.round(320*(upright ? 9/16 : innerHeight/innerWidth))
         sheet.width=320*4
         sheet.height=h*3
-        for(const [n,url] of small.entries()) {const image=new Image();image.src=url;await image.decode();pen.drawImage(image,n%4*320,Math.floor(n/4)*h)}
+        for(const [n,url] of small.entries()) {const image=new Image();image.src=url;await image.decode();pen.drawImage(image,n%4*320,Math.floor(n/4)*h,320,h)}
         clip=sheet.toDataURL('image/jpeg',.72)
       }
     }

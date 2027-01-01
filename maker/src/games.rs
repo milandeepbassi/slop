@@ -35,6 +35,9 @@ pub struct Version {
     /// The files of a full game.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<project::Held>,
+    /// The shape of a full game: "portrait" or "horizontal".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub shape: String,
     /// 3 for a clean run, 1 when it skipped errors.
     pub score: u8,
     pub report: String,
@@ -139,6 +142,10 @@ pub struct Game {
     pub size: String,
     /// Where it is meant to be played: "desktop" or "both".
     pub screens: String,
+    /// The shape the player chose for it: "portrait", "horizontal", or empty to leave it to the AI.
+    pub wants: String,
+    /// The shape it has, or empty until that is known.
+    pub shape: String,
     /// The AI that makes it. A `lead` of "chatgpt" or "claude".
     #[serde(flatten)]
     pub pick: Pick,
@@ -181,6 +188,14 @@ impl Game {
         let made = self.latest().and_then(|v| v.source["title"].as_str());
         made.or(self.plan.as_ref().map(|p| p.title.as_str())).unwrap_or_else(|| first(&self.idea, 40))
     }
+    /// "portrait" or "horizontal". Games from before this could be chosen are upright when small, and wide when full.
+    pub fn shape(&self) -> &str {
+        match self.shape.as_str() {
+            "" if self.size == "full" => "horizontal",
+            "" => "portrait",
+            shape => shape,
+        }
+    }
     pub fn say(&mut self, kind: &str, text: impl Into<String>) {
         self.log.push(Line { kind: kind.into(), text: text.into(), at: now_millis(), version: None, files: vec![], shots: vec![], more: None });
     }
@@ -209,11 +224,15 @@ impl Game {
         if self.size == "full" && self.versions[place].files.is_empty() {
             self.size = "big".into();
             self.screens = "both".into();
+            self.shape = "portrait".into();
             self.step = 0;
             self.polished = self.rounds();
             if let Some(plan) = &mut self.plan {
                 plan.steps.clear();
             }
+        }
+        if !self.versions[place].shape.is_empty() {
+            self.shape = self.versions[place].shape.clone();
         }
         true
     }

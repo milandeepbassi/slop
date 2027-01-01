@@ -3,14 +3,15 @@
 // and how they behave follow T3 Code.
 'use strict'
 const effortNames={'':'Automatic',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max',persistent:'Persistent'}
+const shapeNames={'':'Auto',portrait:'Portrait',horizontal:'Horizontal'}
 const drafts=new Map()
-const draftOf=key=>drafts.get(key) ?? drafts.set(key,{text:'',files:[]}).get(key)
+const draftOf=key=>drafts.get(key) ?? drafts.set(key,{text:'',files:[],shape:''}).get(key)
 const usualModel=who=>state[who].models.find(model=>model.usual) ?? state[who].models[0]
 const modelOf=({lead,model})=>state[lead].models.find(({id})=>id===model) ?? usualModel(lead)
 const MOST_FILES=10,MOST_BYTES=20*1024*1024
 const accepts='.png,.jpg,.jpeg,.webp,.mp3,.ogg,.wav,.m4a,.glb,.gltf,.bin,.hdr,.ktx2,.woff2,.ttf,.txt,.md,.json,.csv,.js,.ts,.css,.html,.glsl,.svg'
 
-function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send,recall}) {
+function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send,recall,shapes}) {
   const draft=draftOf(key)
   const text=el('textarea',{rows:1,maxLength:8000,id,'aria-label':label,value:draft.text,oninput:()=>{draft.text=text.value;refresh()},onkeydown:event=>{
     if(event.isComposing)return
@@ -20,8 +21,9 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
   const chips=el('div',{class:'chips'}),chooser=el('input',{type:'file',multiple:true,hidden:true,accept:accepts,onchange:()=>{add([...chooser.files]);chooser.value=''}})
   const attach=el('button',{class:'tool',type:'button',title:'Add files','aria-label':'Add files',onclick:()=>chooser.click()},icon(icons.attach))
   const model=el('button',{class:'tool model',type:'button','aria-label':'Model','aria-expanded':'false',onclick:()=>model.getAttribute('aria-expanded')==='true' ? closePopup() : modelPicker(model,pick(),choose)})
+  const shape=shapes && el('button',{class:'tool shape',type:'button','aria-expanded':'false',onclick:()=>shape.getAttribute('aria-expanded')==='true' ? closePopup() : shapePicker(shape,draft.shape,next=>{draft.shape=next;refresh();text.focus()})})
   const context=el('span',{class:'context',hidden:true}),mic=el('button',{class:'tool',type:'button',title:'Speak (Ctrl+Shift+D)','aria-label':'Speak',onpointerenter:ready,onfocus:ready,onclick:()=>speak()},icon(icons.mic))
-  const go=el('button',{class:'go',type:'submit'}),tools=el('div',{class:'tools'},attach,model,el('span',{class:'space'}),context,mic),bar=el('div',{class:'bar'},tools,go)
+  const go=el('button',{class:'go',type:'submit'}),tools=el('div',{class:'tools'},attach,model,shape,el('span',{class:'space'}),context,mic),bar=el('div',{class:'bar'},tools,go)
   const form=el('form',{class:'composer',onsubmit:attempt(async()=>{
     if(voice)await voice.finish()
     const said={text:text.value.trim(),files:[...draft.files]},waits=later
@@ -30,7 +32,7 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
     write('')
     draft.files=[]
     refresh()
-    try {await send(said.text,said.files.map(({name,data,kept})=>({name,data,kept})),waits)} catch(error) {
+    try {await send(said.text,said.files.map(({name,data,kept})=>({name,data,kept})),waits,draft.shape);draft.shape='';refresh()} catch(error) {
       if(!text.value)write(said.text)
       if(!draft.files.length)draft.files=said.files
       refresh()
@@ -124,6 +126,11 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
       model.dataset.print=[now.lead,name,now.effort].join()
       model.replaceChildren(mark(now.lead),el('span',{},name),now.effort && el('span',{class:'muted'},effortNames[now.effort]),icon(icons.down))
     }
+    if(shapes && shape.dataset.shape!==draft.shape) {
+      shape.dataset.shape=draft.shape
+      shape.setAttribute('aria-label','Shape: '+shapeNames[draft.shape])
+      shape.replaceChildren(icon(icons[draft.shape || 'auto']),el('span',{},shapeNames[draft.shape]),icon(icons.down))
+    }
     go.title=ending ? 'Stop' : 'Send'
     go.setAttribute('aria-label',go.title)
     if(go.dataset.stops!==String(ending)) {
@@ -171,6 +178,14 @@ function voicePopup(button) {
   const node=el('div',{id:'voice-popup'},draw())
   node.redraw=()=>node.replaceChildren(...draw())
   popup(button,node,'small-popup')
+}
+
+// Whether a new game is upright or wide.
+function shapePicker(button,now,choose) {
+  const about={'':'The AI picks what suits your idea',portrait:'Upright, like a phone',horizontal:'Wide, like a computer screen. A bigger project that takes longer and uses more of your plan.'}
+  popup(button,el('div',{class:'shapes',role:'listbox','aria-label':'Shape'},Object.keys(about).map(shape=>el('button',{type:'button',role:'option','aria-selected':String(shape===now),onclick:()=>{closePopup();choose(shape)}},
+    icon(icons[shape || 'auto']),el('span',{},el('b',{},shapeNames[shape]),el('small',{},about[shape])),shape===now && icon(icons.check)))))
+  document.querySelector('.shapes [aria-selected=true]').focus()
 }
 
 // The models of each AI the person has, and how hard they think.
