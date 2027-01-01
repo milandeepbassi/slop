@@ -18,7 +18,7 @@ Every step uses your plan. If you reach your plan's limit, the game pauses. You 
 
 First the AI decides what to make ([`decide.md`](../maker/rules/decide.md)). A small idea gets a first version and one round of polish. A bigger one gets a plan, three to six building steps and two rounds. Both can be played on phones and computers. Something that needs more becomes a [full game](#full-games): a whole project with its own pictures, sounds and files. If a change you ask for doesn’t fit in a small game, it is built again as a full one, and you can go back.
 
-Each request to the AI is a new conversation with the current game in it. The reply gets the [same checks as any AI game on Slop](generation.md). The app then plays the game in a hidden window, and sends errors and two pictures of it back to the model, which has up to three tries to fix it. A version that is broken, or plays worse than the last one, is thrown away.
+For a small game, each request to the AI is a new conversation with the current game in it. If you only ask something, it answers and leaves the game alone. The reply gets the [same checks as any AI game on Slop](generation.md). The app then plays the game in a hidden window, and sends errors and two pictures of it back to the model, which has up to three tries to fix it. A version that is broken, or plays worse than the last one, is thrown away.
 
 Code may be up to 60,000 characters, against 26,000 for games made on the site.
 
@@ -33,6 +33,12 @@ Your words appear in the message box while you speak. Dictation runs on your com
 ## Full games
 
 A full game is a folder of files: a page, scripts, pictures, sounds and models, up to 50 MB. three.js is already in it. The AI works on the folder with the app's own tools, which only reach that folder: read, search, write, edit, move and delete files, place a picture it made, and play the game. Playing opens the game in a hidden window, presses the keys and buttons the AI asks for, and gives back errors, speed, the words on the screen and pictures.
+
+The whole game is one conversation with the AI, which it takes up again for each request, also after a restart. If the AI no longer has it, or you change to the other AI, a new one starts with what the app knows about the game.
+
+What you send while it works reaches it right away, and it takes that in at its next step. Press Ctrl and Enter, or Cmd and Enter on a Mac, to have a message wait until it is done instead. **Send now** sends a waiting message on. In the chat you see what the AI says, what it changed and the pictures from its test plays. You can add such a picture to your next message.
+
+Models that offer it have **Persistent** as an effort. The AI then builds the whole game in one run, which Codex lets go on for up to 24 hours, and hands you a version to play after each large improvement. This uses much more of your plan. You can stop it at any time, and the last version stays.
 
 With both AIs connected, the one that builds also gets a `delegate` tool. It hands a piece of work to the other one, such as a review or, from Claude to ChatGPT, making a picture. The other one has the same tools and folder, but can't delegate again. T3 Code's agents hand each other work in a similar way.
 

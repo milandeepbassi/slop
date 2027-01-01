@@ -155,6 +155,9 @@ fn answer(maker: &Arc<Maker>, shared: &Shared, token: &str, request: &Request<Ve
     if let Some(picture) = path.strip_prefix("/given/").and_then(|p| p.split_once('/')).and_then(|(id, name)| maker.given(id, name)) {
         return reply(200, "image/jpeg", picture);
     }
+    if let Some(picture) = path.strip_prefix("/seen/").and_then(|p| p.split_once('/')).and_then(|(id, name)| maker.seen(id, name)) {
+        return reply(200, "image/jpeg", picture);
+    }
     let found = match path.strip_prefix("/full/").and_then(|p| p.split_once('/')) {
         // A full game: as it is in its folder while it is tested, or one of its versions.
         Some((game, path)) => match game.strip_prefix("test.") {

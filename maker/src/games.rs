@@ -43,17 +43,23 @@ pub struct Version {
     pub at: i64,
 }
 
+const MOST_MORE: usize = 40;
+const MOST_DID: usize = 1500;
+
 /// Something the person asked for, with the names of the files they added to it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Wish {
     pub text: String,
     pub files: Vec<String>,
+    /// It waits until the work that is going on is done, instead of joining it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub later: bool,
 }
 
 impl From<&str> for Wish {
     fn from(text: &str) -> Self {
-        Self { text: text.into(), files: vec![] }
+        Self { text: text.into(), ..Default::default() }
     }
 }
 
@@ -69,6 +75,23 @@ pub struct Line {
     /// What the person added to a request.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// The pictures a test took, by their names in the game's folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shots: Vec<String>,
+    /// More about it, for who opens it: what was taken out of a file and what was put in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<String>,
+}
+
+/// The conversation an AI keeps about a full game. It holds the words, this only its name.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Talk {
+    pub lead: String,
+    pub id: String,
+    /// What tools it was told about. With others, a new one is needed.
+    pub tools: String,
+    /// The version it knows as the last one.
+    pub at: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -116,6 +139,10 @@ pub struct Game {
     /// The AI that makes it. A `lead` of "chatgpt" or "claude".
     #[serde(flatten)]
     pub pick: Pick,
+    /// What a full game is called and how it is described, as the AI last said.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub about: Value,
+    pub talk: Option<Talk>,
     /// How much its last conversation held, and how much it could.
     pub context: Option<(u64, Option<u64>)>,
     pub created: i64,
@@ -152,7 +179,24 @@ impl Game {
         made.or(self.plan.as_ref().map(|p| p.title.as_str())).unwrap_or_else(|| first(&self.idea, 40))
     }
     pub fn say(&mut self, kind: &str, text: impl Into<String>) {
-        self.log.push(Line { kind: kind.into(), text: text.into(), at: now_millis(), version: None, files: vec![] });
+        self.log.push(Line { kind: kind.into(), text: text.into(), at: now_millis(), version: None, files: vec![], shots: vec![], more: None });
+    }
+    /// A small thing the AI did. There can be thousands, so the same again is one line, and old ones lose their details.
+    pub fn did(&mut self, text: &str, more: Option<String>) {
+        if self.log.last().is_some_and(|l| l.kind == "did" && l.text == text && l.more.is_none() && more.is_none()) {
+            return;
+        }
+        self.say("did", text);
+        if let Some(line) = self.log.last_mut() {
+            line.more = more;
+        }
+        if let Some(old) = self.log.iter_mut().rev().filter(|l| l.more.is_some()).nth(MOST_MORE) {
+            old.more = None;
+        }
+        if self.log.iter().filter(|l| l.kind == "did").count() > MOST_DID {
+            let first = self.log.iter().position(|l| l.kind == "did").unwrap_or(0);
+            self.log.remove(first);
+        }
     }
     /// Makes an earlier version the latest again.
     pub fn go_back(&mut self, at: i64) -> bool {

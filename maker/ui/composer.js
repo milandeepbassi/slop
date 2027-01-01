@@ -2,7 +2,7 @@
 // files, the model, the microphone and how full the AI's memory is. Its parts
 // and how they behave follow T3 Code.
 'use strict'
-const effortNames={'':'Automatic',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max'}
+const effortNames={'':'Automatic',low:'Low',medium:'Medium',high:'High',xhigh:'Extra high',max:'Max',persistent:'Persistent'}
 const drafts=new Map()
 const draftOf=key=>drafts.get(key) ?? drafts.set(key,{text:'',files:[]}).get(key)
 const usualModel=who=>state[who].models.find(model=>model.usual) ?? state[who].models[0]
@@ -14,7 +14,7 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
   const draft=draftOf(key)
   const text=el('textarea',{rows:1,maxLength:8000,id,'aria-label':label,value:draft.text,oninput:()=>{draft.text=text.value;refresh()},onkeydown:event=>{
     if(event.isComposing)return
-    if(event.key==='Enter' && !event.shiftKey) {event.preventDefault();if(!go.disabled && (text.value.trim() || draft.files.length))form.requestSubmit()}
+    if(event.key==='Enter' && !event.shiftKey) {event.preventDefault();later=event.ctrlKey || event.metaKey;if(!go.disabled && (text.value.trim() || draft.files.length))form.requestSubmit()}
     if(event.key==='ArrowUp' && !text.value && recall) {event.preventDefault();recall()}
   }})
   const chips=el('div',{class:'chips'}),chooser=el('input',{type:'file',multiple:true,hidden:true,accept:accepts,onchange:()=>{add([...chooser.files]);chooser.value=''}})
@@ -24,12 +24,13 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
   const go=el('button',{class:'go',type:'submit'}),tools=el('div',{class:'tools'},attach,model,el('span',{class:'space'}),context,mic),bar=el('div',{class:'bar'},tools,go)
   const form=el('form',{class:'composer',onsubmit:attempt(async()=>{
     if(voice)await voice.finish()
-    const said={text:text.value.trim(),files:[...draft.files]}
+    const said={text:text.value.trim(),files:[...draft.files]},waits=later
+    later=false
     if(!said.text && !said.files.length)return stops() ? stop() : undefined
     write('')
     draft.files=[]
     refresh()
-    try {await send(said.text,said.files.map(({name,data,kept})=>({name,data,kept})))} catch(error) {
+    try {await send(said.text,said.files.map(({name,data,kept})=>({name,data,kept})),waits)} catch(error) {
       if(!text.value)write(said.text)
       if(!draft.files.length)draft.files=said.files
       refresh()
@@ -38,7 +39,7 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
   })},chips,text,bar,chooser)
   const write=value=>{draft.text=text.value=value;refresh()}
   const stops=()=>busy() && stop && !text.value.trim() && !draft.files.length && !voice
-  let voice=null,starting=false,shown=''
+  let later=false,voice=null,starting=false,shown=''
   async function add(list) {
     for(const file of list) {
       try {
@@ -138,11 +139,12 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
     const [used,most]=held,part=most ? Math.min(100,Math.round(used/most*100)) : null
     context.className='context'+(part>=90 ? ' full' : part>=80 ? ' high' : '')
     context.style.setProperty('--part',(part ?? 0)+'%')
-    context.title=(most ? 'Context: '+part+'% used, '+tokens(used)+' of '+tokens(most)+' tokens.' : 'Context: '+tokens(used)+' tokens used.')+' When it is nearly full, the AI compacts it by itself and goes on. Each step of your game starts fresh.'
+    context.title=(most ? 'Context: '+part+'% used, '+tokens(used)+' of '+tokens(most)+' tokens.' : 'Context: '+tokens(used)+' tokens used.')+' When it is nearly full, the AI compacts it by itself and goes on.'
     context.replaceChildren(...most ? [el('i')] : [],part===null ? tokens(used) : part+'%')
   }
   return {node:form,text,refresh,write,add,hold,speak,close:()=>voice && dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'})),empty:()=>!text.value.trim() && !draft.files.length,
-    give(files) {draft.files=files;refresh()}}
+    give(files) {draft.files=files;refresh()},
+    async show(src) {add([new File([await (await fetch(src)).blob()],'test-picture.jpg',{type:'image/jpeg'})])}}
 }
 
 // Dropping files anywhere on the page adds them to the message.
@@ -206,7 +208,7 @@ function modelPicker(button,now,choose) {
     }),...all.length ? [] : [el('div',{class:'none muted small'},state[shown].models.length || query ? 'No model by that name.' : names[shown]+' picks the model by itself.')])
     const levels=['',...mine?.efforts ?? []]
     efforts.replaceChildren(el('h3',{},'Effort'),...levels.map(level=>el('button',{type:'button',role:'option','aria-selected':String(level===now.effort),title:level ? '' : 'As much as each step of your game needs',onclick:()=>set({...now,effort:level})},el('span',{},effortNames[level]),level===now.effort && icon(icons.check))))
-    foot.replaceChildren(...limits(state[query ? now.lead : shown]))
+    foot.replaceChildren(...now.effort==='persistent' ? [el('p',{class:'small'},'Persistent builds, plays and improves your game in one long run, which can take hours. It uses your plan much faster. You can steer or stop it at any time. Small games use Automatic instead.')] : [],...limits(state[query ? now.lead : shown]))
   }
   draw()
   const node=el('div',{class:'picker'},el('div',{class:'picker-main'},rail,el('div',{class:'picker-list'},el('label',{class:'search'},icon(icons.search),search),list),efforts),foot)

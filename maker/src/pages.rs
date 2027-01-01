@@ -71,8 +71,8 @@ pub fn page(path: &str, token: &str) -> Option<Page> {
         format!("default-src 'none'; script-src {own} 'unsafe-inline' blob:; style-src {own} 'unsafe-inline'; font-src {own} data: blob:; img-src {own} data: blob:; \
                  media-src {own} data: blob:; connect-src {own} data: blob:; worker-src {own} blob:; base-uri 'none'; form-action 'none'; sandbox allow-scripts")
     } else {
-        format!("default-src 'none'; script-src {ORIGIN}/ui/ {ORIGIN}/tester/; style-src {ORIGIN}/ui/ 'unsafe-inline'; img-src {ORIGIN}/ui/ {ORIGIN}/given/ blob: data:; font-src {ORIGIN}/ui/; \
-                 connect-src {ORIGIN}/do/ {ORIGIN}/test/; frame-src {ORIGIN}/games/ {ORIGIN}/full/; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+        format!("default-src 'none'; script-src {ORIGIN}/ui/ {ORIGIN}/tester/; style-src {ORIGIN}/ui/ 'unsafe-inline'; img-src {ORIGIN}/ui/ {ORIGIN}/given/ {ORIGIN}/seen/ blob: data:; font-src {ORIGIN}/ui/; \
+                 connect-src {ORIGIN}/do/ {ORIGIN}/seen/ {ORIGIN}/test/; frame-src {ORIGIN}/games/ {ORIGIN}/full/; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
     };
     Some(Page { kind, body, policy, game })
 }

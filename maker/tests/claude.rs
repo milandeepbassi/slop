@@ -1,7 +1,7 @@
 //! The real Claude Code, if it is installed, with a stand-in for the model. It uses no account or plan:
 //! cargo test --test claude -- --ignored
 use serde_json::{Value, json};
-use slop_maker::{ai::{Ai, Pick}, claude::Claude, making::{Answer, Hands, Note, Question}, tools, util::{Stop, test_folder}};
+use slop_maker::{ai::{Ai, Pick}, claude::Claude, making::{Answer, Goes, Hands, Note, Question, Steer}, tools, util::{Stop, test_folder}};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -31,9 +31,12 @@ fn model() -> (u16, Arc<Mutex<Vec<Value>>>) {
                 let (kind, text) = if head.starts_with("POST /v1/messages") && !head.contains("count_tokens") {
                     let body: Value = serde_json::from_slice(&body).unwrap();
                     let played = body["messages"].to_string().contains("It ran well");
+                    let body_tools = body["tools"].to_string();
                     kept.lock().unwrap().push(body);
+                    let talks = !body_tools.contains("StructuredOutput");
                     let (name, input) = if played { ("StructuredOutput", json!({ "ok": true })) } else { ("mcp__slop__play", json!({})) };
-                    let events = [
+                    let text = |n: usize, text: &str| [json!({ "type": "content_block_start", "index": n, "content_block": { "type": "text", "text": "" } }), json!({ "type": "content_block_delta", "index": n, "delta": { "type": "text_delta", "text": text } }), json!({ "type": "content_block_stop", "index": n })];
+                    let mut events = vec![
                         json!({ "type": "message_start", "message": { "id": "m1", "type": "message", "role": "assistant", "model": "claude", "content": [], "stop_reason": null, "usage": { "input_tokens": 1, "output_tokens": 1 } } }),
                         json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "tool_use", "id": format!("t-{name}"), "name": name, "input": {} } }),
                         json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "input_json_delta", "partial_json": input.to_string() } }),
@@ -41,7 +44,16 @@ fn model() -> (u16, Arc<Mutex<Vec<Value>>>) {
                         json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use" }, "usage": { "output_tokens": 2 } }),
                         json!({ "type": "message_stop" }),
                     ];
-                    ("text/event-stream", events.map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap())).concat())
+                    if talks && played {
+                        events.splice(1..4, text(0, "All done"));
+                        events[4]["delta"]["stop_reason"] = "end_turn".into();
+                    } else if talks {
+                        for event in &mut events[1..4] {
+                            event["index"] = 1.into();
+                        }
+                        events.splice(1..1, text(0, "Let me try it"));
+                    }
+                    ("text/event-stream", events.iter().map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap())).collect::<String>())
                 } else {
                     ("application/json", "{}".into())
                 };
@@ -63,6 +75,56 @@ impl Hands for One {
         Ok(Answer { text: "It ran well".into(), pictures: vec![self.0.clone()] })
     }
     fn picture(&self, _: &[u8]) {}
+}
+
+/// Keeps the name of its conversation, and has something to say once the game was played.
+#[derive(Default)]
+struct Talker {
+    id: Mutex<Option<String>>,
+    said: Mutex<Option<&'static str>>,
+    unheard: Mutex<usize>,
+}
+
+impl Hands for Talker {
+    fn tools(&self) -> Value {
+        One("".into()).tools()
+    }
+    fn call(&self, _: &str, _: &Value) -> Result<Answer, String> {
+        *self.said.lock().unwrap() = Some("Make it STORMY");
+        Ok("It ran well".to_string().into())
+    }
+    fn picture(&self, _: &[u8]) {}
+    fn goes(&self) -> Goes {
+        self.id.lock().unwrap().clone().map_or(Goes::New, Goes::On)
+    }
+    fn began(&self, id: &str) {
+        *self.id.lock().unwrap() = Some(id.into());
+    }
+    fn heard(&self) -> Option<Steer> {
+        self.said.lock().unwrap().take().map(|text| Steer { text: text.into(), ..Default::default() })
+    }
+    fn unheard(&self, _: Steer) {
+        *self.unheard.lock().unwrap() += 1;
+    }
+}
+
+/// A conversation goes on, takes in what is said while it works, and starts again when it was thrown away.
+fn talks(ai: &dyn Ai, asked: &Mutex<Vec<Value>>, effort: &'static str) {
+    let (hands, notes) = (Talker::default(), Mutex::new(vec![]));
+    let question = Question { instructions: "Only these rules.".into(), text: "EVERYTHING about the game".into(), more: Some("ONLY THE NEWS".into()), effort, ..Default::default() };
+    let ask = || ai.ask(&question, Some(&hands), &|note| if let Note::Said(text) = note { notes.lock().unwrap().push(text) }, &Stop::default()).unwrap();
+    let last = || asked.lock().unwrap().last().unwrap().to_string();
+    assert_eq!(ask(), json!({ "said": "All done" }));
+    assert_eq!(*notes.lock().unwrap(), ["Let me try it"]);
+    assert!(last().contains("Make it STORMY") && last().contains("EVERYTHING") && *hands.unheard.lock().unwrap() == 0);
+    let first = hands.id.lock().unwrap().clone();
+    assert!(first.is_some());
+    assert_eq!(ask(), json!({ "said": "All done" }));
+    assert!(last().contains("Make it STORMY") && last().contains("ONLY THE NEWS") && last().contains("Only these rules."), "it remembers");
+    assert_eq!(*hands.id.lock().unwrap(), first);
+    *hands.id.lock().unwrap() = Some("01900000-0000-7000-8000-000000000000".into());
+    assert_eq!(ask(), json!({ "said": "All done" }));
+    assert!(last().contains("EVERYTHING") && !last().contains("ONLY THE NEWS"), "a new one is told everything");
 }
 
 #[test]
@@ -98,11 +160,12 @@ fn the_real_claude_code_works_with_the_apps_tools_and_none_of_the_persons() {
     assert_eq!(claude.ask(&question, Some(&One(picture)), &|note| if let Note::Context { used, most } = note { context.lock().unwrap().push((used, most)) }, &Stop::default()).unwrap(), json!({ "ok": true }));
     println!("{models:?} {context:?}");
     assert!(!context.lock().unwrap().is_empty());
+    talks(&claude, &asked, "low");
     let asked = asked.lock().unwrap();
     println!("{} {}", asked[0]["model"], asked[0]["output_config"]);
     assert!(asked[0]["system"].to_string().contains("Only these rules."));
     assert!(!asked[0].to_string().contains("pirate"));
-    assert!(asked.last().unwrap()["messages"].to_string().contains("image/png"), "it sees the pictures");
+    assert!(asked.iter().any(|a| a["messages"].to_string().contains("image/png")), "it sees the pictures");
     let names: Vec<_> = asked[0]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).filter(|n| !["StructuredOutput", "DeferredToolPlaceholder"].contains(n)).collect();
     assert_eq!(names, ["mcp__slop__play"]);
     assert_eq!(fs::read_dir(&work).unwrap().count(), 0, "nothing stays behind");

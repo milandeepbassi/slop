@@ -4,9 +4,9 @@
 use crate::{
     ai::{Account, Ai, EFFORTS, Limit, Model, SignIn, over},
     bridge::{Bridge, Call},
-    making::{Hands, Note, Question},
+    making::{Goes, Hands, Note, Question},
     tools::Tool,
-    util::{Fault, LOOK, Stop, first, hex, lock, random, write_whole},
+    util::{Fault, LOOK, Stop, first, hex, lock, random, uuid, write_whole},
 };
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
@@ -187,6 +187,21 @@ impl Ai for Claude {
     }
 
     fn ask(&self, question: &Question, hands: Option<&dyn Hands>, note: &dyn Fn(Note), stop: &Stop) -> Result<Value, Fault> {
+        let goes = hands.map_or(Goes::Alone, |h| h.goes());
+        let known = matches!(goes, Goes::On(_));
+        match self.work(question, hands, note, stop, goes) {
+            // Claude Code throws old conversations away. Then a new one is told everything.
+            Err(why) if known && why.message.contains("No conversation found") => self.work(question, hands, note, stop, Goes::New),
+            answer => answer,
+        }
+    }
+
+    // Each piece of work runs its own program, which ends when that work is stopped.
+    fn stop(&self) {}
+}
+
+impl Claude {
+    fn work(&self, question: &Question, hands: Option<&dyn Hands>, note: &dyn Fn(Note), stop: &Stop, goes: Goes) -> Result<Value, Fault> {
         stop.check()?;
         let (to, heard) = mpsc::channel();
         let name = hex(&random::<8>());
@@ -194,10 +209,17 @@ impl Ai for Claude {
         write_whole(&rules, question.instructions.as_bytes())?;
         let mut files = vec![rules.clone()];
         let (rules, schema) = (rules.display().to_string(), question.schema.to_string());
-        let mut args = vec!["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence",
+        // With no schema it talks: what it said last is the answer, and what it says before that is for the person too.
+        let talks = question.schema.is_null();
+        let id = match &goes { Goes::On(id) => id.clone(), _ => uuid() };
+        let mut args = vec!["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--replay-user-messages",
             // Nothing of its own, and nothing of the person's.
             "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-chrome", "--permission-mode", "dontAsk",
-            "--system-prompt-file", &rules, "--json-schema", &schema, "--effort", question.effort()];
+            "--system-prompt-file", &rules, "--effort", question.effort()];
+        if !talks {
+            args.extend(["--json-schema", &schema]);
+        }
+        args.extend(match &goes { Goes::Alone => vec!["--no-session-persistence"], Goes::New => vec!["--session-id", &id], Goes::On(_) => vec!["--resume", &id] });
         if !question.pick.model.is_empty() {
             args.extend(["--model", &question.pick.model]);
         }
@@ -232,21 +254,36 @@ impl Ai for Claude {
             }
             let _ = to.send(Heard::Closed);
         });
-        let mut content = vec![json!({ "type": "text", "text": question.text })];
-        content.extend(question.images.iter().filter_map(|path| {
-            let data = BASE64_STANDARD.encode(fs::read(path).ok()?);
-            Some(json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": data } }))
-        }));
-        // Closing it afterwards tells Claude Code that nothing more is asked.
-        let asked = json!({ "type": "user", "message": { "role": "user", "content": content } }).to_string() + "\n";
-        thread::spawn(move || input.write_all(asked.as_bytes()));
+        let message = |text: &str, images: &[PathBuf]| {
+            let mut content = vec![json!({ "type": "text", "text": text })];
+            content.extend(images.iter().filter_map(|path| {
+                let data = BASE64_STANDARD.encode(fs::read(path).ok()?);
+                Some(json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": data } }))
+            }));
+            json!({ "type": "user", "message": { "role": "user", "content": content } }).to_string() + "\n"
+        };
+        let (say, to_say) = mpsc::channel::<String>();
+        // Once `say` is gone this closes the input, which tells Claude Code that nothing more is asked.
+        thread::spawn(move || to_say.into_iter().try_for_each(|line| input.write_all(line.as_bytes()).and_then(|()| input.flush())));
+        let first_words = question.more.as_ref().filter(|_| matches!(goes, Goes::On(_))).unwrap_or(&question.text);
+        let _ = say.send(message(first_words, &question.images));
+        // How many messages it has not taken in yet. Those that come at the very end start another round.
+        let mut waiting = 1;
+        let (mut words, mut text, mut begun) = (String::new(), String::new(), false);
         let (mut written, mut told) = (0, Instant::now());
         // What the context held before this answer, and the model that gives it.
         let (mut before, mut used, mut model) = (0, 0, String::new());
         loop {
             stop.check()?;
+            if let Some(steer) = hands.and_then(|h| h.heard()) {
+                waiting += 1;
+                let _ = say.send(message(&steer.text, &steer.images));
+            }
             match heard.recv_timeout(LOOK) {
                 Ok(Heard::Call(Call { tool, args, to })) => {
+                    if talks && !text.trim().is_empty() {
+                        note(Note::Said(std::mem::take(&mut text)));
+                    }
                     let _ = to.send(hands.map_or(Err("There are no tools here.".into()), |h| h.call(&tool, &args)));
                     written = 0;
                     note(Note::Thinking);
@@ -254,6 +291,23 @@ impl Ai for Claude {
                 Ok(Heard::Said(said)) => match said["type"].as_str().unwrap_or("") {
                     "system" if said["subtype"] == "status" && said["status"] == "compacting" => note(Note::Compacting),
                     "system" if said["subtype"] == "compact_boundary" => note(Note::Compacted),
+                    "user" if said["isReplay"] == true => {
+                        waiting = (waiting - 1).max(0);
+                        if let (false, Goes::New, Some(hands)) = (begun, &goes, hands) {
+                            hands.began(&id);
+                        }
+                        begun = true;
+                    }
+                    "assistant" if talks && said["parent_tool_use_id"].is_null() => {
+                        for more in said["message"]["content"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).filter(|t| !t.trim().is_empty()) {
+                            let before = std::mem::replace(&mut text, more.into());
+                            if !before.trim().is_empty() {
+                                note(Note::Said(before));
+                            }
+                            note(Note::Words(text.clone()));
+                            words.clear();
+                        }
+                    }
                     "stream_event" => {
                         let (event, delta) = (&said["event"], &said["event"]["delta"]);
                         if event["type"] == "message_start" {
@@ -270,7 +324,13 @@ impl Ai for Claude {
                             note(Note::Thinking);
                         }
                         written += ["text", "partial_json"].iter().filter_map(|k| delta[*k].as_str()).map(|t| t.chars().count()).sum::<usize>();
-                        if written > 0 && told.elapsed() > Duration::from_millis(400) {
+                        if let Some(more) = delta["text"].as_str().filter(|_| talks) {
+                            words += more;
+                            if told.elapsed() > Duration::from_millis(150) {
+                                told = Instant::now();
+                                note(Note::Words(words.clone()));
+                            }
+                        } else if written > 0 && told.elapsed() > Duration::from_millis(400) {
                             told = Instant::now();
                             note(Note::Written(written));
                         }
@@ -288,6 +348,12 @@ impl Ai for Claude {
                         if said["is_error"] == true || said["subtype"] != "success" {
                             return Err(self.failure(&said));
                         }
+                        if waiting > 0 {
+                            continue;
+                        }
+                        if talks {
+                            return Ok(json!({ "said": said["result"].as_str().filter(|r| !r.trim().is_empty()).unwrap_or(&text) }));
+                        }
                         let answer = if said["structured_output"].is_object() { said["structured_output"].clone() } else { serde_json::from_str(said["result"].as_str().unwrap_or("")).unwrap_or_default() };
                         return if answer.is_object() { Ok(answer) } else { Err(Fault::new("UNREADABLE", "Claude gave an answer that isn’t a game.")) };
                     }
@@ -302,7 +368,4 @@ impl Ai for Claude {
             }
         }
     }
-
-    // Each piece of work runs its own program, which ends when that work is stopped.
-    fn stop(&self) {}
 }

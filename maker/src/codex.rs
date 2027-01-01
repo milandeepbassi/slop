@@ -4,7 +4,7 @@
 //! work on that game's folder and nothing else.
 use crate::{
     ai::{Account, Ai, EFFORTS, Limit, Model, SignIn, over},
-    making::{Hands, Note, Question},
+    making::{Goes, Hands, Note, Question},
     tools::Tool,
     util::{Fault, LOOK, Stop, first, lock},
 };
@@ -64,6 +64,8 @@ enum Heard {
     /// A piece of a thought, and which one.
     Thinking(String, String),
     Text(String),
+    /// A piece of what it is saying.
+    Words(String),
     /// It uses a tool: the request to answer, the tool's name and what it is given.
     Call(Value, String, Value),
     Picture(Vec<u8>),
@@ -153,7 +155,7 @@ impl Line {
             }
             "item/started" if item["type"] == "contextCompaction" => Heard::Note(Note::Compacting),
             "item/completed" if item["type"] == "contextCompaction" => Heard::Note(Note::Compacted),
-            "item/agentMessage/delta" => Heard::Note(Note::Written(params["delta"].as_str().map_or(0, |d| d.chars().count()))),
+            "item/agentMessage/delta" => Heard::Words(params["delta"].as_str().unwrap_or("").into()),
             "item/reasoning/summaryTextDelta" => Heard::Thinking(format!("{}/{}", params["itemId"], params["summaryIndex"]), params["delta"].as_str().unwrap_or("").into()),
             "item/started" if item["type"] == "reasoning" => Heard::Note(Note::Thinking),
             "item/completed" if item["type"] == "imageGeneration" => match picture(item) {
@@ -254,10 +256,16 @@ impl Codex {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn answer(&self, line: &Line, id: &str, question: &Question, hands: Option<&dyn Hands>, note: &dyn Fn(Note), stop: &Stop, heard: &Receiver<Heard>) -> Result<Value, Fault> {
-        let mut input = vec![json!({ "type": "text", "text": question.text })];
-        input.extend(question.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
-        let started = line.request("turn/start", json!({ "threadId": id, "effort": question.effort(), "summary": "auto", "outputSchema": question.schema, "input": input }), 60)?;
+    fn answer(&self, line: &Line, id: &str, question: &Question, text: &str, hands: Option<&dyn Hands>, note: &dyn Fn(Note), stop: &Stop, heard: &Receiver<Heard>) -> Result<Value, Fault> {
+        let input = |text: &str, images: &[PathBuf]| -> Vec<Value> { std::iter::once(json!({ "type": "text", "text": text })).chain(images.iter().map(|path| json!({ "type": "localImage", "path": path }))).collect() };
+        let mut asked = json!({ "threadId": id, "effort": question.effort(), "summary": "auto", "outputSchema": question.schema, "input": input(text, &question.images) });
+        // A conversation that goes on may have been with another model.
+        if !question.pick.model.is_empty() {
+            asked["model"] = question.pick.model.clone().into();
+        }
+        let started = line.request("turn/start", asked, 60)?;
+        // With no schema it talks: what it said last is the answer, and what it says before that is for the person too.
+        let (talks, mut words) = (question.schema.is_null(), String::new());
         let (mut text, mut written, mut told) = (String::new(), 0, Instant::now() - Duration::from_secs(1));
         // The thought it is having, until its heading is known.
         let (mut thought, mut part) = (String::new(), String::new());
@@ -266,12 +274,19 @@ impl Codex {
                 let _ = line.request("turn/interrupt", json!({ "threadId": id, "turnId": started["turn"]["id"] }), 5);
                 return Err(stopped);
             }
+            if let Some((hands, steer)) = hands.and_then(|h| Some((h, h.heard()?))) {
+                // It fails when the work has just ended.
+                if line.request("turn/steer", json!({ "threadId": id, "expectedTurnId": started["turn"]["id"], "input": input(&steer.text, &steer.images) }), 30).is_err() {
+                    hands.unheard(steer);
+                }
+            }
             match heard.recv_timeout(LOOK) {
-                Ok(Heard::Note(Note::Written(more))) => {
-                    written += more;
-                    if told.elapsed() > Duration::from_millis(400) {
+                Ok(Heard::Words(more)) => {
+                    written += more.chars().count();
+                    words += &more;
+                    if told.elapsed() > Duration::from_millis(if talks { 150 } else { 400 }) {
                         told = Instant::now();
-                        note(Note::Written(written));
+                        note(if talks { Note::Words(words.clone()) } else { Note::Written(written) });
                     }
                 }
                 Ok(Heard::Note(other)) => note(other),
@@ -287,8 +302,21 @@ impl Codex {
                         }
                     }
                 }
-                Ok(Heard::Text(said)) => text = said,
+                Ok(Heard::Text(said)) => {
+                    // The one before was not the last.
+                    let before = std::mem::replace(&mut text, said);
+                    if talks && !before.trim().is_empty() {
+                        note(Note::Said(before));
+                    }
+                    if talks {
+                        note(Note::Words(text.clone()));
+                    }
+                    words.clear();
+                }
                 Ok(Heard::Call(call, tool, args)) => {
+                    if talks && !text.trim().is_empty() {
+                        note(Note::Said(std::mem::take(&mut text)));
+                    }
                     let said = hands.map_or(Err("There are no tools here.".into()), |h| h.call(&tool, &args));
                     let (success, text) = match said {
                         Ok(answer) if answer.pictures.is_empty() => (true, answer.text),
@@ -302,6 +330,9 @@ impl Codex {
                 Ok(Heard::Picture(bytes)) => if let Some(hands) = hands { hands.picture(&bytes) },
                 Ok(Heard::Done(how)) => {
                     how?;
+                    if talks {
+                        return Ok(json!({ "said": text }));
+                    }
                     return serde_json::from_str(&text).ok().filter(Value::is_object).ok_or_else(|| Fault::new("UNREADABLE", "Codex gave an answer that isn’t a game."));
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -358,8 +389,8 @@ impl Ai for Codex {
         Ok((said["authUrl"].as_str().map(Into::into), done))
     }
 
-    /// One question, one JSON answer. Each has a conversation of its own, because it holds the whole game
-    /// and old versions would only use up the plan.
+    /// Most questions have a conversation of their own, which holds the whole game, as old versions would only
+    /// use up the plan. Work on a full game goes on in one conversation, which Codex keeps with its others.
     fn ask(&self, question: &Question, hands: Option<&dyn Hands>, note: &dyn Fn(Note), stop: &Stop) -> Result<Value, Fault> {
         stop.check()?;
         let line = self.line()?;
@@ -367,10 +398,20 @@ impl Ai for Codex {
         config.extend(PICTURES.map(|name| (format!("features.{name}"), json!(hands.is_some()))));
         config.extend([("web_search".to_string(), json!("disabled")), ("model_verbosity".into(), json!("medium")), ("project_doc_max_bytes".into(), json!(0))]);
         config.extend(lock(&line.servers).iter().map(|name| (format!("mcp_servers.{name}.enabled"), json!(false))));
-        let mut wanted = json!({ "cwd": self.cwd, "ephemeral": true, "approvalPolicy": "never", "sandbox": "read-only", "baseInstructions": question.instructions, "config": config });
+        let mut wanted = json!({ "cwd": self.cwd, "approvalPolicy": "never", "sandbox": "read-only", "baseInstructions": question.instructions, "config": config });
         if !question.pick.model.is_empty() {
             wanted["model"] = question.pick.model.clone().into();
         }
+        let goes = hands.map_or(Goes::Alone, |h| h.goes());
+        let mut known = None;
+        if let Goes::On(id) = &goes {
+            let mut again = wanted.clone();
+            (again["threadId"], again["excludeTurns"]) = (id.clone().into(), true.into());
+            // Codex may have thrown it away. Then a new one is told everything.
+            known = line.request("thread/resume", again, 60).ok().map(|_| id.clone());
+        }
+        let text = question.more.as_ref().filter(|_| known.is_some()).unwrap_or(&question.text);
+        wanted["ephemeral"] = matches!(goes, Goes::Alone).into();
         if let Some(hands) = hands {
             let mut tools = hands.tools();
             for tool in tools.as_array_mut().into_iter().flatten() {
@@ -378,11 +419,20 @@ impl Ai for Codex {
             }
             wanted["dynamicTools"] = tools;
         }
-        let opened = line.request("thread/start", wanted, 60)?;
-        let id = opened["thread"]["id"].as_str().ok_or_else(|| Fault::new("FAILED", "This version of Codex can’t be used. Update Codex."))?.to_string();
+        let id = match known {
+            Some(id) => id,
+            None => {
+                let opened = line.request("thread/start", wanted, 60)?;
+                let id = opened["thread"]["id"].as_str().ok_or_else(|| Fault::new("FAILED", "This version of Codex can’t be used. Update Codex."))?.to_string();
+                if let (Some(hands), false) = (hands, matches!(goes, Goes::Alone)) {
+                    hands.began(&id);
+                }
+                id
+            }
+        };
         let (to, heard) = mpsc::channel();
         lock(&line.waiting).conversations.insert(id.clone(), to);
-        let answer = self.answer(&line, &id, question, hands, note, stop, &heard);
+        let answer = self.answer(&line, &id, question, text, hands, note, stop, &heard);
         lock(&line.waiting).conversations.remove(&id);
         answer.map_err(|mut why| {
             if why.code == "LIMIT" {

@@ -41,6 +41,7 @@
       await pickModel(...plan.model)
       await press('Send')
       await says('I’ll build this for computers')
+      await until('a picture of a test',()=>document.querySelector('.shots img')?.naturalWidth>100,120)
       await says('Your game is ready to play.',420)
       for(const text of ['Tried it out: no problems',...plan.expect])if(!game.log.some(line=>line.text.startsWith(text)))throw Error('Never happened: '+text+'\n'+game.log.map(line=>line.text).join('\n'))
       await until('the game itself',()=>document.querySelector('.screen iframe') && heard.includes('slop:ready'))

@@ -56,8 +56,11 @@ impl Bench {
 
 impl Kit for Bench {
     fn ask(&self, question: &Question, hands: Option<&dyn Hands>, stop: &Stop) -> Result<Value, Fault> {
+        // As the app does.
+        let question = &Question { pick: self.game.lock().unwrap().pick.clone(), ..question.clone() };
+        let note = |note| if let Note::Said(text) = note { self.games.change(&self.game, |g| g.say("words", text)).unwrap() };
         let count = { let mut asked = self.asked.lock().unwrap(); asked.push(question.clone()); asked.len() };
-        if hands.is_some() { self.codex.ask(question, hands, &|_| {}, stop) } else { (self.ask)(count, self, question, stop) }
+        if hands.is_some() { self.codex.ask(question, hands, &note, stop) } else { (self.ask)(count, self, question, stop) }
     }
     fn project(&self) -> Result<Project, Fault> {
         Ok(Project::new(&self.games.folder(&self.game.lock().unwrap().id)?))
@@ -87,7 +90,7 @@ fn the_ai_decides_what_kind_of_game_it_is_and_says_so() {
 fn a_request_can_turn_a_small_game_into_a_full_one_and_back() {
     let bench = Bench::new("quick");
     let small = bench.build();
-    bench.game.lock().unwrap().requests.push(Wish { text: "I want to fly it with my mouse".into(), files: vec![] });
+    bench.game.lock().unwrap().requests.push("I want to fly it with my mouse".into());
     let mut game = bench.build();
     assert_eq!((game.state.as_str(), game.size.as_str(), game.screens.as_str()), ("ready", "full", "desktop"), "{:?}", game.problem);
     assert!(!game.latest().unwrap().files.is_empty() && game.now.is_none() && game.requests.is_empty() && !game.unfinished());
@@ -104,7 +107,7 @@ fn what_a_person_adds_reaches_the_ai_with_the_request() {
     let bench = Bench::new("quick");
     let folder = Kit::project(&bench).unwrap().root().parent().unwrap().to_path_buf();
     let files = given::keep(&folder, vec![("levels.txt".into(), b"three rooms".to_vec())]).unwrap();
-    bench.game.lock().unwrap().requests.push(Wish { text: "Use these levels".into(), files: files.clone() });
+    bench.game.lock().unwrap().requests.push(Wish { text: "Use these levels".into(), files: files.clone(), ..Default::default() });
     let game = bench.build();
     assert_eq!(game.log.iter().find(|l| l.kind == "you").unwrap().files, files);
     let asked = bench.asked.lock().unwrap();
@@ -194,7 +197,7 @@ fn codex_answers_with_json_and_says_who_is_signed_in() {
     let question = Question { schema: json!({ "properties": { "steps": {} } }), effort: "low", ..Default::default() };
     assert_eq!(codex.ask(&question, None, &|_| {}, &Stop::default()).unwrap()["title"], "Velvet Tarot");
     let models = codex.models();
-    assert_eq!(models.iter().map(|m| (m.name.as_str(), m.usual, m.efforts.len())).collect::<Vec<_>>(), [("GPT-Big", true, 4), ("GPT-Small", false, 2)]);
+    assert_eq!(models.iter().map(|m| (m.name.as_str(), m.usual, m.efforts.len())).collect::<Vec<_>>(), [("GPT-Big", true, 5), ("GPT-Small", false, 2)]);
     let context = Mutex::new(vec![]);
     codex.ask(&question, None, &|note| if matches!(note, Note::Context { .. } | Note::Compacting | Note::Compacted) { context.lock().unwrap().push(note) }, &Stop::default()).unwrap();
     assert_eq!(*context.lock().unwrap(), [Note::Compacting, Note::Compacted, Note::Context { used: 48_200, most: Some(400_000) }]);
@@ -228,7 +231,7 @@ fn a_full_game_is_a_folder_and_a_step_that_breaks_it_is_undone() {
     assert_eq!(names(&game), ["First version", "A darker sky", "Warmer cards", "Playing it and polishing", "Final polish"]);
     assert_eq!(game.title(), "Knot Works");
     let text = std::fs::read_to_string(&main).unwrap();
-    assert!(text.contains("#602040") && !text.contains("nowhere"));
+    assert!(!text.contains("#204060") && !text.contains("nowhere"));
     let first: Vec<_> = game.versions[0].files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(first, ["art/panel.jpg", "index.html", "lib/three.js", "notes.md", "src/main.js", "src/speed.js"]);
     assert!(game.log.iter().any(|l| l.text == "Made a picture"));
@@ -236,4 +239,52 @@ fn a_full_game_is_a_folder_and_a_step_that_breaks_it_is_undone() {
     assert!(game.go_back(at));
     Kit::project(&bench).unwrap().restore(&game.versions[0].files).unwrap();
     assert!(std::fs::read_to_string(&main).unwrap().contains("#204060"));
+}
+
+#[test]
+fn a_full_game_is_one_conversation_that_answers_questions_and_can_be_steered() {
+    let mut bench = Bench::new("full");
+    let game = bench.build();
+    let talk = game.talk.clone().unwrap();
+    assert_eq!((talk.lead.as_str(), talk.at), ("chatgpt", Some(game.latest().unwrap().at)));
+    // What it says and does on the way is there to read.
+    assert!(game.log.iter().any(|l| l.kind == "words" && l.text == "I’ll look at the knot first."));
+    let change = game.log.iter().find(|l| l.kind == "did" && l.text == "Changed src/main.js").unwrap();
+    assert!(change.more.as_ref().unwrap().starts_with("- Color('#204060')\n+ "), "{:?}", change.more);
+    assert!(game.log.iter().any(|l| l.shots == ["a.jpg"]));
+    // A question changes nothing.
+    bench.wish("why is it a knot?");
+    let asked = bench.build();
+    assert_eq!((asked.versions.len(), asked.state.as_str(), asked.talk.as_ref().unwrap()), (game.versions.len(), "ready", &talk));
+    assert_eq!(asked.log.iter().rev().find(|l| l.kind == "said").unwrap().text, "It is a knot because you asked for one.");
+    // What is said during the work reaches it at once, unless it was meant for later.
+    let (held, told) = (bench.game.clone(), AtomicUsize::new(0));
+    bench.play = Box::new(move |n| {
+        if told.fetch_add(1, Ordering::SeqCst) == 0 {
+            held.lock().unwrap().requests = vec![Wish { text: "After that, rest".into(), later: true, ..Default::default() }, "Make it silver".into()];
+        }
+        good(n)
+    });
+    bench.wish("turn it faster");
+    let steered = bench.build();
+    let said: Vec<_> = steered.log.iter().filter(|l| ["you", "said"].contains(&l.kind.as_str())).map(|l| l.text.as_str()).collect();
+    let place = said.iter().position(|t| *t == "turn it faster").unwrap();
+    assert_eq!((said[place + 1], said[place + 3]), ("Make it silver", "After that, rest"));
+    assert!(said[place + 2].contains("I heard: The player says, while you work") && said[place + 2].contains("Make it silver"));
+    // After a restart the conversation is gone here, so a new one is told everything.
+    bench.codex = codex();
+    bench.wish("once more");
+    let again = bench.build();
+    assert_eq!((again.state.as_str(), again.versions.len()), ("ready", steered.versions.len() + 1), "{:?}", again.problem);
+}
+
+#[test]
+fn a_persistent_run_makes_the_whole_plan_at_once_and_shares_versions_on_the_way() {
+    let bench = Bench::new("");
+    bench.game.lock().unwrap().pick.effort = "persistent".into();
+    let game = bench.build();
+    assert_eq!((game.state.as_str(), game.size.as_str(), game.unfinished()), ("ready", "full", false), "{:?}", game.problem);
+    assert_eq!(names(&game), ["While it was being made", "One long run"]);
+    let asked = bench.asked.lock().unwrap();
+    assert_eq!(asked.iter().map(|q| q.effort()).collect::<Vec<_>>(), ["low", "high", "persistent"]);
 }

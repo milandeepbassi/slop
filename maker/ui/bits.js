@@ -86,3 +86,23 @@ function popup(button,node,kind='') {
   closePopup=close
   return box
 }
+
+// What an AI writes, with the few marks it uses: paragraphs, lists, headings, **bold** and `code`.
+function rich(text) {
+  const inline=words=>words.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map(part=>part.length>4 && part.startsWith('**') ? el('strong',{},part.slice(2,-2)) : part.length>2 && part.startsWith('`') ? el('code',{},part.slice(1,-1)) : part)
+  const out=[]
+  let list=null,words=null
+  for(const line of text.split('\n')) {
+    const item=line.match(/^\s*([-*•]|\d+[.)])\s+(.+)/),head=line.match(/^#{1,4}\s+(.+)/)
+    if(item) {
+      const kind=/\d/.test(item[1]) ? 'ol' : 'ul'
+      if(list?.localName!==kind)out.push(list=el(kind))
+      list.append(el('li',{},inline(item[2])))
+      words=null
+    } else if(head) {out.push(el('p',{},el('strong',{},inline(head[1]))));list=words=null}
+    else if(!line.trim())list=words=null
+    else if(words)words.append('\n',...inline(line))
+    else {list=null;out.push(words=el('p',{},inline(line)))}
+  }
+  return out
+}

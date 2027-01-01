@@ -9,7 +9,7 @@ if(args[0]==='auth') {
   send({loggedIn:true,authMethod:'claude.ai',subscriptionType:'max'})
   process.exit()
 }
-if(!args.includes('--json-schema')) {
+if(!args.includes('--system-prompt-file')) {
   // The app asks what there is to choose from.
   await new Promise(done=>createInterface({input:process.stdin}).once('line',done))
   const model=(value,resolvedModel,displayName,description)=>({value,resolvedModel,displayName,description,supportedEffortLevels:['low','medium','high','xhigh','max']})
@@ -19,12 +19,14 @@ if(!args.includes('--json-schema')) {
 }
 if(option('--tools')!=='' || option('--setting-sources')!=='' || !args.includes('--strict-mcp-config'))throw Error('It could use the person’s own things')
 if(!readFileSync(option('--system-prompt-file'),'utf8'))throw Error('No rules')
-const schema=JSON.parse(option('--json-schema'))
+const schema=args.includes('--json-schema') && JSON.parse(option('--json-schema'))
 createInterface({input:process.stdin}).once('line',async line=>{
   const text=JSON.parse(line).message.content[0].text
   send({type:'system',subtype:'init'})
+  send({...JSON.parse(line),isReplay:true})
   send({type:'rate_limit_event',rate_limit_info:{status:'allowed',rateLimitType:'five_hour',utilization:.3,resetsAt:4102444800}})
   let answer
+  const talk=text=>send({type:'assistant',parent_tool_use_id:null,message:{role:'assistant',content:[{type:'text',text}]}})
   if(args.includes('--mcp-config')) {
     const {url,headers}=JSON.parse(readFileSync(option('--mcp-config'),'utf8')).mcpServers.slop
     let id=0
@@ -33,7 +35,9 @@ createInterface({input:process.stdin}).once('line',async line=>{
     await ask('initialize',{protocolVersion:'2025-11-25'})
     const names=(await ask('tools/list',{})).tools.map(({name})=>name)
     if(!names.includes('delegate'))throw Error('No delegate')
+    talk('I’ll look at the knot first.')
     answer=await fullWork(text,(name,given)=>ask('tools/call',{name,arguments:given}))
   } else answer=replyTo(text,schema)
-  send({type:'result',subtype:'success',is_error:false,result:JSON.stringify(answer),structured_output:answer})
+  send({type:'result',subtype:'success',is_error:false,...schema ? {result:JSON.stringify(answer),structured_output:answer} : {result:answer}})
+  process.exit()
 })

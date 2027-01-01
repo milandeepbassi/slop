@@ -1,7 +1,7 @@
 //! OpenAI's real Codex, downloaded the way the app does, with a stand-in for the model. It uses no account
 //! or plan, but needs the internet: cargo test --test real -- --ignored
 use serde_json::{Value, json};
-use slop_maker::{ai::Ai, codex::Codex, making::{Answer, Hands, Question}, tools, util::{Stop, test_folder}};
+use slop_maker::{ai::Ai, codex::Codex, making::{Answer, Goes, Hands, Note, Question, Steer}, tools, util::{Stop, test_folder}};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -32,15 +32,21 @@ fn model() -> (u16, Arc<Mutex<Vec<Value>>>) {
                     let body: Value = serde_json::from_slice(&body).unwrap();
                     let all = body.to_string();
                     let play = all.contains("Plays the game") && !all.contains("It ran well");
+                    let schema = body["text"]["format"]["schema"].clone();
                     kept.lock().unwrap().push(body);
                     // This model writes code that uses the tools.
-                    let item = if play { json!({ "type": "custom_tool_call", "id": "c1", "call_id": "c1", "name": "exec", "input": "text(await tools.play({}))" }) } else { json!({ "type": "message", "role": "assistant", "id": "m1", "content": [{ "type": "output_text", "text": "{\"ok\":true}" }] }) };
-                    let events = [
+                    let talks = schema.is_null();
+                    let item = if play { json!({ "type": "custom_tool_call", "id": "c1", "call_id": "c1", "name": "exec", "input": "text(await tools.play({}))" }) } else { json!({ "type": "message", "role": "assistant", "id": "m1", "content": [{ "type": "output_text", "text": if talks { "All done" } else { "{\"ok\":true}" } }] }) };
+                    let mut events = vec![
                         json!({ "type": "response.created", "response": { "id": "r1" } }),
                         json!({ "type": "response.output_item.done", "output_index": 0, "item": item }),
                         json!({ "type": "response.completed", "response": { "id": "r1", "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 } } }),
                     ];
-                    ("text/event-stream", events.map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap())).concat())
+                    if talks && play {
+                        events.insert(1, json!({ "type": "response.output_item.done", "output_index": 0, "item": { "type": "message", "role": "assistant", "id": "m0", "phase": "commentary", "content": [{ "type": "output_text", "text": "Let me try it" }] } }));
+                        events[2]["output_index"] = 1.into();
+                    }
+                    ("text/event-stream", events.iter().map(|e| format!("event: {}\ndata: {e}\n\n", e["type"].as_str().unwrap())).collect::<String>())
                 } else {
                     ("application/json", r#"{"data":[],"models":[]}"#.into())
                 };
@@ -62,6 +68,56 @@ impl Hands for One {
         Ok(Answer { text: "It ran well".into(), pictures: vec![self.0.clone()] })
     }
     fn picture(&self, _: &[u8]) {}
+}
+
+/// Keeps the name of its conversation, and has something to say once the game was played.
+#[derive(Default)]
+struct Talker {
+    id: Mutex<Option<String>>,
+    said: Mutex<Option<&'static str>>,
+    unheard: Mutex<usize>,
+}
+
+impl Hands for Talker {
+    fn tools(&self) -> Value {
+        One("".into()).tools()
+    }
+    fn call(&self, _: &str, _: &Value) -> Result<Answer, String> {
+        *self.said.lock().unwrap() = Some("Make it STORMY");
+        Ok("It ran well".to_string().into())
+    }
+    fn picture(&self, _: &[u8]) {}
+    fn goes(&self) -> Goes {
+        self.id.lock().unwrap().clone().map_or(Goes::New, Goes::On)
+    }
+    fn began(&self, id: &str) {
+        *self.id.lock().unwrap() = Some(id.into());
+    }
+    fn heard(&self) -> Option<Steer> {
+        self.said.lock().unwrap().take().map(|text| Steer { text: text.into(), ..Default::default() })
+    }
+    fn unheard(&self, _: Steer) {
+        *self.unheard.lock().unwrap() += 1;
+    }
+}
+
+/// A conversation goes on, takes in what is said while it works, and starts again when it was thrown away.
+fn talks(ai: &dyn Ai, asked: &Mutex<Vec<Value>>, effort: &'static str) {
+    let (hands, notes) = (Talker::default(), Mutex::new(vec![]));
+    let question = Question { instructions: "Only these rules.".into(), text: "EVERYTHING about the game".into(), more: Some("ONLY THE NEWS".into()), effort, ..Default::default() };
+    let ask = || ai.ask(&question, Some(&hands), &|note| if let Note::Said(text) = note { notes.lock().unwrap().push(text) }, &Stop::default()).unwrap();
+    let last = || asked.lock().unwrap().last().unwrap().to_string();
+    assert_eq!(ask(), json!({ "said": "All done" }));
+    assert_eq!(*notes.lock().unwrap(), ["Let me try it"]);
+    assert!(last().contains("Make it STORMY") && last().contains("EVERYTHING") && *hands.unheard.lock().unwrap() == 0);
+    let first = hands.id.lock().unwrap().clone();
+    assert!(first.is_some());
+    assert_eq!(ask(), json!({ "said": "All done" }));
+    assert!(last().contains("Make it STORMY") && last().contains("ONLY THE NEWS") && last().contains("Only these rules."), "it remembers");
+    assert_eq!(*hands.id.lock().unwrap(), first);
+    *hands.id.lock().unwrap() = Some("01900000-0000-7000-8000-000000000000".into());
+    assert_eq!(ask(), json!({ "said": "All done" }));
+    assert!(last().contains("EVERYTHING") && !last().contains("ONLY THE NEWS"), "a new one is told everything");
 }
 
 #[test]
@@ -87,8 +143,10 @@ fn the_real_codex_answers_with_none_of_the_persons_tools() {
     assert_eq!(codex.ask(&question, None, &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));
     let first = asked.lock().unwrap().len();
     assert_eq!(codex.ask(&question, Some(&One(dir.join("seen.jpg"))), &|_| {}, &Stop::default()).unwrap(), json!({ "ok": true }));
+    talks(&codex, &asked, "persistent");
     let asked = asked.lock().unwrap();
-    let last = asked.last().unwrap().to_string();
+    assert!(asked.last().unwrap().to_string().contains("You are now in persistent mode"));
+    let last = asked[first + 1].to_string();
     assert!(asked.len() > first && last.contains("It ran well") && last.contains("seen.jpg"), "it uses the app's tools");
     assert!(!asked[first].to_string().contains("### `exec_command"), "still no shell");
     assert_eq!(asked[0]["text"]["format"]["schema"], schema);

@@ -147,3 +147,14 @@ svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-l
 .switch{width:42px;height:25px;border-radius:13px;background:#44454e;padding:3px;flex:none;transition:background .15s}.switch i{display:block;width:19px;height:19px;border-radius:50%;background:#fff;transition:transform .15s}.switch[aria-checked=true]{background:var(--accent)}.switch[aria-checked=true] i{transform:translateX(17px);background:#0c0d0f}
 dialog .join{margin:18px 0}
 .setup>:last-child:not(footer){margin-bottom:36px}
+.rich,.entry.said,.words{display:grid;gap:8px;justify-items:start}.entry ul,.entry ol,.words ul,.words ol{padding-left:20px;display:grid;gap:4px;white-space:normal}
+code{font:.9em ui-monospace,Consolas,monospace;background:var(--raised);padding:1px 5px;border-radius:5px}
+.line.words{color:var(--ink);font-size:15px;border:0;padding:6px 0;white-space:pre-line}.words.now{padding:0 28px 12px;white-space:pre-line;overflow-wrap:anywhere}.words.now:empty{display:none}
+.recent{align-self:stretch}.line summary::after{opacity:.6}
+.line pre{margin:7px 0 3px;padding:10px 12px;background:#08090a;border:1px solid var(--line);border-radius:10px;font:12px/1.55 ui-monospace,Consolas,monospace;overflow:auto;max-height:280px}
+.line pre span{display:block;min-height:1.5em;white-space:pre}.line .in{color:#9be8b6}.line .out{color:#f0a3a3}
+.shots{display:flex;flex-wrap:wrap;gap:8px;padding:7px 0 3px}.shots img{height:84px;max-width:170px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}.shots button:hover img{border-color:var(--accent)}
+dialog:has(.seen){width:min(1100px,94vw)}.seen{display:block;max-width:100%;max-height:74vh;margin:0 auto 16px;border-radius:12px}
+.dock,.composer,.composer>*{min-width:0}.dock{grid-template-columns:minmax(0,1fr)}.tools{min-width:0}.tool.model{min-width:0;flex-shrink:1}.tool.model>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-use>p{margin-bottom:8px}
+.bar{container-type:inline-size}@container (max-width:400px){.context{font-size:0;gap:0}.bar .tool{padding-inline:5px}.tool.model{font-size:13px;gap:5px}.tool.model>.muted{flex-shrink:0}}
