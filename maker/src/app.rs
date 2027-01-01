@@ -109,7 +109,7 @@ impl Window for Desk {
                 let pictures = [(project::COVER, &result["cover"]), (project::CLIP, &result["clip"])].into_iter().filter_map(|(name, p)| Some((name, jpeg(p)?))).collect();
                 return Ok(Tested { score, report: result["report"].as_str().unwrap_or("").chars().take(6000).collect(), shots: save_shots(folder, &result["shots"]), pictures });
             }
-            let shots = if score > 0 { wait(Duration::from_secs(40))?.map(|s| save_shots(folder, &s["shots"])).unwrap_or_default() } else { vec![] };
+            let shots = if score > 0 { wait(Duration::from_secs(90))?.map(|s| save_shots(folder, &s["shots"])).unwrap_or_default() } else { vec![] };
             Ok(Tested { score, report: result["report"].as_str().unwrap_or("").chars().take(1000).collect(), shots, ..Default::default() })
         });
         #[cfg(feature = "drive")]
