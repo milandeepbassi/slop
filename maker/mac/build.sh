@@ -25,6 +25,7 @@ done
 node licences.mjs aarch64-apple-darwin x86_64-apple-darwin
 cp build/licences.txt "$app/Contents/Resources/licences.txt"
 lipo -create "${made[@]}" -output "$app/Contents/MacOS/slop-maker"
+mac/hear/build.sh "$app/Contents/MacOS/slop-hear"
 
 for size in 16 32 128 256 512; do
   sips -z $size $size assets/icon.png --out "build/icon.iconset/icon_${size}x${size}.png" >/dev/null
@@ -55,9 +56,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
+  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$app/Contents/MacOS/slop-hear"
   codesign --force --options runtime --timestamp --entitlements mac/entitlements.plist --sign "$SIGN_IDENTITY" "$app"
 else
   echo "No Developer ID given: signed ad hoc. macOS will ask before opening a downloaded copy the first time."
+  codesign --force --sign - "$app/Contents/MacOS/slop-hear"
   codesign --force --sign - "$app"
 fi
 codesign --verify --deep --strict "$app"

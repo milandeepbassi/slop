@@ -17,6 +17,12 @@ pub fn data_dir() -> PathBuf {
     base.join("Slop Maker")
 }
 
+/// The program for Apple's speech recognition, which is beside the app on a Mac.
+pub fn hearing() -> Option<PathBuf> {
+    let beside = std::env::current_exe().ok()?.with_file_name("slop-hear");
+    (cfg!(target_os = "macos") && beside.is_file()).then_some(beside)
+}
+
 /// Keeps the Slop session: encrypted for this person's account on Windows, and in a file only they can
 /// read elsewhere, as Codex keeps its own sign-in.
 pub fn keep_secret(file: &Path, secret: &str) -> std::io::Result<()> {

@@ -282,11 +282,12 @@ pub fn run() -> ! {
     #[cfg(windows)]
     system::own_icon(tao::platform::windows::WindowExtWindows::hwnd(&main.frame));
 
-    let (updating, going, calling, talking) = (maker.clone(), maker.clone(), maker.clone(), maker.clone());
+    let (updating, going, calling, talking, hearing) = (maker.clone(), maker.clone(), maker.clone(), maker.clone(), maker.clone());
     for who in Who::ALL {
         let checking = maker.clone();
         thread::spawn(move || checking.check(who));
     }
+    thread::spawn(move || hearing.look_for_voice());
     thread::spawn(move || updating.keep_updated());
     thread::spawn(move || going.keep_going());
     thread::spawn(move || calling.keep_phone());
