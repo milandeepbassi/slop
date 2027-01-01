@@ -20,7 +20,7 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
   const chips=el('div',{class:'chips'}),chooser=el('input',{type:'file',multiple:true,hidden:true,accept:accepts,onchange:()=>{add([...chooser.files]);chooser.value=''}})
   const attach=el('button',{class:'tool',type:'button',title:'Add files','aria-label':'Add files',onclick:()=>chooser.click()},icon(icons.attach))
   const model=el('button',{class:'tool model',type:'button','aria-label':'Model','aria-expanded':'false',onclick:()=>model.getAttribute('aria-expanded')==='true' ? closePopup() : modelPicker(model,pick(),choose)})
-  const context=el('span',{class:'context',hidden:true}),mic=el('button',{class:'tool',type:'button',title:'Speak (Ctrl+Shift+D)','aria-label':'Speak',onclick:()=>speak()},icon(icons.mic))
+  const context=el('span',{class:'context',hidden:true}),mic=el('button',{class:'tool',type:'button',title:'Speak (Ctrl+Shift+D)','aria-label':'Speak',onpointerenter:ready,onfocus:ready,onclick:()=>speak()},icon(icons.mic))
   const go=el('button',{class:'go',type:'submit'}),tools=el('div',{class:'tools'},attach,model,el('span',{class:'space'}),context,mic),bar=el('div',{class:'bar'},tools,go)
   const form=el('form',{class:'composer',onsubmit:attempt(async()=>{
     if(voice)await voice.finish()
@@ -38,7 +38,7 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
   })},chips,text,bar,chooser)
   const write=value=>{draft.text=text.value=value;refresh()}
   const stops=()=>busy() && stop && !text.value.trim() && !draft.files.length && !voice
-  let voice=null,shown=''
+  let voice=null,starting=false,shown=''
   async function add(list) {
     for(const file of list) {
       try {
@@ -56,37 +56,53 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
     const {files}=event.clipboardData
     if(files.length) {event.preventDefault();add([...files].map((file,n)=>file.name && file.name!=='image.png' ? file : new File([file],'pasted-'+(draft.files.length+n+1)+'.png',{type:file.type})))}
   })
-  // Writes down what is said, where the cursor is.
+  // Writes down what is said while it is said, where the cursor is.
   const speak=attempt(async()=>{
     if(voice)return voice.finish()
     if(state.voice!=='ready')return voicePopup(mic)
     const levels=el('div',{class:'levels','aria-hidden':'true'},Array.from({length:32},()=>el('i'))),time=el('span',{class:'small muted'},'0:00')
-    const listening=await listen(level=>{levels.append(levels.firstChild);levels.lastChild.style.transform='scaleY('+Math.max(.12,level)+')'})
-    const pill=el('div',{class:'recording',role:'status','aria-label':'Listening'},el('button',{class:'tool',type:'button',title:'Discard (Esc)','aria-label':'Discard',onclick:()=>over(listening.discard())},icon(icons.close)),levels,time,
+    // Another press while the microphone is being opened.
+    if(starting)return
+    let value,before,after
+    const put=said=>{
+      if(!said)return
+      const until=before+(before && !/\s$/.test(before) ? ' ' : '')+said
+      write(until+(after && !/^\s/.test(after) ? ' ' : '')+after)
+      text.setSelectionRange(until.length,until.length)
+      text.scrollTop=after ? text.scrollTop : text.scrollHeight
+    }
+    const discard=()=>{over();write(value);listening.discard().catch(()=>{})}
+    let listening
+    starting=true
+    try {listening=await listen({heard:put,lost:()=>voice?.finish(),level:level=>{levels.append(levels.firstChild);levels.lastChild.style.transform='scaleY('+Math.max(.12,level)+')'}})} finally {starting=false}
+    // What was typed until now stays.
+    value=text.value
+    before=value.slice(0,text.selectionStart)
+    after=value.slice(text.selectionEnd)
+    const pill=el('div',{class:'recording',role:'status','aria-label':'Listening'},el('button',{class:'tool',type:'button',title:'Discard (Esc)','aria-label':'Discard',onclick:discard},icon(icons.close)),levels,time,
       el('button',{class:'secondary',type:'button',onclick:()=>voice?.finish()},'Stop'))
     const clock=setInterval(()=>{
       const seconds=Math.floor(listening.seconds())
       time.textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')
       if(seconds>=LONGEST-2)voice?.finish()
     },250)
-    const keys=event=>{if(event.key==='Escape') {event.preventDefault();over(listening.discard())}}
+    const keys=event=>{if(event.key==='Escape') {event.preventDefault();discard()}}
     addEventListener('keydown',keys,true)
     function over() {
       clearInterval(clock)
       removeEventListener('keydown',keys,true)
       voice=null
+      text.readOnly=false
       pill.replaceWith(tools)
       refresh()
     }
     let ending=null
     voice={finish:()=>ending??=(async()=>{
       clearInterval(clock)
-      pill.replaceChildren(el('span',{class:'muted small'},'Writing down what you said…'))
-      try {
-        const said=await listening.text(),{selectionStart:from,selectionEnd:to,value}=text,before=value.slice(0,from)
-        write(before+(before && !/\s$/.test(before) ? ' ' : '')+said+value.slice(to))
-      } catch(error) {toast(error.message)} finally {over();text.focus()}
+      pill.replaceChildren(el('span',{class:'muted small'},'Finishing…'))
+      try {put(await listening.text())} catch(error) {toast(error.message)} finally {over();text.focus()}
     })()}
+    text.readOnly=true
     tools.replaceWith(pill)
     refresh()
   })
@@ -142,11 +158,14 @@ addEventListener('keydown',event=>{
   if((event.ctrlKey || event.metaKey) && event.shiftKey && event.code==='KeyD' && writing) {event.preventDefault();writing.speak()}
 })
 
+// Gets the model into memory before the button is pressed.
+function ready() {if(state.voice==='ready')maker.prepareVoice().catch(()=>{})}
+
 function voicePopup(button) {
   const draw=()=>state.voice==='downloading' ? [el('strong',{},'Getting dictation ready'),el('progress',{class:'voice-part',max:1,value:voicePart}),el('p',{class:'muted small'},'You can go on typing meanwhile.')]
     : state.voice==='ready' ? [el('strong',{},'Dictation is ready'),el('p',{class:'muted small'},'Press the microphone and speak.')]
-    : [el('strong',{},'Speak instead of typing'),el('p',{class:'muted small'},'Your voice is turned into text on this computer. It isn’t sent anywhere and costs nothing.'),
-      el('button',{class:'primary',type:'button',onclick:()=>{const got=maker.getVoice();got.catch(error=>toast(error.message));}},'Download (190 MB, once)')]
+    : [el('strong',{},'Speak instead of typing'),el('p',{class:'muted small'},'Your voice is turned into text on this computer. It isn’t sent anywhere and costs nothing. It understands English.'),
+      el('button',{class:'primary',type:'button',onclick:()=>{const got=maker.getVoice();got.catch(error=>toast(error.message));}},'Download (731 MB, once)')]
   const node=el('div',{id:'voice-popup'},draw())
   node.redraw=()=>node.replaceChildren(...draw())
   popup(button,node,'small-popup')

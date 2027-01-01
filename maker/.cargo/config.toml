@@ -3,8 +3,6 @@
 rustflags = ["-C", "target-feature=+crt-static"]
 
 [env]
-# The app must run on other computers than the one that builds it.
-GGML_NATIVE = "OFF"
-# On Windows its speech recognition is built into that one file too, as Rust's own parts are above.
-CMAKE_POLICY_DEFAULT_CMP0091 = "NEW"
-CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+# For the speech recognition, which is C++. It must run on other computers than the one that builds it, and on
+# Windows it is built into that one file too, as Rust's own parts are above.
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded"
