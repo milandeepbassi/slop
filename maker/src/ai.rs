@@ -52,7 +52,9 @@ pub struct Pick {
 }
 
 /// From quick to thorough. Others hand work to agents of their own, which can't work here.
-pub const EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+pub const EFFORTS: [&str; 6] = ["low", "medium", "high", "xhigh", "max", PERSISTENT];
+/// One long run that goes on until there is nothing left worth doing. Only for work on a full game.
+pub const PERSISTENT: &str = "persistent";
 
 /// How much of the person's plan is used, for one stretch of time.
 #[derive(Clone, Debug, PartialEq)]

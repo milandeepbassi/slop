@@ -28,7 +28,7 @@ let start=null
 function startPage() {
   if(!start) {
     const box=composer({key:'new',id:'idea',label:'Describe your game',pick:()=>usual(),choose:next=>maker.choose(null,next),
-      placeholder:()=>'Describe your game. Add pictures, sounds or models if you have them.',send:async(text,files)=>open(await maker.create(text,files))})
+      placeholder:()=>'Describe your game. Add pictures, sounds or models if you have them.',shapes:true,send:async(text,files,_,shape)=>open(await maker.create(text,files,shape))})
     start={box,node:el('div',{class:'start'},el('h1',{},'What should we build?'),box.node,
       el('p',{class:'muted small hint'},'The AI works out how big it should be and which screens it suits. ',el('button',{class:'link',type:'button',onclick:attempt(()=>state.username ? bringDialog() : connectDialog(bringDialog))},'Or go on with a game from Slop')))}
   }
@@ -53,7 +53,11 @@ function pieces({log,state}) {
     const {kind,text,at}=line
     if(kind==='you' || kind==='step') {pause(at);list.push(work={kind,text,at,from:at,ms:0,lines:[],files:line.files})}
     else if(work && kind==='again') {pause(at);work.from=at;work.lines.push(line)}
-    else if(work && ['thought','work'].includes(kind))work.lines.push(line)
+    else if(['thought','work','words','did'].includes(kind)) {
+      // It goes on after it gave the player a version.
+      if(!work)list.push(work={kind:'more',at,from:at,ms:0,lines:[]})
+      work.lines.push(line)
+    }
     else if(work && ['said','skipped'].includes(kind)) {pause(at);Object.assign(work,{said:text,skipped:kind==='skipped',version:line.version});work=null}
     else {pause(at);list.push(line)}
   }
@@ -65,21 +69,46 @@ function planCard() {
   return el('ol',{class:'plan card'},[{name:'First version'},...plan.steps].map(({name},n)=>
     el('li',{class:n===0 ? versions.length ? 'done' : 'now' : n<=step ? 'done' : versions.length && n===step+1 ? 'now' : ''},name)))
 }
-const lines=list=>list.map(({kind,text})=>el('p',{class:'line '+kind},text))
+// What a person opened stays open while more work comes in.
+const unfolded=new Set()
+const picture=name=>{
+  const src='/seen/'+game.id+'/'+name
+  return el('button',{type:'button','aria-label':'Look at this picture of the test',onclick:()=>dialog(el('img',{class:'seen',src,alt:'The game during the test'}),el('div',{class:'row'},
+    el('button',{class:'secondary',type:'button',onclick:()=>{$('dialog').close();page.box.show(src)}},'Use it in a message'),closing('Close')))},el('img',{src,alt:'',loading:'lazy'}))
+}
+const changes=more=>el('pre',{},more.split('\n').map(line=>el('span',{class:line[0]==='+' ? 'in' : 'out'},line+'\n')))
+function lineView({kind,text,at,more,shots}) {
+  if(kind==='words')return el('div',{class:'line words'},rich(text))
+  const key=at+text
+  if(more)return el('details',{class:'line '+kind,open:unfolded.has(key),ontoggle:event=>unfolded[event.currentTarget.open ? 'add' : 'delete'](key)},el('summary',{},text),changes(more))
+  return el('div',{class:'line '+kind},text,shots?.length>0 && el('div',{class:'shots'},shots.map(picture)))
+}
+// Reading and looking around is one line, however often it happens.
+function lines(list) {
+  const out=[]
+  let quiet=0
+  for(const line of list) {
+    const looks=line.kind==='did' && /^(Read|Searched|Looked)/.test(line.text)
+    if(looks && quiet++) {const last=out.at(-1);last.replaceChildren('Read and searched '+quiet+' times');continue}
+    if(!looks)quiet=0
+    out.push(lineView(line))
+  }
+  return out
+}
 function pieceView(piece,open) {
   const {kind,text,lines:did,live,ms,said,skipped,version}=piece
-  if(!did)return kind==='you' ? spoken(text,piece.files) : el('p',{class:'entry '+kind},text)
-  const old=version && version!==game.versions.at(-1) && game.versions.includes(version),recent=live ? did.slice(-4) : [],earlier=live ? did.slice(0,-4) : did
-  return el('article',{},kind==='you' ? spoken(text,piece.files) : el('p',{class:'entry '+kind,title:'Started '+clock(piece.at)},text),
+  if(!did)return kind==='you' ? spoken(text,piece.files) : el('div',{class:'entry '+kind},rich(text))
+  const old=version && version!==game.versions.at(-1) && game.versions.includes(version),recent=live ? did.slice(-8) : [],earlier=live ? did.slice(0,-8) : did
+  return el('article',{},kind==='you' ? spoken(text,piece.files) : kind!=='more' && el('p',{class:'entry '+kind,title:'Started '+clock(piece.at)},text),
     earlier.length>0 && el('details',{open},el('summary',{},live ? earlier.length+' earlier' : 'Worked for '+lasted(ms)),lines(earlier)),
     recent.length>0 && el('div',{class:'recent'},lines(recent)),
-    said && el('p',{class:'entry '+(skipped ? 'skipped' : 'said')},said),
+    said && el('div',{class:'entry '+(skipped ? 'skipped' : 'said')},rich(said)),
     text==='Planning your game' && game.plan && planCard(),
     old && el('button',{class:'link small',onclick:()=>backDialog(version,text)},'Go back to this version'))
 }
 function doing() {
   const {testing,written,doing:what,compacting}=progress
-  return compacting ? 'Compacting the conversation to make room' : what ? what : testing ? 'Playing it to find problems' : written ? 'Writing, '+written.toLocaleString()+' characters' : 'Thinking'
+  return compacting ? 'Compacting the conversation to make room' : progress.words ? 'Writing' : what ? what : testing ? 'Playing it to find problems' : written ? 'Writing, '+written.toLocaleString()+' characters' : 'Thinking'
 }
 
 let page=null,follow=true
@@ -97,11 +126,13 @@ function toEnd() {main.scrollTop=main.scrollHeight;lastTop=main.scrollTop}
 const sizes=new ResizeObserver(()=>{if(page && follow)toEnd()})
 sizes.observe(main)
 
+// A full game is one conversation, so what is said reaches the AI while it works.
+const steers=()=>game.size==='full' && game.state==='working'
 // The parts of a game's page stay in place, so nothing a person types, selects or reads jumps.
 function makePage(id) {
   const box=composer({key:id,id:'wish',label:'Ask for a change',pick:()=>({lead:game.lead,model:game.model,effort:game.effort}),choose:next=>maker.choose(id,next),
-    placeholder:()=>game.state==='working' ? 'Steer it: “make the storm scarier”' : 'Ask for a change: “add a boss at the end”',
-    busy:()=>game.state==='working',stop:()=>maker.stop(id),send:(text,files)=>{follow=true;return maker.ask(id,text,files)},recall:()=>recall()})
+    placeholder:()=>game.state==='working' ? steers() ? 'Steer it, or press Ctrl+Enter to send for later' : 'Say what should come next' : 'Ask for a change or ask a question: “add a boss at the end”',
+    busy:()=>game.state==='working',stop:()=>maker.stop(id),send:(text,files,later)=>{follow=true;return maker.ask(id,text,files,later)},recall:()=>recall()})
   async function take(place) {
     const wish=game.requests[place]
     if(!await maker.unask(id,place,wish.text))throw Error('It has already been started.')
@@ -115,20 +146,25 @@ function makePage(id) {
     const said=game.log.findLast(line=>line.kind==='you')
     if(said)box.write(said.text)
   })
+  const now=place=>attempt(async()=>{
+    const wish=await take(place)
+    await maker.ask(id,wish.text,wish.files.map(name=>({name,kept:true})),false)
+  })
   const edit=place=>attempt(async()=>{
     if(!box.empty())throw Error('Send or clear what you’re writing first.')
     putBack(await take(place))
   })
-  const parts={id,box,edit,take,seen:[],head:el('header',{class:'game-head'}),log:el('div',{class:'log'}),live:el('div',{class:'live'},el('i',{class:'dot working'}),el('span')),
+  const parts={id,box,edit,take,now,seen:[],head:el('header',{class:'game-head'}),log:el('div',{class:'log'}),words:el('div',{class:'words now'}),live:el('div',{class:'live'},el('i',{class:'dot working'}),el('span')),
     queue:el('div',{class:'queue'}),note:el('div',{class:'note'}),end:el('button',{class:'secondary end',type:'button',hidden:true,onclick:()=>{follow=true;toEnd()}},'Scroll to end')}
-  for(const part of [parts.log,parts.queue,parts.note])sizes.observe(part)
-  main.replaceChildren(parts.head,parts.log,parts.live,parts.queue,el('div',{class:'dock'},parts.end,parts.note,box.node))
+  for(const part of [parts.log,parts.words,parts.queue,parts.note])sizes.observe(part)
+  main.replaceChildren(parts.head,parts.log,parts.words,parts.live,parts.queue,el('div',{class:'dock'},parts.end,parts.note,box.node))
   return parts
 }
 function tick() {
   if(!page || !game)return
   const now=pieces(game).findLast(piece=>piece.live)
   page.live.hidden=game.state!=='working'
+  page.words.replaceChildren(...progress.words && game.state==='working' ? rich(progress.words) : [])
   page.live.lastChild.textContent=doing()+(now?.from ? ' · '+lasted(now.ms+Date.now()-now.from) : '')
 }
 setInterval(tick,1000)
@@ -148,7 +184,7 @@ function note() {
 function drawGame() {
   if(page?.id!==game.id) {page=makePage(game.id);follow=true}
   const {head,log,queue,seen}=page
-  head.replaceChildren(el('div',{},el('h2',{},game.title),el('span',{class:'muted small'},(!game.size ? 'New game' : game.meant==='desktop' ? 'For computers' : 'For phones and computers')+(game.phone ? ', started on your phone' : ''))),el('div',{class:'row'},
+  head.replaceChildren(el('div',{},el('h2',{},game.title),el('span',{class:'muted small'},(!game.size ? 'New game' : shapeNames[game.shape]+(game.meant==='desktop' ? ', for computers' : ', for phones and computers'))+(game.phone ? ', started on your phone' : ''))),el('div',{class:'row'},
     game.size==='full' && el('button',{class:'link',title:'Add pictures, sounds or models of your own, then ask for them to be used',onclick:attempt(()=>maker.openLink('folder',game.id))},'Open folder'),
     el('button',{class:'link',onclick:()=>removeDialog()},'Delete')))
   const list=[{kind:'you',text:game.idea,files:game.files},...pieces(game)]
@@ -163,7 +199,7 @@ function drawGame() {
   while(log.children.length>list.length)log.lastChild.remove()
   seen.length=list.length
   queue.replaceChildren(...game.requests.map((wish,place)=>el('div',{class:'queued'},spoken(wish.text,wish.files),
-    el('div',{class:'row small muted'},'Up next',el('button',{class:'link',onclick:page.edit(place)},'Edit'),el('button',{class:'link',onclick:attempt(()=>page.take(place))},'Remove')))))
+    el('div',{class:'row small muted'},wish.later || !steers() ? 'Up next' : 'The AI reads this in a moment',wish.later && steers() && el('button',{class:'link',onclick:page.now(place)},'Send now'),el('button',{class:'link',onclick:page.edit(place)},'Edit'),el('button',{class:'link',onclick:attempt(()=>page.take(place))},'Remove')))))
   page.note.replaceChildren(...note().filter(Boolean))
   page.box.refresh()
   page.box.hold(game.context)
@@ -171,12 +207,15 @@ function drawGame() {
   if(follow)toEnd()
 }
 
+// A person can look at a game in the other shape too. It starts in its own.
+let turned=null
+const frameClass=()=>(game.shape==='portrait')!==(turned===game.id) ? 'phone' : 'screen'
 function closePreview() {document.body.classList.remove('large');preview?.close();preview=null;shownAt=null}
 function stage() {
   if(!game || place!=='games') {closePreview();$('stage').replaceChildren();return}
   if(!game.recipe) {
     closePreview()
-    $('stage').replaceChildren(...game.size ? [el('div',{class:game.size==='full' ? 'screen' : 'phone'},el('div',{class:'wait'},'You can play here as soon as the first version works.'))] : [])
+    $('stage').replaceChildren(...game.size ? [el('div',{class:game.shape==='portrait' ? 'phone' : 'screen'},el('div',{class:'wait'},'You can play here as soon as the first version works.'))] : [])
     return
   }
   const key=game.id+game.made
@@ -191,12 +230,14 @@ function stage() {
       if(type==='slop:save' && typeof data==='string' && data.length<=200_000)localStorage.setItem(saves,data)
       if(type==='slop:failed')toast('This version stopped with an error. Ask for a fix below.')
     }})
-    $('stage').replaceChildren(el('div',{class:full ? 'screen' : 'phone'},preview.frame),el('div',{class:'row',id:'actions'}))
+    $('stage').replaceChildren(el('div',{class:frameClass()},preview.frame),el('div',{class:'row',id:'actions'}))
   }
   const changed=game.publishedAt!==game.made
   const full=Boolean(game.recipe.full),large=document.body.classList.contains('large')
+  preview.frame.parentNode.className=frameClass()
   $('actions').replaceChildren(...[
     full && el('button',{class:'secondary',onclick:()=>{document.body.classList.toggle('large');preview.frame.focus();stage()}},large ? 'Smaller' : 'Fill the window'),
+    !large && el('button',{class:'secondary turn',title:'Only changes how you see it here',onclick:()=>{turned=turned===game.id ? null : game.id;stage();$('actions').querySelector('.turn').focus()}},icon(icons[frameClass()==='phone' ? 'horizontal' : 'portrait']),frameClass()==='phone' ? 'View horizontal' : 'View portrait'),
     el('button',{class:'secondary',onclick:()=>{muted=!muted;preview.send('mute',{muted});stage()}},muted ? 'Sound on' : 'Sound off'),
     game.url && el('button',{class:'secondary',onclick:attempt(()=>maker.openLink('game',game.id))},'Open on Slop'),
     full && game.url && !changed && el('button',{class:'secondary',onclick:()=>screensDialog()},'Where it plays'),

@@ -1,5 +1,6 @@
 {"type":"object","properties":{
   "size":{"type":"string","enum":["full","big","quick"]},
   "screens":{"type":"string","enum":["desktop","both"],"description":"Where people will play it: desktop for computers only, both for phones and computers"},
+  "shape":{"type":"string","enum":["portrait","horizontal"],"description":"portrait is upright, horizontal is wide. Only full games can be horizontal"},
   "said":{"type":"string","description":"One or two short sentences to the player: what you will make, whether it is for computers, or for phones and computers, and how long it may take in a word or two. Say that they can tell you if they want it otherwise. Such as: This needs a mouse and room to look around, so I’ll build it for computers, over the next few hours. Tell me if you want it on phones too."}
-},"required":["size","screens","said"],"additionalProperties":false}
+},"required":["size","screens","shape","said"],"additionalProperties":false}

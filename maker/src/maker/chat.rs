@@ -34,6 +34,8 @@ fn whole_chat(game: &Game, doing: Option<&String>) -> Value {
     for l in &game.log {
         match l.kind.as_str() {
             "thought" | "work" => work.push(line(&l.kind, &l.text, l.at, &[])),
+            // The phone knows only those two.
+            "did" | "words" => work.push(line("work", &l.text, l.at, &[])),
             "again" => {}
             kind => {
                 work.clear();
@@ -178,7 +180,7 @@ impl Maker {
             return Err(fault(&format!("{} isn’t connected in Slop Maker.", lead.name())));
         }
         match kind {
-            "say" => self.ask(id, &ask["text"], &Value::Null).map(|_| ()),
+            "say" => self.ask(id, &ask["text"], &Value::Null, &Value::Null).map(|_| ()),
             "resume" => self.start(&game),
             "stop" => self.stop(id),
             "publish" => {

@@ -6,8 +6,8 @@ Slop Maker is a desktop app that makes games for Slop on your own computer. It u
 
 1. Open the app and scan the QR code with your phone. Slop opens and asks if you want to connect this computer. If you have no username yet, you choose one there first. You can also use the computer's own browser, or type the code under **You**, **Manage profile**, **Connect Slop Maker**.
 2. Connect ChatGPT, Claude or both. If the app finds Codex on your computer, it uses that and the account it is signed in to. If not, it offers to download Codex from OpenAI and opens OpenAI's own sign-in page. For Claude, install Claude Code from Anthropic. The app finds it and starts its own sign-in.
-3. Describe a game. You can add pictures, sounds, models and other files, or speak instead of typing. The AI decides how big the game should be and which screens it suits, and says so. Tell it if you want something else.
-4. Play it at any time, and ask for changes in your own words. Go back a version if you don't like one.
+3. Describe a game. You can add pictures, sounds, models and other files, or speak instead of typing. The AI decides how big the game should be and which screens it suits, and says so. Tell it if you want something else. Next to the model you can choose **Portrait** or **Horizontal**, or leave it on **Auto**. Horizontal games are always [full games](#full-games).
+4. Play it at any time. **View portrait** and **View horizontal** show it in the other shape, without changing the game. Ask for changes in your own words. Go back a version if you don't like one.
 5. Press **Publish**. It goes on Slop under your username.
 
 The layout follows [T3 Code](https://github.com/pingdotgg/t3code). In the message box you choose the model and how hard it thinks, for new games and at any point in a chat. The box also shows how full the AI’s context is. When it is nearly full, the AI compacts it and goes on.
@@ -18,7 +18,7 @@ Every step uses your plan. If you reach your plan's limit, the game pauses. You 
 
 First the AI decides what to make ([`decide.md`](../maker/rules/decide.md)). A small idea gets a first version and one round of polish. A bigger one gets a plan, three to six building steps and two rounds. Both can be played on phones and computers. Something that needs more becomes a [full game](#full-games): a whole project with its own pictures, sounds and files. If a change you ask for doesn’t fit in a small game, it is built again as a full one, and you can go back.
 
-Each request to the AI is a new conversation with the current game in it. The reply gets the [same checks as any AI game on Slop](generation.md). The app then plays the game in a hidden window, and sends errors and two pictures of it back to the model, which has up to three tries to fix it. A version that is broken, or plays worse than the last one, is thrown away.
+For a small game, each request to the AI is a new conversation with the current game in it. If you only ask something, it answers and leaves the game alone. The reply gets the [same checks as any AI game on Slop](generation.md). The app then plays the game in a hidden window, and sends errors and two pictures of it back to the model, which has up to three tries to fix it. A version that is broken, or plays worse than the last one, is thrown away.
 
 Code may be up to 60,000 characters, against 26,000 for games made on the site.
 
@@ -34,7 +34,15 @@ Your words appear in the message box while you speak. Dictation runs on your com
 
 A full game is a folder of files: a page, scripts, pictures, sounds and models, up to 50 MB. three.js is already in it. The AI works on the folder with the app's own tools, which only reach that folder: read, search, write, edit, move and delete files, place a picture it made, and play the game. Playing opens the game in a hidden window, presses the keys and buttons the AI asks for, and gives back errors, speed, the words on the screen and pictures.
 
+The whole game is one conversation with the AI, which it takes up again for each request, also after a restart. If the AI no longer has it, or you change to the other AI, a new one starts with what the app knows about the game.
+
+What you send while it works reaches it right away, and it takes that in at its next step. Press Ctrl and Enter, or Cmd and Enter on a Mac, to have a message wait until it is done instead. **Send now** sends a waiting message on. In the chat you see what the AI says, what it changed and the pictures from its test plays. You can add such a picture to your next message.
+
+Models that offer it have **Persistent** as an effort. The AI then builds the whole game in one run, which Codex lets go on for up to 24 hours, and hands you a version to play after each large improvement. This uses much more of your plan. You can stop it at any time, and the last version stays.
+
 With both AIs connected, the one that builds also gets a `delegate` tool. It hands a piece of work to the other one, such as a review or, from Claude to ChatGPT, making a picture. The other one has the same tools and folder, but can't delegate again. T3 Code's agents hand each other work in a similar way.
+
+A full game is horizontal, unless you choose or ask for portrait. The AI designs it for that shape, and the app plays it in a window of that shape. You can ask for the other one later.
 
 Each version keeps all its files, so you can go back. **Open folder** shows the project, where you can add files of your own. The game runs without access to the internet, your files or the app. When you publish, you choose **Desktop only** or **Phone and desktop**, and you can change that later. Desktop-only games get a shelf in Explore on computers. On a phone they show a short clip and a link to play them on a computer.
 

@@ -58,10 +58,15 @@ export const png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4nGP4f6
 // `draw` makes a picture. An AI that can't make any leaves it out and asks the other one.
 export async function fullWork(text,use,draw) {
   const said=answer=>(answer.contentItems ?? answer.content)[0].text,about={title:'Knot Works',description:'Turn a golden knot in a quiet room.',controls:'Hold D to turn it faster, click to count',category:'Puzzle',accent:'#ffd27a'}
+  // A long run gives the player something to play before it is done.
+  const long=text.split('Do this now:').at(-1).includes('in one long run')
   if(text.split('Do this now:').at(-1).includes('This one always fails')) {
     await use('edit_file',{path:'src/main.js',find:'Slop.ready()',replace:'nowhere()'})
-    return {...about,screens:'desktop',said:'Broken.'}
+    return 'Broken.'
   }
+  const goal=text.split('Do this now:').at(-1)
+  if(goal.includes('why is it'))return 'It is a knot because you asked for one.'
+  await use('describe_game',{...about,screens:goal.includes('phones too') ? 'both' : 'desktop'})
   if(!said(await use('list_files',{})).includes('src/main.js')) {
     if(draw)draw(png)
     else await use('delegate',{task:'Make a picture of a warm panel.'})
@@ -71,8 +76,16 @@ export async function fullWork(text,use,draw) {
     await use('write_file',{path:'src/speed.js',text:'export const speed=1.5\n'})
     await use('write_file',{path:'src/main.js',text:main('#204060')})
     await use('write_file',{path:'notes.md',text:'A knot that turns.\n'})
-  } else await use('edit_file',{path:'src/main.js',find:"Color('#204060')",replace:"Color('#602040')"})
+  } else await use('edit_file',{path:'src/main.js',find:said(await use('read_file',{path:'src/main.js'})).match(/Color\('#\w+'\)/)[0],replace:"Color('#"+String(Date.now()).slice(-6)+"')"})
   const report=said(await use('play',{steps:[{do:'click'},{do:'key',key:'KeyD',ms:300},{do:'run',code:'test.turns()'},{do:'picture'}]}))
   if(!report.startsWith('No errors') || !report.includes('run gave: 1') || !(report.includes('.jpg') || report.includes('pictures are in order')))console.error('[fake codex] '+report)
-  return {...about,screens:text.split('Do this now:').at(-1).includes('phones too') ? 'both' : 'desktop',said:'The knot turns. Hold D to make it faster.'}
+  if(text.includes('share it early')) {
+    await use('share_version',{said:'You can turn the knot already.'})
+    return 'That is the first version.'
+  }
+  if(long) {
+    await use('share_version',{said:'You can turn the knot already.'})
+    await use('edit_file',{path:'src/speed.js',find:'1.5',replace:'1.8'})
+  }
+  return 'The knot turns. Hold **D** to make it faster.'
 }

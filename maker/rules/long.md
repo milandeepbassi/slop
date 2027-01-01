@@ -1,0 +1,2 @@
+Build the whole game now, in one long run. Start with the plan's first version, and then do its steps in the order that suits the game. The plan is where you start, not where you stop: once it is done, play the game as a demanding player would, find what is weakest, and make that better, again and again, until more work would no longer make a difference a player would notice.
+Use share_version as soon as the first version is fun to play, and again after each large improvement, so the player can play while you go on.

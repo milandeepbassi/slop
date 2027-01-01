@@ -47,6 +47,7 @@ const clock=at=>{
 const icons={
   attach:'M12 5v14M5 12h14',mic:'M12 4a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V7a3 3 0 0 1 3-3zM6 11.5a6 6 0 0 0 12 0M12 17.5V21',send:'M12 19V5M5.5 11.5 12 5l6.5 6.5',stop:'M7 7h10v10H7z',
   close:'M6 6l12 12M18 6 6 18',down:'M7 10l5 5 5-5',check:'M5 12.5l4.5 4.5L19 7.5',file:'M7 3h7l4 4v14H7zM14 3v4h4',phone:'M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3zM11 18h2',
+  portrait:'M8 3.5h8a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H8A1.5 1.5 0 0 1 6.5 19V5A1.5 1.5 0 0 1 8 3.5z',horizontal:'M3.5 8A1.5 1.5 0 0 1 5 6.5h14A1.5 1.5 0 0 1 20.5 8v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 16z',auto:'M4 4.5h6v11H4zM13 9.5h7.5v6H13zM4 19.5h16.5',
   settings:'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.7v4.6M9 14.7v4.6',search:'M11 5a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15.5 15.5 20 20'
 }
 // The marks of the companies whose AI it is, to tell them apart.
@@ -85,4 +86,24 @@ function popup(button,node,kind='') {
   button.setAttribute('aria-expanded','true')
   closePopup=close
   return box
+}
+
+// What an AI writes, with the few marks it uses: paragraphs, lists, headings, **bold** and `code`.
+function rich(text) {
+  const inline=words=>words.split(/(\*\*[^*]+\*\*|`[^`]+`)/).map(part=>part.length>4 && part.startsWith('**') ? el('strong',{},part.slice(2,-2)) : part.length>2 && part.startsWith('`') ? el('code',{},part.slice(1,-1)) : part)
+  const out=[]
+  let list=null,words=null
+  for(const line of text.split('\n')) {
+    const item=line.match(/^\s*([-*•]|\d+[.)])\s+(.+)/),head=line.match(/^#{1,4}\s+(.+)/)
+    if(item) {
+      const kind=/\d/.test(item[1]) ? 'ol' : 'ul'
+      if(list?.localName!==kind)out.push(list=el(kind))
+      list.append(el('li',{},inline(item[2])))
+      words=null
+    } else if(head) {out.push(el('p',{},el('strong',{},inline(head[1]))));list=words=null}
+    else if(!line.trim())list=words=null
+    else if(words)words.append('\n',...inline(line))
+    else {list=null;out.push(words=el('p',{},inline(line)))}
+  }
+  return out
 }

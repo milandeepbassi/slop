@@ -113,7 +113,7 @@ fn view(game: &Game) -> Value {
         "idea": game.idea, "files": game.files, "size": game.size, "lead": Who::from(&game.pick.lead).id(), "model": game.pick.model, "effort": game.pick.effort, "context": game.context, "phone": game.order.is_some(), "plan": game.plan, "step": game.step, "log": game.log[game.log.len().saturating_sub(400)..],
         "requests": game.requests, "problem": game.problem, "unfinished": game.unfinished(), "waits": game.waits,
         "versions": game.versions.iter().map(|v| v.at).collect::<Vec<_>>(), "recipe": last.map(|v| if !v.files.is_empty() { json!({ "full": format!("{}.{}", game.id, v.at) }) } else { v.recipe.clone() }),
-        "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url), "screens": out.map(|p| &p.screens), "meant": game.screens,
+        "made": last.map(|v| v.at), "publishedAt": out.map(|p| p.at), "url": out.map(|p| &p.url), "screens": out.map(|p| &p.screens), "meant": game.screens, "shape": if game.size.is_empty() && !game.wants.is_empty() { &game.wants } else { game.shape() },
     });
     if let (Value::Object(seen), Value::Object(more)) = (&mut seen, more) {
         seen.extend(more);
@@ -159,7 +159,12 @@ impl Kit for Work {
         Ok(Project::new(&self.maker.games.folder(&self.id)?))
     }
     fn play(&self, recipe: &Value, root: Option<&Path>, stop: &Stop) -> Result<Tested, Fault> {
-        self.maker.window.play(recipe, root, &self.maker.games.folder(&self.id)?.join("shots"), stop)
+        // A full game is tried in a window of its own shape.
+        let mut recipe = recipe.clone();
+        if root.is_some() {
+            recipe["shape"] = lock(&self.game).shape().into();
+        }
+        self.maker.window.play(&recipe, root, &self.maker.games.folder(&self.id)?.join("shots"), stop)
     }
     fn change(&self, change: &mut dyn FnMut(&mut Game)) -> Result<(), Fault> {
         self.maker.change(&self.game, change)
@@ -167,10 +172,10 @@ impl Kit for Work {
     fn note(&self, note: Note) {
         let doing = match &note {
             Note::Doing(text) => Some(text.to_string()),
-            Note::Written(_) => Some("Writing".into()),
+            Note::Written(_) | Note::Words(_) => Some("Writing".into()),
             Note::Testing => Some("Playing it to find problems".into()),
             Note::Compacting => Some("Compacting the conversation to make room".into()),
-            Note::Context { .. } => None,
+            Note::Context { .. } | Note::Said(_) => None,
             _ => Some("Thinking".into()),
         };
         if let Some(doing) = doing {
@@ -181,6 +186,8 @@ impl Kit for Work {
             // It stays in the game's log, so a person can read later how it went.
             Note::Thought(text) => return drop(self.change(&mut |g| g.say("thought", text.clone()))),
             Note::Thinking => progress["thinking"] = true.into(),
+            Note::Said(text) => return drop(self.change(&mut |g| g.say("words", first(text.trim(), 4000)))),
+            Note::Words(text) => progress["words"] = first(&text, 4000).into(),
             Note::Written(count) => progress["written"] = count.into(),
             Note::Doing(text) => progress["doing"] = text.into(),
             Note::Testing => progress["testing"] = true.into(),
@@ -402,10 +409,11 @@ impl Maker {
         Pick { lead: chosen.other().id().into(), ..Default::default() }
     }
 
-    fn make(self: &Arc<Self>, idea: &Value, files: &Value, order: Option<String>) -> Result<Value, Fault> {
+    fn make(self: &Arc<Self>, idea: &Value, files: &Value, shape: &Value, order: Option<String>) -> Result<Value, Fault> {
         let files = given::read(files)?;
         let mut game = Game::new(&words(idea, 8000, !files.is_empty())?, "");
         (game.pick, game.order) = (self.usual(), order);
+        game.wants = shape.as_str().filter(|s| ["portrait", "horizontal"].contains(s)).unwrap_or("").into();
         if self.ready(Who::from(&game.pick.lead)).is_none() {
             return Err(fault("Connect ChatGPT or Claude first."));
         }
@@ -420,12 +428,12 @@ impl Maker {
         Ok(id.into())
     }
 
-    fn ask(self: &Arc<Self>, id: &Value, wish: &Value, files: &Value) -> Result<Value, Fault> {
+    fn ask(self: &Arc<Self>, id: &Value, wish: &Value, files: &Value, later: &Value) -> Result<Value, Fault> {
         let (game, folder) = (self.find(id)?, self.games.folder(id.as_str().unwrap_or(""))?);
         let (mut kept, new) = (given::kept(&folder, files), given::read(files)?);
         let text = words(wish, 8000, !new.is_empty() || !kept.is_empty())?;
         kept.extend(given::keep(&folder, new)?);
-        let wish = Wish { text, files: kept };
+        let wish = Wish { text, files: kept, later: later == &Value::Bool(true) };
         // It joins the queue. A game that is being made picks it up after this step.
         self.change(&game, |g| g.requests.push(wish))?;
         self.start(&game)?;
@@ -496,6 +504,12 @@ impl Maker {
         given::seen(&self.games.folder(id).ok()?, name)
     }
 
+    /// A picture a test took.
+    pub fn seen(&self, id: &str, name: &str) -> Option<Vec<u8>> {
+        let plain = name.strip_suffix(".jpg")?.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+        if plain { std::fs::read(self.games.folder(id).ok()?.join("shots").join(name)).ok() } else { None }
+    }
+
     /// Takes back a request that has not been started. False when it has been.
     fn unask(&self, id: &Value, place: &Value, wish: &Value) -> Result<Value, Fault> {
         let place = place.as_u64().unwrap_or(u64::MAX) as usize;
@@ -529,6 +543,7 @@ impl Maker {
                 return None;
             }
             g.say("back", "Went back to an earlier version.");
+            g.about = g.latest().filter(|v| !v.files.is_empty()).map(|v| v.source.clone()).unwrap_or_default();
             g.latest().filter(|v| !v.files.is_empty()).map(|v| v.files.clone())
         })?;
         if let Some(files) = files {
@@ -719,13 +734,13 @@ impl Maker {
         match name {
             "state" => Ok(self.state()),
             "game" => Ok(view(&lock(&*self.find(arg(0))?))),
-            "create" => self.make(arg(0), arg(1), None),
+            "create" => self.make(arg(0), arg(1), arg(2), None),
             "choose" => self.choose(arg(0), arg(1)),
             "getVoice" => self.get_voice().map(done),
             "hear" => self.hear(arg(0), arg(1), arg(2), arg(3)),
             "unhear" => Ok(done(self.ears.forget(arg(0).as_str().unwrap_or("")))),
             "prepareVoice" => self.ears.prepare().map(done),
-            "ask" => self.ask(arg(0), arg(1), arg(2)),
+            "ask" => self.ask(arg(0), arg(1), arg(2), arg(3)),
             "resume" => self.start(&self.find(arg(0))?).map(done),
             "stop" => self.stop(arg(0)).map(done),
             "unask" => self.unask(arg(0), arg(1), arg(2)),

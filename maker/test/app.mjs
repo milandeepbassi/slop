@@ -124,6 +124,7 @@ try {
   await drive({full:true,model:['Claude','Haiku 9'],expect:['Asked ChatGPT: Make a picture','Made a picture','ChatGPT answered'],pause:shots ? 3000 : 0})
   const saved=join(folder,'data','games'),full=(await Promise.all((await readdir(saved)).map(async id=>({id,...JSON.parse(await readFile(join(saved,id,'game.json'),'utf8'))})))).find(one=>one.size==='full')
   assert.deepEqual(full.versions.map(version=>version.score),[3,3,3,3,3],JSON.stringify(full.versions.map(version=>version.report)))
+  assert.deepEqual([full.wants,full.shape,full.versions.at(-1).shape],['portrait','portrait','portrait'])
   for(const name of ['slop-cover.jpg','slop-clip.jpg']) {
     const file=full.versions.at(-1).files.find(({path})=>path===name)
     assert.ok(file?.size>8000,name+' is empty')
