@@ -1,6 +1,8 @@
-# Releases Slop Maker for Windows and Mac, only when somebody presses Run workflow. It releases the number in
-# maker/VERSION. No merge releases anything until the app is meant for everyone: then this also gets
-# `push: {branches: [main], paths: ['maker/VERSION']}`, so that a new number there is a release.
+# Releases Slop Maker for Windows and Mac when a new number in maker/VERSION reaches main. Run workflow does
+# the same by hand, for a number that has no release yet.
+#
+# A pull request that changes this file rehearses it: everything but the publishing, with a key made up
+# for the run, so what it builds can't update anybody's app.
 #
 # It tests and builds both apps, signs them with the release key for the app's own updater, and publishes
 # them together as a GitHub release. Every installed copy finds it within six hours, checks the signature,
@@ -15,14 +17,23 @@
 # The Windows installer has no code-signing certificate, so Windows warns whoever downloads it by hand.
 name: Slop Maker release
 on:
+  push:
+    branches: [main]
+    paths: ['maker/VERSION']
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/maker-release.yml']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: maker-release
-  cancel-in-progress: false
+  group: maker-release-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REHEARSAL: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -30,7 +41,7 @@ defaults:
 
 jobs:
   plan:
-    if: github.repository == 'milandeepbassi/slop' && github.ref == 'refs/heads/main'
+    if: github.repository == 'milandeepbassi/slop' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -47,10 +58,10 @@ jobs:
         run: |
           version="$(tr -d '[:space:]' < maker/VERSION)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::maker/VERSION is not a version like 0.2.0"; exit 1; }
-          if [ "$HAS_KEY" != true ]; then
+          if [ "$REHEARSAL" != true ] && [ "$HAS_KEY" != true ]; then
             echo "::error::The secret SLOP_MAKER_RELEASE_KEY is not set"; exit 1
           fi
-          if gh release view "maker-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if [ "$REHEARSAL" != true ] && gh release view "maker-v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::$version is already released. Raise the number in maker/VERSION."; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -67,7 +78,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     defaults:
+      # Both lines are needed: these replace the ones above, and Windows would use PowerShell.
       run:
+        shell: bash
         working-directory: maker
     env:
       SLOP_MAKER_VERSION: ${{ needs.plan.outputs.version }}
@@ -84,7 +97,7 @@ jobs:
       - run: cargo build --locked
       - name: The release key
         env:
-          SLOP_MAKER_RELEASE_KEY: ${{ secrets.SLOP_MAKER_RELEASE_KEY }}
+          SLOP_MAKER_RELEASE_KEY: ${{ github.event_name == 'pull_request' && format('only for the rehearsal {0} {1}', github.run_id, github.sha) || secrets.SLOP_MAKER_RELEASE_KEY }}
         run: |
           signer="$RUNNER_TEMP/signer.exe"
           cp "target/debug/${{ matrix.program }}" "$signer"
@@ -92,7 +105,7 @@ jobs:
           last="$RUNNER_TEMP/last.json"
           status="$(curl -sSL --retry 3 -o "$last" -w '%{http_code}' "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/slop-maker-${{ matrix.system }}.json")"
           case "$status" in
-            200) "$signer" same-key ${{ matrix.system }} "$last" ;;
+            200) [ "$REHEARSAL" = true ] || "$signer" same-key ${{ matrix.system }} "$last" ;;
             404) echo "This is the first release." ;;
             *) echo "::error::GitHub answered $status about the last release"; exit 1 ;;
           esac
@@ -128,7 +141,7 @@ jobs:
       - run: test/open.sh
       - name: Sign it for the updater
         env:
-          SLOP_MAKER_RELEASE_KEY: ${{ secrets.SLOP_MAKER_RELEASE_KEY }}
+          SLOP_MAKER_RELEASE_KEY: ${{ github.event_name == 'pull_request' && format('only for the rehearsal {0} {1}', github.run_id, github.sha) || secrets.SLOP_MAKER_RELEASE_KEY }}
         run: |
           "$RUNNER_TEMP/signer.exe" sign-update ${{ matrix.system }} "build/${{ matrix.update }}" "$SLOP_MAKER_VERSION" "$SLOP_MAKER_BUILD" \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/maker-v$SLOP_MAKER_VERSION/${{ matrix.update }}" > "build/slop-maker-${{ matrix.system }}.json"
@@ -165,5 +178,9 @@ jobs:
           gh run download "$GITHUB_RUN_ID" --name release-windows --dir files
           gh run download "$GITHUB_RUN_ID" --name release-mac --dir files
           ls -la files
+          for file in Slop-Maker-Setup.exe Slop-Maker.dmg slop-maker-mac.zip slop-maker-windows.json slop-maker-mac.json; do
+            [ -s "files/$file" ] || { echo "::error::$file is missing"; exit 1; }
+          done
+          [ "$REHEARSAL" != true ] || { echo "A rehearsal: nothing is published."; exit 0; }
           gh release create "maker-v$VERSION" files/* --latest --target "$GITHUB_SHA" --title "Slop Maker $VERSION" \
             --notes "Make bigger games for Slop on your own computer, with your own ChatGPT or Claude plan. For Windows, download Slop-Maker-Setup.exe. For a Mac, download Slop-Maker.dmg. If you already have Slop Maker, it updates itself."

@@ -120,7 +120,7 @@ Everything in `maker/` is under the [MIT licence](../maker/LICENSE), and so are 
 
 ## Release it
 
-Slop Maker has no public release yet, and merging never makes one. To release it, set the number in [`maker/VERSION`](../maker/VERSION), merge it, and press **Run workflow** on [the release workflow](../.github/workflows/maker-release.yml). It tests and builds both apps, signs them and publishes a GitHub release. It needs these repository secrets:
+To release Slop Maker, raise the number in [`maker/VERSION`](../maker/VERSION) and merge it. [The release workflow](../.github/workflows/maker-release.yml) then tests and builds both apps, signs them and publishes a GitHub release, and installed apps update themselves from it. A merge that leaves the number alone releases nothing. A pull request that changes the workflow rehearses it without publishing. It needs these repository secrets:
 
 | Secret | What for |
 | --- | --- |
