@@ -83,6 +83,7 @@ pub struct Maker {
     pick: Mutex<Pick>,
     /// How much of the voice model is here while it downloads.
     voice: Mutex<Option<f64>>,
+    ears: voice::Ears,
 }
 
 fn fault(message: &str) -> Fault {
@@ -208,7 +209,7 @@ impl Maker {
         let _ = std::fs::create_dir_all(data.join("work"));
         Arc::new(Self {
             games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }), phone: Mutex::new(phone::Phone::read(&data)), asking: Mutex::default(), doing: Mutex::default(),
-            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), linking: Mutex::default(), downloading: Stop::default(), pick: Mutex::new(pick), voice: Mutex::default(), data,
+            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), linking: Mutex::default(), downloading: Stop::default(), pick: Mutex::new(pick), voice: Mutex::default(), ears: voice::Ears::new(data.join("voice")), data,
         })
     }
 
@@ -483,10 +484,11 @@ impl Maker {
         got
     }
 
-    fn hear(&self, sound: &Value) -> Result<Value, Fault> {
+    /// A piece of what the person says, and the words so far.
+    fn hear(&self, id: &Value, rate: &Value, sound: &Value, last: &Value) -> Result<Value, Fault> {
         use base64::{Engine, prelude::BASE64_STANDARD};
         let sound = BASE64_STANDARD.decode(sound.as_str().unwrap_or("")).map_err(|_| fault("The recording can’t be read."))?;
-        Ok(voice::hear(&self.data.join("voice"), &sound)?.into())
+        Ok(self.ears.hear(id.as_str().unwrap_or(""), rate.as_u64().unwrap_or(0) as usize, &sound, last == &Value::Bool(true))?.into())
     }
 
     /// A picture the person added to a game.
@@ -720,7 +722,9 @@ impl Maker {
             "create" => self.make(arg(0), arg(1), None),
             "choose" => self.choose(arg(0), arg(1)),
             "getVoice" => self.get_voice().map(done),
-            "hear" => self.hear(arg(0)),
+            "hear" => self.hear(arg(0), arg(1), arg(2), arg(3)),
+            "unhear" => Ok(done(self.ears.forget(arg(0).as_str().unwrap_or("")))),
+            "prepareVoice" => self.ears.prepare().map(done),
             "ask" => self.ask(arg(0), arg(1), arg(2)),
             "resume" => self.start(&self.find(arg(0))?).map(done),
             "stop" => self.stop(arg(0)).map(done),

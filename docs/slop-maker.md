@@ -28,7 +28,7 @@ Claude Code runs as Anthropic publishes it, once for each request, without its b
 
 ## Speaking
 
-Dictation runs on your computer, with OpenAI's open Whisper model and [whisper.cpp](https://github.com/ggml-org/whisper.cpp). The app downloads the model the first time, 190 MB from Hugging Face, and checks it. What you say isn’t kept or sent anywhere. Only the text goes to the AI, when you send it.
+Your words appear in the message box while you speak. Dictation runs on your computer and understands English. It works as in [T3 Code](https://github.com/pingdotgg/t3code), with the same engine, [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), and the same model, NVIDIA's [Parakeet Unified](https://huggingface.co/nvidia/parakeet-unified-en-0.6b), under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/). The app downloads the model the first time, 731 MB from Hugging Face, and checks it. It stays in memory until you haven't spoken for five minutes. What you say isn’t kept or sent anywhere. Only the text goes to the AI, when you send it.
 
 ## Full games
 
@@ -94,7 +94,7 @@ A released app looks for a newer release on GitHub when it opens and every six h
 
 ## Work on it
 
-You need Rust, CMake and a C++ compiler with libclang, and Node.js 24 for the tests. `--no-default-features` leaves dictation out, and then Rust is enough.
+You need Rust, CMake and a C++ compiler, and Node.js 24 for the tests. `--no-default-features` leaves dictation out, and then Rust is enough.
 
 ```sh
 cd maker

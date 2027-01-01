@@ -19,4 +19,5 @@ pub mod system;
 pub mod tools;
 pub mod update;
 pub mod util;
+#[cfg_attr(not(feature = "voice"), allow(dead_code))]
 pub mod voice;

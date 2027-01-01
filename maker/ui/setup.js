@@ -145,8 +145,8 @@ function settingsPage() {
   return el('div',{class:'setup'},el('header',{},el('h1',{},'Settings')),
     group('Your account',null,accountRow(true),plainRow(icon(icons.phone),'Your phone',phoneWords(),flip)),
     group('Who builds your games','You choose the model in the message box.',aiRow('chatgpt',true),aiRow('claude',true)),
-    group('This app',null,plainRow(icon(icons.mic),'Dictation',voice==='ready' ? 'Speech is turned into text on this computer.' : 'Speak instead of typing. Your voice stays on this computer.',
-      voice==='ready' ? el('span',{class:'ready'},icon(icons.check),'Ready') : voice==='downloading' ? el('progress',{class:'voice-part',max:1,value:voicePart}) : el('button',{class:'secondary',type:'button',onclick:()=>{maker.getVoice().catch(error=>toast(error.message))}},'Download (190 MB)')),
+    group('This app',null,plainRow(icon(icons.mic),'Dictation',voice==='ready' ? 'Speech is turned into text on this computer.' : 'Speak English instead of typing. Your voice stays on this computer.',
+      voice==='ready' ? el('span',{class:'ready'},icon(icons.check),'Ready') : voice==='downloading' ? el('progress',{class:'voice-part',max:1,value:voicePart}) : el('button',{class:'secondary',type:'button',onclick:()=>{maker.getVoice().catch(error=>toast(error.message))}},'Download (731 MB)')),
     plainRow(slopMark(),'Slop Maker '+version,update ? 'Version '+update+' is ready.' : el('span',{role:'status'},checked || 'It keeps itself up to date.'),
       update ? el('button',{class:'secondary',type:'button',onclick:attempt(()=>maker.update())},'Restart to update') : el('button',{class:'secondary',type:'button',disabled:checked==='Checking…',onclick:checkUpdate},'Check for updates'))))
 }
