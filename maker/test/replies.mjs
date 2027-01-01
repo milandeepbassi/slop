@@ -79,6 +79,10 @@ export async function fullWork(text,use,draw) {
   } else await use('edit_file',{path:'src/main.js',find:said(await use('read_file',{path:'src/main.js'})).match(/Color\('#\w+'\)/)[0],replace:"Color('#"+String(Date.now()).slice(-6)+"')"})
   const report=said(await use('play',{steps:[{do:'click'},{do:'key',key:'KeyD',ms:300},{do:'run',code:'test.turns()'},{do:'picture'}]}))
   if(!report.startsWith('No errors') || !report.includes('run gave: 1') || !(report.includes('.jpg') || report.includes('pictures are in order')))console.error('[fake codex] '+report)
+  if(text.includes('share it early')) {
+    await use('share_version',{said:'You can turn the knot already.'})
+    return 'That is the first version.'
+  }
   if(long) {
     await use('share_version',{said:'You can turn the knot already.'})
     await use('edit_file',{path:'src/speed.js',find:'1.5',replace:'1.8'})

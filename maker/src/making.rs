@@ -346,7 +346,7 @@ impl Hands for Worker<'_> {
     }
 
     fn began(&self, id: &str) {
-        let _ = self.making.kit.change(&mut |g| g.talk = Some(Talk { lead: Who::from(&g.pick.lead).id().into(), id: id.into(), tools: print(), at: g.latest().map(|v| v.at) }));
+        let _ = self.making.kit.change(&mut |g| g.talk = Some(Talk { lead: Who::from(&g.pick.lead).id().into(), id: id.into(), tools: print(), at: g.latest().map(|v| v.at), stale: false }));
     }
 
     fn heard(&self) -> Option<Steer> {
@@ -602,7 +602,7 @@ impl Making<'_> {
             let asked: Vec<String> = g.log.iter().filter(|l| ["you", "step", "said"].contains(&l.kind.as_str())).map(|l| format!("{}: {}", if l.kind == "said" { "Built" } else { "Asked" }, l.text)).collect();
             // One from when it was a smaller game has no files to go back to.
             let before = g.latest().filter(|v| !v.files.is_empty()).cloned();
-            (g.plan.clone(), before, asked[asked.len().saturating_sub(30)..].join("\n"), g.screens.clone(), g.about.clone(), g.talk.as_ref().and_then(|t| t.at))
+            (g.plan.clone(), before, asked[asked.len().saturating_sub(30)..].join("\n"), g.screens.clone(), g.about.clone(), g.talk.as_ref().and_then(|t| t.at.filter(|_| !t.stale)))
         };
         let plays = if screens == "both" { "computers, and phones by touch too: touch controls that only show on a touch screen, a layout that also fits a small screen held upright or sideways, and lighter effects there" } else { "computers, with a keyboard, a mouse and a large screen" };
         // What has happened to the folder that the conversation doesn't know of.
@@ -630,6 +630,9 @@ impl Making<'_> {
         let (mut best, mut said) = (None::<Version>, None);
         for turn in 0..=MAX_FIXES {
             let mut reply = self.ask_with(&question, Some(&hands))?;
+            if turn == 0 {
+                self.kit.change(&mut |g| if let Some(talk) = &mut g.talk { talk.stale = false })?;
+            }
             said = said.or(reply.as_object_mut().and_then(|r| r.shift_remove("said")).and_then(|s| Some(first(s.as_str()?.trim(), 4000).to_string())).filter(|s| !s.is_empty()));
             // It may only have answered a question, or the player has its work already.
             let latest = lock(self.game).latest().filter(|v| !v.files.is_empty()).cloned();
@@ -656,8 +659,14 @@ impl Making<'_> {
         let latest = lock(self.game).latest().filter(|v| !v.files.is_empty()).cloned();
         let kept = best.filter(|b| latest.as_ref().is_none_or(|v| b.score >= v.score));
         if let Some(good) = kept.as_ref().or(latest.as_ref()) {
+            let stale = !self.same(&project, good)?;
             project.restore(&good.files)?;
-            self.kit.change(&mut |g| g.about = good.source.clone())?;
+            self.kit.change(&mut |g| {
+                g.about = good.source.clone();
+                if let Some(talk) = &mut g.talk {
+                    talk.stale = stale;
+                }
+            })?;
         }
         Ok(match kept { Some(made) => Worked::Made(Box::new(made), said), None => Worked::Nothing })
     }
@@ -776,14 +785,17 @@ impl Making<'_> {
         serde_json::from_value(answer).map_err(|_| Fault::new("UNREADABLE", "The AI gave an answer that isn’t a plan."))
     }
 
-    fn first(&self, plan: Option<&Plan>) -> Result<(Version, Option<String>), Fault> {
+    /// Nothing, if the player was given the first version while it was being made.
+    fn first(&self, plan: Option<&Plan>) -> Result<Option<(Version, Option<String>)>, Fault> {
         self.begin("step", "Making the first version")?;
         if self.full() {
             let first = plan.map_or("", |p| p.first.as_str());
             let (files, smaller) = { let g = lock(self.game); (g.files.clone(), self.smaller(&g)) };
             let goal = format!("Build the first version. The steps of the plan come later.\n{first}") + &self.bring_smaller(smaller)?;
             return match self.work(&goal, "high", &files)? {
-                Worked::Made(made, said) => Ok((*made, said)),
+                Worked::Made(made, said) => Ok(Some((*made, said))),
+                Worked::Said(said) if lock(self.game).begun() => self.say("said", said.as_deref().unwrap_or("Done.")).map(|()| None),
+                Worked::Nothing if lock(self.game).begun() => self.say("skipped", "The last changes didn’t work out, so the last working version stays.").map(|()| None),
                 _ => Err(no_first()),
             };
         }
@@ -805,7 +817,7 @@ impl Making<'_> {
             let mut reply = self.ask(&question)?;
             let said = take_said(&mut reply);
             if let Some(made) = self.finish(None, reply)? {
-                return Ok((made, said));
+                return Ok(Some((made, said)));
             }
         }
         Err(Fault::new("NO_GAME", "No version of this game worked. Try describing it another way."))
@@ -832,8 +844,9 @@ impl Making<'_> {
             }
             if look(&|g| !g.begun()) {
                 let plan = lock(self.game).plan.clone();
-                let (made, said) = self.first(plan.as_ref())?;
-                self.keep(made, "First version", said)?;
+                if let Some((made, said)) = self.first(plan.as_ref())? {
+                    self.keep(made, "First version", said)?;
+                }
             }
             // What the person asked for goes before the rest of the plan.
             if look(&|g| g.now.is_none() && !g.requests.is_empty()) {

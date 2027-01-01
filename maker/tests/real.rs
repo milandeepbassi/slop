@@ -33,16 +33,18 @@ fn model() -> (u16, Arc<Mutex<Vec<Value>>>) {
                     let all = body.to_string();
                     let play = all.contains("Plays the game") && !all.contains("It ran well");
                     let schema = body["text"]["format"]["schema"].clone();
+                    // A message that comes in while a tool runs reaches it before the result. It then waits for that, as Codex tells it to.
+                    let runs = body["input"].as_array().into_iter().flatten().filter_map(|i| i["output"].as_str()).last().and_then(|o| o.split("Script running with cell ID ").nth(1)).and_then(|o| o.lines().next()).map(str::to_string);
                     kept.lock().unwrap().push(body);
                     // This model writes code that uses the tools.
                     let talks = schema.is_null();
-                    let item = if play { json!({ "type": "custom_tool_call", "id": "c1", "call_id": "c1", "name": "exec", "input": "text(await tools.play({}))" }) } else { json!({ "type": "message", "role": "assistant", "id": "m1", "content": [{ "type": "output_text", "text": if talks { "All done" } else { "{\"ok\":true}" } }] }) };
+                    let item = if let Some(cell) = runs.as_ref().filter(|_| play) { json!({ "type": "function_call", "id": "w1", "call_id": "w1", "name": "wait", "arguments": json!({ "cell_id": cell }).to_string() }) } else if play { json!({ "type": "custom_tool_call", "id": "c1", "call_id": "c1", "name": "exec", "input": "text(await tools.play({}))" }) } else { json!({ "type": "message", "role": "assistant", "id": "m1", "content": [{ "type": "output_text", "text": if talks { "All done" } else { "{\"ok\":true}" } }] }) };
                     let mut events = vec![
                         json!({ "type": "response.created", "response": { "id": "r1" } }),
                         json!({ "type": "response.output_item.done", "output_index": 0, "item": item }),
                         json!({ "type": "response.completed", "response": { "id": "r1", "usage": { "input_tokens": 1, "output_tokens": 1, "total_tokens": 2 } } }),
                     ];
-                    if talks && play {
+                    if talks && play && runs.is_none() {
                         events.insert(1, json!({ "type": "response.output_item.done", "output_index": 0, "item": { "type": "message", "role": "assistant", "id": "m0", "phase": "commentary", "content": [{ "type": "output_text", "text": "Let me try it" }] } }));
                         events[2]["output_index"] = 1.into();
                     }

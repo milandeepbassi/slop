@@ -235,6 +235,9 @@ fn a_full_game_is_a_folder_and_a_step_that_breaks_it_is_undone() {
     let first: Vec<_> = game.versions[0].files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(first, ["art/panel.jpg", "index.html", "lib/three.js", "notes.md", "src/main.js", "src/speed.js"]);
     assert!(game.log.iter().any(|l| l.text == "Made a picture"));
+    // After the broken step, the conversation is told that the folder isn't as it left it.
+    let told: Vec<_> = bench.asked.lock().unwrap().iter().filter_map(|q| q.more.clone()).filter(|m| m.contains("was put back")).collect();
+    assert_eq!(told.len(), 1, "{told:?}");
     let at = game.versions[0].at;
     assert!(game.go_back(at));
     Kit::project(&bench).unwrap().restore(&game.versions[0].files).unwrap();
@@ -276,6 +279,15 @@ fn a_full_game_is_one_conversation_that_answers_questions_and_can_be_steered() {
     bench.wish("once more");
     let again = bench.build();
     assert_eq!((again.state.as_str(), again.versions.len()), ("ready", steered.versions.len() + 1), "{:?}", again.problem);
+}
+
+#[test]
+fn a_first_version_the_player_was_given_early_counts() {
+    let bench = Bench::new("full");
+    bench.game.lock().unwrap().idea = "a knot, and share it early".into();
+    let game = bench.build();
+    assert_eq!(game.state, "ready", "{:?}", game.problem);
+    assert_eq!(names(&game)[..2], ["While it was being made", "A darker sky"]);
 }
 
 #[test]

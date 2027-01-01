@@ -53,7 +53,11 @@ function pieces({log,state}) {
     const {kind,text,at}=line
     if(kind==='you' || kind==='step') {pause(at);list.push(work={kind,text,at,from:at,ms:0,lines:[],files:line.files})}
     else if(work && kind==='again') {pause(at);work.from=at;work.lines.push(line)}
-    else if(work && ['thought','work','words','did'].includes(kind))work.lines.push(line)
+    else if(['thought','work','words','did'].includes(kind)) {
+      // It goes on after it gave the player a version.
+      if(!work)list.push(work={kind:'more',at,from:at,ms:0,lines:[]})
+      work.lines.push(line)
+    }
     else if(work && ['said','skipped'].includes(kind)) {pause(at);Object.assign(work,{said:text,skipped:kind==='skipped',version:line.version});work=null}
     else {pause(at);list.push(line)}
   }
@@ -95,7 +99,7 @@ function pieceView(piece,open) {
   const {kind,text,lines:did,live,ms,said,skipped,version}=piece
   if(!did)return kind==='you' ? spoken(text,piece.files) : el('div',{class:'entry '+kind},rich(text))
   const old=version && version!==game.versions.at(-1) && game.versions.includes(version),recent=live ? did.slice(-8) : [],earlier=live ? did.slice(0,-8) : did
-  return el('article',{},kind==='you' ? spoken(text,piece.files) : el('p',{class:'entry '+kind,title:'Started '+clock(piece.at)},text),
+  return el('article',{},kind==='you' ? spoken(text,piece.files) : kind!=='more' && el('p',{class:'entry '+kind,title:'Started '+clock(piece.at)},text),
     earlier.length>0 && el('details',{open},el('summary',{},live ? earlier.length+' earlier' : 'Worked for '+lasted(ms)),lines(earlier)),
     recent.length>0 && el('div',{class:'recent'},lines(recent)),
     said && el('div',{class:'entry '+(skipped ? 'skipped' : 'said')},rich(said)),

@@ -92,6 +92,9 @@ pub struct Talk {
     pub tools: String,
     /// The version it knows as the last one.
     pub at: Option<i64>,
+    /// Whether the folder was put back since its last work, so that files differ from what it remembers.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
