@@ -3,7 +3,9 @@
 //   slop-hear prepare   has macOS download that model
 //   slop-hear listen    takes 16-bit samples, 16,000 a second, and prints the language,
 //                       as {"language":"en"}, and then everything said so far, a JSON text a line
-// It ends with 3 where there is no such recognition. Parts follow T3 Code's AppleSpeechEngine.swift (MIT).
+// It ends with 3 where there is no such recognition. Macs in a data centre have none, so the tests there set
+// SLOP_HEAR_DICTATION, and it goes through the same steps with the older recognition behind macOS's own dictation.
+// Parts follow T3 Code's AppleSpeechEngine.swift (MIT).
 import AVFoundation
 import Foundation
 import Speech
@@ -15,30 +17,57 @@ struct Failure: LocalizedError {
 
 func say(_ line: String) { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
 
+func complain(_ line: String) { FileHandle.standardError.write(Data((line + "\n").utf8)) }
+
+struct Hearing {
+  let module: any SpeechModule
+  let locale: Locale
+  /// Gives each result, and whether it is final, until there are no more.
+  let follow: (@escaping (String, Bool) throws -> Void) async throws -> Void
+}
+
 /// In the language the person uses their Mac in, or else English.
-func bestTranscriber() async -> (SpeechTranscriber, Locale)? {
-  guard SpeechTranscriber.isAvailable else { return nil }
-  for language in Locale.preferredLanguages + ["en-US"] {
-    if let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)) {
-      return (SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: []), locale)
+func bestHearing() async -> Hearing? {
+  let languages = (Locale.preferredLanguages + ["en-US"]).map { Locale(identifier: $0) }
+  if ProcessInfo.processInfo.environment["SLOP_HEAR_DICTATION"] != nil {
+    for language in languages {
+      guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: language) else { continue }
+      let module = DictationTranscriber(locale: locale, preset: .progressiveLongDictation)
+      return Hearing(module: module, locale: locale) { heard in
+        for try await result in module.results { try heard(String(result.text.characters), result.isFinal) }
+      }
+    }
+    complain("macOS's dictation knows none of these languages: \(languages.map(\.identifier))")
+    return nil
+  }
+  guard SpeechTranscriber.isAvailable else {
+    complain("This Mac can't run Apple's speech recognition.")
+    return nil
+  }
+  for language in languages {
+    guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: language) else { continue }
+    let module = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+    return Hearing(module: module, locale: locale) { heard in
+      for try await result in module.results { try heard(String(result.text.characters), result.isFinal) }
     }
   }
+  complain("Apple's speech recognition knows none of these languages: \(languages.map(\.identifier))")
   return nil
 }
 
-func listen(_ transcriber: SpeechTranscriber) async throws {
+func listen(_ hearing: Hearing) async throws {
   guard let spoken = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
-    let wanted = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber], considering: spoken)
+    let wanted = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [hearing.module], considering: spoken)
   else { throw Failure("No format for the sound.") }
   let converter = wanted == spoken ? nil : AVAudioConverter(from: spoken, to: wanted)
   converter?.primeMethod = .none
-  let analyzer = SpeechAnalyzer(modules: [transcriber])
+  let analyzer = SpeechAnalyzer(modules: [hearing.module])
   let (sound, feed) = AsyncStream<AnalyzerInput>.makeStream()
   let writing = Task {
     var certain = ""
-    for try await result in transcriber.results {
-      let text = certain + String(result.text.characters)
-      if result.isFinal { certain = text }
+    try await hearing.follow { words, final in
+      let text = certain + words
+      if final { certain = text }
       say(String(decoding: try JSONEncoder().encode(text), as: UTF8.self))
     }
   }
@@ -78,23 +107,26 @@ func listen(_ transcriber: SpeechTranscriber) async throws {
 }
 
 do {
-  guard let (transcriber, locale) = await bestTranscriber() else { exit(3) }
-  let status = await AssetInventory.status(forModules: [transcriber])
-  if status == .unsupported { exit(3) }
+  guard let hearing = await bestHearing() else { exit(3) }
+  let status = await AssetInventory.status(forModules: [hearing.module])
+  if status == .unsupported {
+    complain("macOS has no model for \(hearing.locale.identifier).")
+    exit(3)
+  }
   switch CommandLine.arguments.dropFirst().first {
   case "status":
     say(status == .installed ? "ready" : "supported")
   case "prepare":
-    if status != .installed, let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+    if status != .installed, let request = try await AssetInventory.assetInstallationRequest(supporting: [hearing.module]) {
       try await request.downloadAndInstall()
     }
   case "listen":
-    say("{\"language\":\"\(locale.language.languageCode?.identifier ?? "")\"}")
-    try await listen(transcriber)
+    say("{\"language\":\"\(hearing.locale.language.languageCode?.identifier ?? "")\"}")
+    try await listen(hearing)
   default:
     throw Failure("Unknown command.")
   }
 } catch {
-  FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+  complain(error.localizedDescription)
   exit(1)
 }

@@ -73,8 +73,17 @@ fn apple_turns_speech_into_text() {
     let dir = test_folder();
     let helper = dir.join("slop-hear");
     assert!(Command::new("mac/hear/build.sh").arg(&helper).status().unwrap().success());
-    let ears = voice::Ears::new(dir.clone(), Some(helper));
-    let found = ears.look();
+    let mut ears = voice::Ears::new(dir.clone(), Some(helper.clone()));
+    let mut found = ears.look();
+    if found == voice::Apple::Missing {
+        // GitHub's Macs are virtual ones, which Apple's newer recognition doesn't run on.
+        println!("Going on with macOS's older dictation");
+        let older = dir.join("older");
+        fs::write(&older, format!("#!/bin/sh\nSLOP_HEAR_DICTATION=1 exec '{}' \"$@\"\n", helper.display())).unwrap();
+        assert!(Command::new("chmod").arg("+x").arg(&older).status().unwrap().success());
+        ears = voice::Ears::new(dir.clone(), Some(older));
+        found = ears.look();
+    }
     println!("Apple's recognition: {found:?}");
     if found == voice::Apple::Supported {
         let began = Instant::now();
