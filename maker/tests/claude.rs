@@ -115,7 +115,9 @@ fn talks(ai: &dyn Ai, asked: &Mutex<Vec<Value>>, effort: &'static str) {
     let ask = || ai.ask(&question, Some(&hands), &|note| if let Note::Said(text) = note { notes.lock().unwrap().push(text) }, &Stop::default()).unwrap();
     let last = || asked.lock().unwrap().last().unwrap().to_string();
     assert_eq!(ask(), json!({ "said": "All done" }));
-    assert_eq!(*notes.lock().unwrap(), ["Let me try it"]);
+    // What is said just as it ends starts another round, and then its first answer is there to read too.
+    let said = notes.lock().unwrap().clone();
+    assert!(said == ["Let me try it"] || said == ["Let me try it", "All done"], "{said:?}");
     assert!(last().contains("Make it STORMY") && last().contains("EVERYTHING") && *hands.unheard.lock().unwrap() == 0);
     let first = hands.id.lock().unwrap().clone();
     assert!(first.is_some());
