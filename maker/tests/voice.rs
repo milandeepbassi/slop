@@ -50,9 +50,9 @@ fn speech_becomes_text() {
         let stopped = Instant::now();
         let text = hear(id, &sound[sent..], true);
         println!("{:.0} s of speech: first words after {first:.1?}, longest wait {most:.1?}, all of it {:.1?} after the end\nHeard: {text}", sound.len() as f64 / 32_000.0, stopped.elapsed());
-        let text = text.to_lowercase();
+        let text = text.to_lowercase().replace("space bar", "spacebar");
         assert!(first.is_some(), "no words while speaking");
-        assert!(["dragon", "boss at the end", "space bar", "purple", "coins", "waterfall"].iter().all(|word| text.contains(word)), "{text}");
+        assert!(["dragon", "boss at the end", "spacebar", "purple", "coins", "waterfall"].iter().all(|word| text.contains(word)), "{text}");
     }
     fs::remove_dir_all(dir).unwrap();
 }

@@ -199,12 +199,17 @@ use engine::{Kept, listen, load};
 #[cfg(feature = "voice")]
 mod engine {
     use super::*;
-    use transcribe_cpp::{Backend, Model, ModelOptions, RunOptions, Session, SessionOptions, StreamOptions};
+    use transcribe_cpp::{Backend, Model, ModelOptions, ParakeetBufferedStreamOptions, RunOptions, Session, SessionOptions, StreamExtension, StreamOptions};
+
+    /// How much before a bit of speech, of it, and after it the model hears at once, in milliseconds. A
+    /// smaller bit shows words sooner, but the rest is heard again each time, so it takes a faster computer.
+    /// The first is what T3 Code uses on a graphics card, the second is the model's own.
+    const PACES: [(i32, i32, i32); 4] = [(5600, 560, 560), (5600, 1040, 1040), (5600, 2080, 1040), (5600, 4000, 1040)];
 
     /// The model, while it is in memory.
     #[derive(Default)]
     pub struct Kept {
-        model: Option<Model>,
+        model: Option<(Model, usize)>,
         used: Option<Instant>,
         /// The graphics chip failed here, so the processor does it.
         plain: bool,
@@ -215,7 +220,7 @@ mod engine {
         failed("Your speech couldn’t be turned into text. Try again.")
     }
 
-    pub fn load(kept: &Arc<Mutex<Kept>>, path: &Path, plain: bool) -> Result<Model, Fault> {
+    pub fn load(kept: &Arc<Mutex<Kept>>, path: &Path, plain: bool) -> Result<(Model, usize), Fault> {
         #[cfg(target_arch = "x86_64")]
         if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") && is_x86_feature_detected!("f16c") && is_x86_feature_detected!("bmi2")) {
             return Err(failed("This computer’s processor is too old for dictation."));
@@ -231,7 +236,9 @@ mod engine {
         transcribe_cpp::disable_logging();
         let with = |backend| Model::load_with(path, &ModelOptions { backend, ..Default::default() });
         let model = if now.plain { with(Backend::CpuAccel) } else { with(Backend::Auto).or_else(|_| with(Backend::CpuAccel)) }.map_err(why)?;
-        now.model = Some(model.clone());
+        let pace = pace(&model)?;
+        now.model = Some((model.clone(), pace));
+        now.used = Some(Instant::now());
         drop(now);
         // It takes a lot of memory, so it goes once nobody speaks for a while.
         let kept = kept.clone();
@@ -245,20 +252,35 @@ mod engine {
                 thread::sleep(left);
             }
         });
-        Ok(model)
+        Ok((model, pace))
+    }
+
+    /// The quickest pace this computer keeps up with, with room to spare. Trying it also gets the model going.
+    fn pace(model: &Model) -> Result<usize, Fault> {
+        let mut session = session(model)?;
+        let mut time = |ms: usize| {
+            let began = Instant::now();
+            session.run(&vec![0.0; RATE / 1000 * ms], &RunOptions::default()).map(|_| began.elapsed().as_secs_f64()).map_err(why)
+        };
+        time(1000)?;
+        let second = time(6000)? / 6.0;
+        let fits = |(before, bit, after): &(i32, i32, i32)| second * f64::from(before + bit + after) < 0.5 * f64::from(*bit);
+        let pace = PACES.iter().position(fits).unwrap_or(PACES.len() - 1);
+        eprintln!("[voice] on {}: {:.0} ms for a second of speech, pace {pace}", model.backend(), second * 1000.0);
+        Ok(pace)
     }
 
     fn session(model: &Model) -> Result<Session, Fault> {
         // Half the cores, as a game may be in the making too.
-        let threads = thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(2, 8));
+        let threads = thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(3, 8).min(n.get()));
         model.session_with(&SessionOptions { n_threads: threads as i32, ..Default::default() }).map_err(why)
     }
 
     /// Writes one recording down as it comes in.
     pub fn listen(kept: &Arc<Mutex<Kept>>, path: &Path, pieces: &mpsc::Receiver<Piece>) {
-        let opened = load(kept, path, false).and_then(|model| session(&model));
-        let mut opened = match opened {
-            Ok(session) => session,
+        let opened = load(kept, path, false).and_then(|(model, pace)| Ok((session(&model)?, PACES[pace])));
+        let (mut opened, (before, bit, after)) = match opened {
+            Ok(opened) => opened,
             Err(fault) => {
                 if let Ok(piece) = pieces.recv() {
                     let _ = piece.said.send(Err(fault));
@@ -266,7 +288,8 @@ mod engine {
                 return;
             }
         };
-        let mut stream = opened.stream(&RunOptions::default(), &StreamOptions::default()).inspect_err(|error| eprintln!("[voice] {error}")).ok();
+        let family = StreamExtension::ParakeetBuffered(ParakeetBufferedStreamOptions { left_ms: Some(before), chunk_ms: Some(bit), right_ms: Some(after) });
+        let mut stream = opened.stream(&RunOptions::default(), &StreamOptions { family: Some(family), ..Default::default() }).inspect_err(|error| eprintln!("[voice] {error}")).ok();
         let (mut all, mut loudest, mut text) = (Vec::new(), 0f32, String::new());
         while let Ok(Piece { sound, last, said }) = pieces.recv() {
             loudest = sound.iter().fold(loudest, |most, s| most.max(s.abs()));
@@ -287,7 +310,7 @@ mod engine {
             }
             // It failed on the way, so the whole recording is done again, on the processor.
             if last && stream.is_none() {
-                let again = load(kept, path, true).and_then(|model| session(&model)).and_then(|mut s| s.run(&all, &RunOptions::default()).map_err(why));
+                let again = load(kept, path, true).and_then(|(model, _)| session(&model)).and_then(|mut s| s.run(&all, &RunOptions::default()).map_err(why));
                 match again {
                     Ok(heard) => text = heard.text,
                     Err(fault) => {
