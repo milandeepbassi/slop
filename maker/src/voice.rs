@@ -264,7 +264,7 @@ mod engine {
         };
         time(1000)?;
         let second = time(6000)? / 6.0;
-        let fits = |(before, bit, after): &(i32, i32, i32)| second * f64::from(before + bit + after) < 0.5 * f64::from(*bit);
+        let fits = |(before, bit, after): &(i32, i32, i32)| second * f64::from(before + bit + after) < 0.7 * f64::from(*bit);
         let pace = PACES.iter().position(fits).unwrap_or(PACES.len() - 1);
         eprintln!("[voice] on {}: {:.0} ms for a second of speech, pace {pace}", model.backend(), second * 1000.0);
         Ok(pace)
