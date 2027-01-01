@@ -3,11 +3,12 @@
 //! Mac that program doesn't start, which is the same as not having it.
 use super::{MOST, Piece, RATE, failed, silence, tidy};
 use crate::util::lock;
+use serde_json::Value;
 use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
     process::{Child, Command, Stdio},
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -71,14 +72,22 @@ pub fn listen(helper: &Path, pieces: &mpsc::Receiver<Piece>) {
     };
     let (mut to, from) = (child.stdin.take(), child.stdout.take().expect("a pipe"));
     let text = Arc::new(Mutex::new(String::new()));
-    let heard = text.clone();
+    let english = Arc::new(AtomicBool::new(false));
+    let (heard, spoken) = (text.clone(), english.clone());
     let reading = thread::spawn(move || {
         for line in BufReader::new(from).lines().map_while(Result::ok) {
-            if let Ok(said) = serde_json::from_str(&line) {
-                *lock(&heard) = said;
+            match serde_json::from_str(&line) {
+                Ok(Value::String(said)) => *lock(&heard) = said,
+                Ok(about) => spoken.store(about["language"] == "en", Ordering::Relaxed),
+                Err(_) => {}
             }
         }
     });
+    // "Um" is a word in German and Portuguese, so only English goes without it.
+    let words = || {
+        let text = lock(&text);
+        if english.load(Ordering::Relaxed) { tidy(&text) } else { text.split_whitespace().collect::<Vec<_>>().join(" ") }
+    };
     let (mut count, mut loudest) = (0, 0f32);
     while let Ok(Piece { sound, last, said }) = pieces.recv() {
         loudest = sound.iter().fold(loudest, |most, s| most.max(s.abs()));
@@ -93,11 +102,11 @@ pub fn listen(helper: &Path, pieces: &mpsc::Receiver<Piece>) {
             // The end of the sound is the end of what it reads.
             drop(to.take());
             fine = fine && ended(&mut child, Instant::now() + Duration::from_secs(60)) && reading.join().is_ok();
-            let words = tidy(&lock(&text));
+            let words = words();
             let _ = said.send(if !fine { Err(lost()) } else if words.is_empty() || loudest < 0.004 { Err(silence()) } else { Ok(words) });
             return;
         }
-        if said.send(if fine { Ok(tidy(&lock(&text))) } else { Err(lost()) }).is_err() || !fine {
+        if said.send(if fine { Ok(words()) } else { Err(lost()) }).is_err() || !fine {
             break;
         }
     }
@@ -115,7 +124,7 @@ mod tests {
     fn the_program_beside_the_app_writes_speech_down() {
         let dir = crate::util::test_folder();
         let helper = dir.join("hear");
-        fs::write(&helper, "#!/bin/sh\ncase $1 in status) [ -f \"$0.got\" ] && echo ready || echo supported;; prepare) touch \"$0.got\";;\nlisten) head -c 20000 >/dev/null; echo '\"Um, make it\"'; cat >/dev/null; echo '\"Um, make it \\\"faster\\\".\"';; esac\n").unwrap();
+        fs::write(&helper, "#!/bin/sh\ncase $1 in status) [ -f \"$0.got\" ] && echo ready || echo supported;; prepare) touch \"$0.got\";;\nlisten) [ -f \"$0.german\" ] || echo '{\"language\":\"en\"}'; head -c 20000 >/dev/null; echo '\"Um, make it\"'; cat >/dev/null; echo '\"Um, make it \\\"faster\\\".\"';; esac\n").unwrap();
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
         let ears = Ears::new(dir.join("voice"), Some(helper));
         assert_eq!((ears.look(), ears.ready()), (Apple::Supported, false));
@@ -127,6 +136,9 @@ mod tests {
         assert_eq!(ears.hear("a", 16_000, &loud, false).unwrap(), "Make it");
         assert_eq!(ears.hear("a", 16_000, &[], true).unwrap(), "Make it \"faster\".");
         assert_eq!(ears.hear("b", 16_000, &[0; 32_000], true).unwrap_err().code, "SILENCE");
+        // German keeps its "um".
+        fs::write(dir.join("hear.german"), "").unwrap();
+        assert_eq!(ears.hear("c", 16_000, &loud, true).unwrap(), "Um, make it \"faster\".");
         // An older Mac, where it ends at once.
         let none = Ears::new(dir.join("voice"), Some("/bin/false".into()));
         assert_eq!((none.look(), none.ready()), (Apple::Missing, false));

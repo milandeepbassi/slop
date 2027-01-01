@@ -1,7 +1,8 @@
 // Apple's own speech recognition, which came with macOS 26, for the app to run beside itself:
 //   slop-hear status    prints "ready", or "supported" when Apple's model isn't on this Mac yet
 //   slop-hear prepare   has macOS download that model
-//   slop-hear listen    takes 16-bit samples, 16,000 a second, and prints everything said so far, a JSON text a line
+//   slop-hear listen    takes 16-bit samples, 16,000 a second, and prints the language,
+//                       as {"language":"en"}, and then everything said so far, a JSON text a line
 // It ends with 3 where there is no such recognition. Parts follow T3 Code's AppleSpeechEngine.swift (MIT).
 import AVFoundation
 import Foundation
@@ -15,11 +16,11 @@ struct Failure: LocalizedError {
 func say(_ line: String) { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
 
 /// In the language the person uses their Mac in, or else English.
-func transcriber() async -> SpeechTranscriber? {
+func bestTranscriber() async -> (SpeechTranscriber, Locale)? {
   guard SpeechTranscriber.isAvailable else { return nil }
   for language in Locale.preferredLanguages + ["en-US"] {
     if let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: language)) {
-      return SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: [])
+      return (SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults, .fastResults], attributeOptions: []), locale)
     }
   }
   return nil
@@ -77,7 +78,7 @@ func listen(_ transcriber: SpeechTranscriber) async throws {
 }
 
 do {
-  guard let transcriber = await transcriber() else { exit(3) }
+  guard let (transcriber, locale) = await bestTranscriber() else { exit(3) }
   let status = await AssetInventory.status(forModules: [transcriber])
   if status == .unsupported { exit(3) }
   switch CommandLine.arguments.dropFirst().first {
@@ -88,6 +89,7 @@ do {
       try await request.downloadAndInstall()
     }
   case "listen":
+    say("{\"language\":\"\(locale.language.languageCode?.identifier ?? "")\"}")
     try await listen(transcriber)
   default:
     throw Failure("Unknown command.")
