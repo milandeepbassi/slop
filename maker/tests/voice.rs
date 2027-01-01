@@ -25,8 +25,8 @@ fn spoken(dir: &Path) -> Vec<u8> {
     wave[start..].to_vec()
 }
 
-/// Speaks twice, in the time it takes to say it, a quarter of a second at a time.
-fn speak(ears: &voice::Ears, sound: &[u8]) {
+/// Speaks twice, and wants these words back, in the time it takes to say it, a quarter of a second at a time.
+fn speak(ears: &voice::Ears, sound: &[u8], words: &[&str]) {
     let hear = |id, part: &[u8], last| ears.hear(id, 16_000, part, last).unwrap_or_else(|why| panic!("{}", why.message));
     for id in ["first", "second"] {
         let (began, mut first, mut most, mut sent) = (Instant::now(), None, Duration::ZERO, 0);
@@ -48,9 +48,11 @@ fn speak(ears: &voice::Ears, sound: &[u8]) {
         println!("{:.0} s of speech: first words after {first:.1?}, longest wait {most:.1?}, all of it {:.1?} after the end\nHeard: {text}", sound.len() as f64 / 32_000.0, stopped.elapsed());
         let text = text.to_lowercase().replace("space bar", "spacebar");
         assert!(first.is_some(), "no words while speaking");
-        assert!(["dragon", "boss at the end", "spacebar", "purple", "coins", "waterfall"].iter().all(|word| text.contains(word)), "{text}");
+        assert!(words.iter().all(|word| text.contains(word)), "{text}");
     }
 }
+
+const WORDS: [&str; 6] = ["dragon", "boss at the end", "purple", "coins", "waterfall", "spacebar"];
 
 #[test]
 #[ignore = "needs the internet and a computer that can talk"]
@@ -62,7 +64,7 @@ fn speech_becomes_text() {
     let began = Instant::now();
     ears.prepare().unwrap_or_else(|why| panic!("{}", why.message));
     println!("Ready after {:.1?}", began.elapsed());
-    speak(&ears, &sound);
+    speak(&ears, &sound, &WORDS);
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -74,7 +76,7 @@ fn apple_turns_speech_into_text() {
     let helper = dir.join("slop-hear");
     assert!(Command::new("mac/hear/build.sh").arg(&helper).status().unwrap().success());
     let mut ears = voice::Ears::new(dir.clone(), Some(helper.clone()));
-    let mut found = ears.look();
+    let (mut found, mut words) = (ears.look(), &WORDS[..]);
     if found == voice::Apple::Missing {
         // GitHub's Macs are virtual ones, which Apple's newer recognition doesn't run on.
         println!("Going on with macOS's older dictation");
@@ -83,6 +85,8 @@ fn apple_turns_speech_into_text() {
         assert!(Command::new("chmod").arg("+x").arg(&older).status().unwrap().success());
         ears = voice::Ears::new(dir.clone(), Some(older));
         found = ears.look();
+        // To macOS's dictation, "space bar" is a command that types a space.
+        words = &WORDS[..5];
     }
     println!("Apple's recognition: {found:?}");
     if found == voice::Apple::Supported {
@@ -91,6 +95,6 @@ fn apple_turns_speech_into_text() {
         println!("Ready after {:.1?}", began.elapsed());
     }
     assert!(ears.ready(), "no Apple recognition here");
-    speak(&ears, &spoken(&dir));
+    speak(&ears, &spoken(&dir), words);
     fs::remove_dir_all(dir).unwrap();
 }
