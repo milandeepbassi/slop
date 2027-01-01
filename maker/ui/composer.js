@@ -38,7 +38,7 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
   })},chips,text,bar,chooser)
   const write=value=>{draft.text=text.value=value;refresh()}
   const stops=()=>busy() && stop && !text.value.trim() && !draft.files.length && !voice
-  let voice=null,shown=''
+  let voice=null,starting=false,shown=''
   async function add(list) {
     for(const file of list) {
       try {
@@ -61,7 +61,9 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
     if(voice)return voice.finish()
     if(state.voice!=='ready')return voicePopup(mic)
     const levels=el('div',{class:'levels','aria-hidden':'true'},Array.from({length:32},()=>el('i'))),time=el('span',{class:'small muted'},'0:00')
-    const {selectionStart:from,selectionEnd:to,value}=text,before=value.slice(0,from),after=value.slice(to)
+    // Another press while the microphone is being opened.
+    if(starting)return
+    let value,before,after
     const put=said=>{
       if(!said)return
       const until=before+(before && !/\s$/.test(before) ? ' ' : '')+said
@@ -70,7 +72,13 @@ function composer({key,id,label,pick,choose,placeholder,busy=()=>false,stop,send
       text.scrollTop=after ? text.scrollTop : text.scrollHeight
     }
     const discard=()=>{over();write(value);listening.discard().catch(()=>{})}
-    const listening=await listen({heard:put,lost:()=>voice?.finish(),level:level=>{levels.append(levels.firstChild);levels.lastChild.style.transform='scaleY('+Math.max(.12,level)+')'}})
+    let listening
+    starting=true
+    try {listening=await listen({heard:put,lost:()=>voice?.finish(),level:level=>{levels.append(levels.firstChild);levels.lastChild.style.transform='scaleY('+Math.max(.12,level)+')'}})} finally {starting=false}
+    // What was typed until now stays.
+    value=text.value
+    before=value.slice(0,text.selectionStart)
+    after=value.slice(text.selectionEnd)
     const pill=el('div',{class:'recording',role:'status','aria-label':'Listening'},el('button',{class:'tool',type:'button',title:'Discard (Esc)','aria-label':'Discard',onclick:discard},icon(icons.close)),levels,time,
       el('button',{class:'secondary',type:'button',onclick:()=>voice?.finish()},'Stop'))
     const clock=setInterval(()=>{
