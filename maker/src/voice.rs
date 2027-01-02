@@ -11,6 +11,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod apple;
+pub use apple::Apple;
+
 const NAME: &str = "parakeet-unified-en-0.6b-Q8_0.gguf";
 const FROM: &str = "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/7e948f21b7bdbac698d3318db9d350f1096f3b6c/parakeet-unified-en-0.6b-Q8_0.gguf";
 const PRINT: &str = "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795";
@@ -80,19 +83,53 @@ struct Piece {
 /// Hears one recording at a time.
 pub struct Ears {
     folder: PathBuf,
+    /// The program for Apple's recognition, on a Mac, and how far that is.
+    helper: Option<PathBuf>,
+    apple: Mutex<Apple>,
     model: Arc<Mutex<Kept>>,
     /// The recording that goes on now: its name, its sound and where its pieces go.
     now: Mutex<Option<(String, Resampler, mpsc::Sender<Piece>)>>,
 }
 
 impl Ears {
-    pub fn new(folder: PathBuf) -> Self {
-        Self { folder, model: Arc::default(), now: Mutex::default() }
+    pub fn new(folder: PathBuf, helper: Option<PathBuf>) -> Self {
+        Self { folder, helper, apple: Mutex::default(), model: Arc::default(), now: Mutex::default() }
+    }
+
+    /// Finds out whether this computer has Apple's recognition. That takes a moment.
+    pub fn look(&self) -> Apple {
+        let found = self.helper.as_deref().map_or(Apple::Missing, apple::status);
+        *lock(&self.apple) = found;
+        found
+    }
+
+    /// Whether the person can speak now.
+    pub fn ready(&self) -> bool {
+        self.apples() || model(&self.folder).is_some()
+    }
+
+    /// Whether only macOS has something to get.
+    pub fn can_get_apple(&self) -> bool {
+        *lock(&self.apple) == Apple::Supported
+    }
+
+    pub fn get_apple(&self) -> Result<(), Fault> {
+        let got = self.helper.as_deref().is_some_and(apple::prepare) && self.look() == Apple::Ready;
+        if !got {
+            // Then there is still the model that works everywhere.
+            *lock(&self.apple) = Apple::Missing;
+        }
+        if got { Ok(()) } else { Err(failed("macOS couldn’t get Apple’s dictation ready. You can download Slop Maker’s own instead.")) }
+    }
+
+    /// Who has downloaded the model already goes on with it.
+    fn apples(&self) -> bool {
+        *lock(&self.apple) == Apple::Ready && model(&self.folder).is_none()
     }
 
     /// Loads the model, so that it is there when the person starts to speak.
     pub fn prepare(&self) -> Result<(), Fault> {
-        load(&self.model, &self.path()?, false).map(|_| ())
+        if self.apples() { Ok(()) } else { load(&self.model, &self.path()?, false).map(|_| ()) }
     }
 
     fn path(&self) -> Result<PathBuf, Fault> {
@@ -101,7 +138,8 @@ impl Ears {
 
     /// The next piece of a recording, as 16-bit samples, `rate` a second. Gives everything said so far.
     pub fn hear(&self, id: &str, rate: usize, sound: &[u8], last: bool) -> Result<String, Fault> {
-        let path = self.path()?;
+        let helper = self.helper.clone().filter(|_| self.apples());
+        let path = if helper.is_some() { PathBuf::new() } else { self.path()? };
         if !(8_000..=192_000).contains(&rate) {
             return Err(failed("The recording can’t be read."));
         }
@@ -111,7 +149,10 @@ impl Ears {
             if now.as_ref().is_none_or(|(known, ..)| known != id) {
                 let (to, from) = mpsc::channel();
                 let model = self.model.clone();
-                thread::spawn(move || listen(&model, &path, &from));
+                thread::spawn(move || match helper {
+                    Some(helper) => apple::listen(&helper, &from),
+                    None => listen(&model, &path, &from),
+                });
                 *now = Some((id.into(), Resampler::new(rate), to));
             }
             let (_, resampler, to) = now.as_mut().expect("just made");
@@ -125,7 +166,13 @@ impl Ears {
                 *now = None;
             }
         }
-        answer.recv().map_err(|_| failed("Dictation stopped. Try again."))?
+        let heard = answer.recv().map_err(|_| failed("Dictation stopped. Try again."))?;
+        if heard.as_ref().is_err_and(|why| why.code == apple::LOST) {
+            // Until the app starts again, it offers its own model.
+            *lock(&self.apple) = Apple::Missing;
+            self.forget(id);
+        }
+        heard
     }
 
     /// The person doesn't want this recording.
@@ -352,7 +399,7 @@ mod tests {
         assert_eq!(tidy("[noise]  make it  faster"), "make it faster");
         assert_eq!(tidy("Um, make the dragon, uh, bigger"), "Make the dragon bigger");
         assert_eq!(tidy("An umbrella and a hummingbird"), "An umbrella and a hummingbird");
-        assert_eq!(Ears::new(crate::util::test_folder()).hear("a", 48_000, &[0; 400], true).unwrap_err().code, "NO_VOICE");
+        assert_eq!(Ears::new(crate::util::test_folder(), None).hear("a", 48_000, &[0; 400], true).unwrap_err().code, "NO_VOICE");
     }
 
     #[test]

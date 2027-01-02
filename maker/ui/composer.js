@@ -171,8 +171,10 @@ addEventListener('keydown',event=>{
 function ready() {if(state.voice==='ready')maker.prepareVoice().catch(()=>{})}
 
 function voicePopup(button) {
-  const draw=()=>state.voice==='downloading' ? [el('strong',{},'Getting dictation ready'),el('progress',{class:'voice-part',max:1,value:voicePart}),el('p',{class:'muted small'},'You can go on typing meanwhile.')]
+  const draw=()=>state.voice==='downloading' ? [el('strong',{},'Getting dictation ready'),el('progress',{class:'voice-part',max:1,...voicePart && {value:voicePart}}),el('p',{class:'muted small'},'You can go on typing meanwhile.')]
     : state.voice==='ready' ? [el('strong',{},'Dictation is ready'),el('p',{class:'muted small'},'Press the microphone and speak.')]
+    : state.voice==='apple' ? [el('strong',{},'Speak instead of typing'),el('p',{class:'muted small'},'Your Mac turns your voice into text itself. It isn’t sent anywhere and costs nothing.'),
+      el('button',{class:'primary',type:'button',onclick:()=>{maker.getVoice().catch(error=>toast(error.message))}},'Set up dictation')]
     : [el('strong',{},'Speak instead of typing'),el('p',{class:'muted small'},'Your voice is turned into text on this computer. It isn’t sent anywhere and costs nothing. It understands English.'),
       el('button',{class:'primary',type:'button',onclick:()=>{const got=maker.getVoice();got.catch(error=>toast(error.message));}},'Download (731 MB, once)')]
   const node=el('div',{id:'voice-popup'},draw())

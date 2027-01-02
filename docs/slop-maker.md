@@ -28,7 +28,11 @@ Claude Code runs as Anthropic publishes it, once for each request, without its b
 
 ## Speaking
 
-Your words appear in the message box while you speak. Dictation runs on your computer and understands English. It works as in [T3 Code](https://github.com/pingdotgg/t3code), with the same engine, [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), and the same model, NVIDIA's [Parakeet Unified](https://huggingface.co/nvidia/parakeet-unified-en-0.6b), under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/). The app downloads the model the first time, 731 MB from Hugging Face, and checks it. It stays in memory until you haven't spoken for five minutes. What you say isn’t kept or sent anywhere. Only the text goes to the AI, when you send it.
+Your words appear in the message box while you speak. Dictation runs on your computer.
+
+On a Mac with macOS 26 or newer, it is Apple's own speech recognition, in your Mac's language if Apple supports it. There is nothing of ours to download. macOS may first get Apple's model. A small Swift program beside the app talks to it ([`mac/hear`](../maker/mac/hear)). If you have downloaded the model below already, the app goes on using that. If Apple's recognition fails, the app offers that model instead.
+
+Everywhere else, it understands English. It works as in [T3 Code](https://github.com/pingdotgg/t3code), with the same engine, [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), and the same model, NVIDIA's [Parakeet Unified](https://huggingface.co/nvidia/parakeet-unified-en-0.6b), under the [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/). The app downloads the model the first time, 731 MB from Hugging Face, and checks it. It stays in memory until you haven't spoken for five minutes. What you say isn’t kept or sent anywhere. Only the text goes to the AI, when you send it.
 
 ## Full games
 

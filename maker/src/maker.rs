@@ -216,7 +216,7 @@ impl Maker {
         let _ = std::fs::create_dir_all(data.join("work"));
         Arc::new(Self {
             games, all: Mutex::new(all), running: Mutex::default(), publishing: Mutex::default(), person: Mutex::new(Person { username, session }), phone: Mutex::new(phone::Phone::read(&data)), asking: Mutex::default(), doing: Mutex::default(),
-            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), linking: Mutex::default(), downloading: Stop::default(), pick: Mutex::new(pick), voice: Mutex::default(), ears: voice::Ears::new(data.join("voice")), data,
+            minds: [(); 2].map(|()| Mutex::new(Mind { state: "checking", ..Default::default() })), site, window, updater: Updater::new(&data), linking: Mutex::default(), downloading: Stop::default(), pick: Mutex::new(pick), voice: Mutex::default(), ears: voice::Ears::new(data.join("voice"), system::hearing()), data,
         })
     }
 
@@ -231,7 +231,7 @@ impl Maker {
             "games": games, "username": lock(&self.person).username, "phone": self.phone_on(), "chatgpt": mind(Who::ChatGpt), "claude": mind(Who::Claude),
             "update": lock(&self.updater.ready).as_ref().map(|u| &u.version), "version": crate::update::VERSION,
             // What a release is made with. Without it, the app may be tried without an account.
-            "pick": *lock(&self.pick), "voice": match *lock(&self.voice) { Some(_) => "downloading", None if voice::model(&self.data.join("voice")).is_some() => "ready", None => "missing" },
+            "pick": *lock(&self.pick), "voice": match *lock(&self.voice) { Some(_) => "downloading", None if self.ears.ready() => "ready", None if self.ears.can_get_apple() => "apple", None => "missing" },
         })
     }
 
@@ -474,6 +474,13 @@ impl Maker {
         Ok(write_whole(&self.data.join("settings.json"), settings.to_string().as_bytes())?)
     }
 
+    /// Newer Macs can turn speech into text by themselves.
+    pub fn look_for_voice(&self) {
+        if self.ears.look() != voice::Apple::Missing {
+            self.tell_state();
+        }
+    }
+
     fn get_voice(&self) -> Result<(), Fault> {
         if lock(&self.voice).replace(0.0).is_some() {
             return Ok(());
@@ -486,7 +493,7 @@ impl Maker {
                 self.window.tell(json!({ "voice": part }));
             }
         };
-        let got = voice::download(&self.data.join("voice"), &progress, &self.downloading);
+        let got = if self.ears.can_get_apple() { self.ears.get_apple() } else { voice::download(&self.data.join("voice"), &progress, &self.downloading) };
         *lock(&self.voice) = None;
         self.tell_state();
         got
@@ -496,7 +503,12 @@ impl Maker {
     fn hear(&self, id: &Value, rate: &Value, sound: &Value, last: &Value) -> Result<Value, Fault> {
         use base64::{Engine, prelude::BASE64_STANDARD};
         let sound = BASE64_STANDARD.decode(sound.as_str().unwrap_or("")).map_err(|_| fault("The recording can’t be read."))?;
-        Ok(self.ears.hear(id.as_str().unwrap_or(""), rate.as_u64().unwrap_or(0) as usize, &sound, last == &Value::Bool(true))?.into())
+        let could = self.ears.ready();
+        let heard = self.ears.hear(id.as_str().unwrap_or(""), rate.as_u64().unwrap_or(0) as usize, &sound, last == &Value::Bool(true));
+        if could && !self.ears.ready() {
+            self.tell_state();
+        }
+        Ok(heard?.into())
     }
 
     /// A picture the person added to a game.

@@ -11,6 +11,8 @@ if [ "$(uname)" = Darwin ]; then
   hdiutil detach "$at" >/dev/null
   app="$HOME/Applications/Slop Maker.app/Contents/MacOS/slop-maker"
   lipo "$app" -verify_arch arm64 x86_64
+  lipo "$(dirname "$app")/slop-hear" -verify_arch arm64 x86_64
+  echo "Apple's speech recognition here: $("$(dirname "$app")/slop-hear" status || echo none)"
   grep -q "Fabrice Bellard" "$HOME/Applications/Slop Maker.app/Contents/Resources/licences.txt"
 else
   export SLOP_MAKER_DATA="$(cygpath -w "$data")"
