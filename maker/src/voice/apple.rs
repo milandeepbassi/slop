@@ -2,7 +2,7 @@
 //! A small Swift program beside the app talks to it (`mac/hear/main.swift`), as in T3 Code. On an older
 //! Mac that program doesn't start, which is the same as not having it.
 use super::{MOST, Piece, RATE, failed, silence, tidy};
-use crate::util::lock;
+use crate::util::{Fault, lock};
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader, Write},
@@ -22,6 +22,9 @@ pub enum Apple {
     Supported,
     Ready,
 }
+
+/// The code of a failure of Apple's recognition itself.
+pub const LOST: &str = "NO_APPLE";
 
 /// Runs the program and gives what it printed, if it ended well in time.
 fn run(helper: &Path, what: &str, most: Duration) -> Option<String> {
@@ -63,7 +66,7 @@ pub fn prepare(helper: &Path) -> bool {
 
 /// Writes one recording down as it comes in.
 pub fn listen(helper: &Path, pieces: &mpsc::Receiver<Piece>) {
-    let lost = || failed("Your speech couldn’t be turned into text. Try again.");
+    let lost = || Fault::new(LOST, "Your Mac’s own dictation didn’t work. Press the microphone to get Slop Maker’s instead.");
     let Ok(mut child) = Command::new(helper).arg("listen").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() else {
         if let Ok(piece) = pieces.recv() {
             let _ = piece.said.send(Err(lost()));
@@ -126,7 +129,7 @@ mod tests {
         let helper = dir.join("hear");
         fs::write(&helper, "#!/bin/sh\ncase $1 in status) [ -f \"$0.got\" ] && echo ready || echo supported;; prepare) touch \"$0.got\";;\nlisten) [ -f \"$0.german\" ] || echo '{\"language\":\"en\"}'; head -c 20000 >/dev/null; echo '\"Um, make it\"'; cat >/dev/null; echo '\"Um, make it \\\"faster\\\".\"';; esac\n").unwrap();
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
-        let ears = Ears::new(dir.join("voice"), Some(helper));
+        let ears = Ears::new(dir.join("voice"), Some(helper.clone()));
         assert_eq!((ears.look(), ears.ready()), (Apple::Supported, false));
         ears.get_apple().unwrap();
         assert!(ears.ready());
@@ -139,6 +142,10 @@ mod tests {
         // German keeps its "um".
         fs::write(dir.join("hear.german"), "").unwrap();
         assert_eq!(ears.hear("c", 16_000, &loud, true).unwrap(), "Um, make it \"faster\".");
+        // When it fails, there is the app's own model to get.
+        fs::write(&helper, "#!/bin/sh\nexit 1\n").unwrap();
+        assert_eq!(ears.hear("d", 16_000, &loud, true).unwrap_err().code, LOST);
+        assert_eq!((ears.ready(), ears.can_get_apple()), (false, false));
         // An older Mac, where it ends at once.
         let none = Ears::new(dir.join("voice"), Some("/bin/false".into()));
         assert_eq!((none.look(), none.ready()), (Apple::Missing, false));

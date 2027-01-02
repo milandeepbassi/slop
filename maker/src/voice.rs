@@ -166,7 +166,13 @@ impl Ears {
                 *now = None;
             }
         }
-        answer.recv().map_err(|_| failed("Dictation stopped. Try again."))?
+        let heard = answer.recv().map_err(|_| failed("Dictation stopped. Try again."))?;
+        if heard.as_ref().is_err_and(|why| why.code == apple::LOST) {
+            // Until the app starts again, it offers its own model.
+            *lock(&self.apple) = Apple::Missing;
+            self.forget(id);
+        }
+        heard
     }
 
     /// The person doesn't want this recording.

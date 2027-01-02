@@ -503,7 +503,12 @@ impl Maker {
     fn hear(&self, id: &Value, rate: &Value, sound: &Value, last: &Value) -> Result<Value, Fault> {
         use base64::{Engine, prelude::BASE64_STANDARD};
         let sound = BASE64_STANDARD.decode(sound.as_str().unwrap_or("")).map_err(|_| fault("The recording can’t be read."))?;
-        Ok(self.ears.hear(id.as_str().unwrap_or(""), rate.as_u64().unwrap_or(0) as usize, &sound, last == &Value::Bool(true))?.into())
+        let could = self.ears.ready();
+        let heard = self.ears.hear(id.as_str().unwrap_or(""), rate.as_u64().unwrap_or(0) as usize, &sound, last == &Value::Bool(true));
+        if could && !self.ears.ready() {
+            self.tell_state();
+        }
+        Ok(heard?.into())
     }
 
     /// A picture the person added to a game.
